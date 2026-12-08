@@ -1,0 +1,3 @@
+#!/bin/sh
+# Commits do projeto não levam linha de coautoria: ela é removida de qualquer mensagem, venha de onde vier
+sed -i '/^[Cc]o-[Aa]uthored-[Bb]y:/d' "$1"
