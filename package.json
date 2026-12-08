@@ -30,5 +30,28 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
-  "private": true
+  "private": true,
+  "build": {
+    "appId": "com.mineserver.app",
+    "productName": "MineServer",
+    "files": [
+      "out/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis",
+      "artifactName": "MineServer-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perUser": true,
+      "createDesktopShortcut": true,
+      "runAfterFinish": true
+    },
+    "publish": {
+      "provider": "github"
+    }
+  }
 }

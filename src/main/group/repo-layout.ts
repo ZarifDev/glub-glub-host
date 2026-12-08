@@ -1,0 +1,5 @@
+export const WORLD_BRANCH = 'main'
+export const LOCK_BRANCH = 'lock'
+export const SETTINGS_FILE = 'mineserver.json'
+export const LOCK_FILE = 'host.json'
+export const WORLD_FOLDER = 'world'
