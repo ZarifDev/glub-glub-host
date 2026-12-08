@@ -11,7 +11,7 @@ export function InviteCodeScreen({ inviteCode, onContinue }: InviteCodeScreenPro
   return (
     <main className="screen">
       <h1 className="title">Grupo criado</h1>
-      <p className="caption">Envie este convite para os amigos.</p>
+      <p className="caption">Use o código se o grupo não aparecer na rede.</p>
       <p className="invite-code">{inviteCode}</p>
       <Group>
         <CopyRow label="Convite" value={inviteCode} shownValue="Copiar" />

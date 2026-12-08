@@ -18,16 +18,22 @@ const PORT_PROBE_TIMEOUT_MS = 3_000
 const HEARTBEAT_INTERVAL_MS = 5 * 60_000
 const SNAPSHOT_INTERVAL_MS = 15 * 60_000
 const REMOTE_POLL_INTERVAL_MS = 15_000
+const IDLE_WATCH_INTERVAL_MS = 30_000
 const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
 const SERVER_STOP_TIMEOUT_MS = 60_000
 const IDLE_PHASES: SessionPhase[] = ['idle', 'error']
 
 export interface PlaySessionDeps {
   invite: GroupInvite
+  token: string
   playerName: string
   serverDir: string
   findRadminIp(): Promise<string | undefined>
-  ensureRuntime(settings: GroupSettings, onProgress: (progress: TransferProgress, message: string) => void): Promise<RuntimePaths>
+  ensureRuntime(
+    settings: GroupSettings,
+    onProgress: (progress: TransferProgress, message: string) => void,
+    signal: AbortSignal
+  ): Promise<RuntimePaths>
   publishStatus(status: SessionStatus): void
 }
 
@@ -41,6 +47,8 @@ interface HostingRun {
 
 const describeError = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
+const isAbortError = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError'
+
 export class PlaySession {
   private readonly client: GitHubClient
   private readonly lockStore: HostLockStore
@@ -52,23 +60,45 @@ export class PlaySession {
   private hosting?: HostingRun
   private remotePoll?: NodeJS.Timeout
   private heartbeat?: NodeJS.Timeout
+  private idleWatch?: NodeJS.Timeout
+  private isIdleWatchEnabled = false
+  private preparing?: { abort: AbortController; run: Promise<void> }
 
   constructor(private readonly deps: PlaySessionDeps) {
-    this.client = new GitHubClient(deps.invite)
+    this.client = GitHubClient.forRepo(deps.invite, deps.token)
     this.lockStore = new HostLockStore(this.client)
   }
 
   async play(): Promise<void> {
-    if (!IDLE_PHASES.includes(this.phase)) return
+    const isWatchingIdle = this.phase === 'remote-host' && !this.remotePoll
+    if (!IDLE_PHASES.includes(this.phase) && !isWatchingIdle) return
+    this.pauseIdleWatch()
+    const abort = new AbortController()
     this.publish('checking')
-    try {
-      await this.claimOrWatch()
-    } catch (error) {
-      this.fail(describeError(error))
-    }
+    const run = this.claimOrWatch(abort.signal).catch((error: unknown) =>
+      isAbortError(error) ? this.toIdle() : this.fail(describeError(error))
+    )
+    this.preparing = { abort, run }
+    await run
+    this.preparing = undefined
+  }
+
+  /** Shows who hosts while the app sits idle, without the user pressing Jogar. */
+  startWatching(): void {
+    this.isIdleWatchEnabled = true
+    this.resumeIdleWatch()
+  }
+
+  stopWatching(): void {
+    this.isIdleWatchEnabled = false
+    this.pauseIdleWatch()
   }
 
   async stop(): Promise<void> {
+    if (this.preparing) {
+      this.preparing.abort.abort()
+      await this.preparing.run
+    }
     if (this.phase === 'remote-host') return this.toIdle()
     const hosting = this.hosting
     if (!hosting) return
@@ -78,19 +108,21 @@ export class PlaySession {
     await hosting.finished
   }
 
-  private async claimOrWatch(): Promise<void> {
+  private async claimOrWatch(signal: AbortSignal): Promise<void> {
     const radminIp = await this.deps.findRadminIp()
     if (!radminIp) throw new Error('Radmin VPN desconectado')
     const ownLock = { playerName: this.deps.playerName, radminIp, heartbeatAt: new Date().toISOString() }
     const current = await this.lockStore.read()
     // Our own lock means the last session ended without uploading: local files are the newest world.
     const isResuming = current !== undefined && isSameHost(current.lock, ownLock)
-    if (current && !isResuming && (await this.isHostAlive(current.lock))) return this.watchRemote(current.lock)
+    const isHostedElsewhere = current !== undefined && !isResuming && (await this.isHostAlive(current.lock))
+    signal.throwIfAborted()
+    if (isHostedElsewhere) return this.watchRemote(current.lock)
     const sha = await this.lockStore.write(ownLock, current?.sha)
     if (!sha) return this.watchWinner()
     this.ownLock = ownLock
     this.lockSha = sha
-    await this.host(isResuming)
+    await this.host(isResuming, signal)
   }
 
   private async isHostAlive(lock: HostLock): Promise<boolean> {
@@ -105,23 +137,28 @@ export class PlaySession {
     this.watchRemote(winner.lock)
   }
 
-  private async host(isResuming: boolean): Promise<void> {
+  private async host(isResuming: boolean, signal: AbortSignal): Promise<void> {
     let isRemoteWorldCurrent = !isResuming
     let settings: GroupSettings
     let runtime: RuntimePaths
     this.heartbeat = setInterval(() => void this.renewLock(), HEARTBEAT_INTERVAL_MS)
     try {
+      signal.throwIfAborted()
       if (isResuming) {
         await this.pushWorld('saving', 'Mundo retomado')
         isRemoteWorldCurrent = true
       } else {
-        await pullWorld(this.client, this.deps.serverDir, (progress) => this.publish('downloading', { progress }))
+        await pullWorld(this.client, this.deps.serverDir, (progress) => this.publish('downloading', { progress }), signal)
       }
+      signal.throwIfAborted()
       settings = JSON.parse(await readFile(join(this.deps.serverDir, SETTINGS_FILE), 'utf8')) as GroupSettings
-      runtime = await this.deps.ensureRuntime(settings, (progress, message) =>
-        this.publish('downloading', { progress, message })
+      runtime = await this.deps.ensureRuntime(
+        settings,
+        (progress, message) => this.publish('downloading', { progress, message }),
+        signal
       )
       await prepareServerFiles(this.deps.serverDir)
+      signal.throwIfAborted()
     } catch (error) {
       clearInterval(this.heartbeat)
       if (isRemoteWorldCurrent) await this.releaseAfterFailure(error)
@@ -239,32 +276,82 @@ export class PlaySession {
   }
 
   private async refreshRemote(): Promise<void> {
+    let current
     try {
-      const current = await this.lockStore.read()
-      if (this.phase !== 'remote-host') return
-      if (!current) return this.toIdle()
-      this.shownHost = current.lock
-      this.players = new Set(await fetchOnlinePlayers(current.lock.radminIp, MINECRAFT_PORT))
-      if (this.phase === 'remote-host') this.publish('remote-host')
+      current = await this.lockStore.read()
     } catch (error) {
-      this.players.clear()
       if (this.phase === 'remote-host') this.publish('remote-host', { message: describeError(error) })
+      return
     }
+    if (this.phase !== 'remote-host') return
+    if (!current) return this.toIdle()
+    await this.showRemoteHost(current.lock, () => this.phase === 'remote-host')
+  }
+
+  private async showRemoteHost(lock: HostLock, isStillShown: () => boolean): Promise<void> {
+    let players: string[] = []
+    let message: string | undefined
+    try {
+      players = await fetchOnlinePlayers(lock.radminIp, MINECRAFT_PORT)
+    } catch (error) {
+      message = describeError(error)
+    }
+    if (!isStillShown()) return
+    this.shownHost = lock
+    this.players = new Set(players)
+    this.publish('remote-host', { message })
+  }
+
+  private resumeIdleWatch(): void {
+    if (!this.isIdleWatchEnabled || this.idleWatch) return
+    this.idleWatch = setInterval(() => void this.refreshIdle(), IDLE_WATCH_INTERVAL_MS)
+    void this.refreshIdle()
+  }
+
+  private pauseIdleWatch(): void {
+    clearInterval(this.idleWatch)
+    this.idleWatch = undefined
+  }
+
+  private async refreshIdle(): Promise<void> {
+    let host: HostLock | undefined
+    try {
+      host = await this.findLiveRemoteHost()
+    } catch (error) {
+      console.warn('Trava do servidor não lida', error)
+      return
+    }
+    if (!this.idleWatch) return
+    if (host) return this.showRemoteHost(host, () => this.idleWatch !== undefined)
+    if (this.phase === 'remote-host') this.toIdle()
+  }
+
+  // Our own leftover lock is not a remote host: Jogar resumes it by uploading the local world.
+  private async findLiveRemoteHost(): Promise<HostLock | undefined> {
+    const current = await this.lockStore.read()
+    if (!current || current.lock.playerName === this.deps.playerName) return undefined
+    return (await this.isHostAlive(current.lock)) ? current.lock : undefined
   }
 
   private publishHostingNotice(message: string): void {
     if (this.phase === 'hosting') this.publish('hosting', { message })
   }
 
-  private toIdle(): void {
+  private stopRemotePoll(): void {
     clearInterval(this.remotePoll)
+    this.remotePoll = undefined
+  }
+
+  private toIdle(): void {
+    this.stopRemotePoll()
     this.players.clear()
     this.shownHost = undefined
     this.publish('idle')
+    this.resumeIdleWatch()
   }
 
   private fail(message: string): void {
-    clearInterval(this.remotePoll)
+    this.stopRemotePoll()
     this.players.clear()
     this.shownHost = undefined
     this.publish('error', { message })

@@ -9,9 +9,10 @@ import type { TransferProgress } from '../../shared/contract'
 export async function downloadFile(
   url: string,
   destination: string,
-  onProgress: (progress: TransferProgress) => void
+  onProgress: (progress: TransferProgress) => void,
+  signal?: AbortSignal
 ): Promise<void> {
-  const response = await fetch(url)
+  const response = await fetch(url, { signal })
   if (!response.ok || !response.body) throw new Error(`Falha no download (${response.status}): ${url}`)
 
   const totalBytes = Number(response.headers.get('content-length') ?? 0)

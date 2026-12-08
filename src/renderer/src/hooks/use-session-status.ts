@@ -1,11 +1,9 @@
-import { useEffect, useState } from 'react'
 import type { SessionStatus } from '../../../shared/contract'
 import { mineServer } from '../mine-server'
+import { useSubscription } from './use-subscription'
 
 const IDLE_STATUS: SessionStatus = { phase: 'idle', players: [] }
 
 export function useSessionStatus(): SessionStatus {
-  const [status, setStatus] = useState(IDLE_STATUS)
-  useEffect(() => mineServer.onStatus(setStatus), [])
-  return status
+  return useSubscription(mineServer.onStatus, IDLE_STATUS)
 }

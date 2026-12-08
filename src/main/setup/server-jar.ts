@@ -24,7 +24,8 @@ async function hashSha1(path: string): Promise<string> {
 
 export async function ensureServerJar(
   minecraftVersion: string,
-  onProgress: (progress: TransferProgress) => void
+  onProgress: (progress: TransferProgress) => void,
+  signal?: AbortSignal
 ): Promise<ServerJar> {
   const release = await fetchServerRelease(minecraftVersion)
   const serverJar = join(getRuntimeDir(), `server-${minecraftVersion}.jar`)
@@ -33,7 +34,7 @@ export async function ensureServerJar(
   if (existsSync(serverJar) && (await isValid())) {
     return { serverJar, javaMajorVersion: release.javaMajorVersion }
   }
-  await downloadFile(release.serverUrl, serverJar, onProgress)
+  await downloadFile(release.serverUrl, serverJar, onProgress, signal)
   if (!(await isValid())) {
     await rm(serverJar, { force: true })
     throw new Error(`O servidor ${minecraftVersion} baixado está corrompido`)
@@ -43,13 +44,18 @@ export async function ensureServerJar(
 
 export async function ensureRuntime(
   settings: GroupSettings,
-  onProgress: (progress: TransferProgress, message: string) => void
+  onProgress: (progress: TransferProgress, message: string) => void,
+  signal?: AbortSignal
 ): Promise<RuntimePaths> {
-  const { serverJar, javaMajorVersion } = await ensureServerJar(settings.minecraftVersion, (progress) =>
-    onProgress(progress, DOWNLOADING_SERVER_MESSAGE)
+  const { serverJar, javaMajorVersion } = await ensureServerJar(
+    settings.minecraftVersion,
+    (progress) => onProgress(progress, DOWNLOADING_SERVER_MESSAGE),
+    signal
   )
-  const javaExecutable = await ensureJava(javaMajorVersion, (progress) =>
-    onProgress(progress, DOWNLOADING_JAVA_MESSAGE)
+  const javaExecutable = await ensureJava(
+    javaMajorVersion,
+    (progress) => onProgress(progress, DOWNLOADING_JAVA_MESSAGE),
+    signal
   )
   return { javaExecutable, serverJar }
 }

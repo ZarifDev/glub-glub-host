@@ -36,7 +36,12 @@ async function writeFileAtomic(target: string, content: Buffer): Promise<void> {
   await rename(partialPath, target)
 }
 
-export async function pullWorld(client: GitHubClient, serverDir: string, onProgress: ProgressListener): Promise<void> {
+export async function pullWorld(
+  client: GitHubClient,
+  serverDir: string,
+  onProgress: ProgressListener,
+  signal?: AbortSignal
+): Promise<void> {
   const remote = await readBranchTree(client, WORLD_BRANCH)
   const remoteBlobs = new Map([...remote.blobs].filter(([path]) => !isIgnoredPath(path)))
   const { changed, removed } = diffTrees(remoteBlobs, await listLocalFiles(serverDir))
@@ -46,10 +51,12 @@ export async function pullWorld(client: GitHubClient, serverDir: string, onProgr
     onProgress
   )
   await runLimited(changed, async (path) => {
+    signal?.throwIfAborted()
     const blob = blobOf(path)
     await writeFileAtomic(join(serverDir, path), await downloadBlob(client, blob.sha))
     addDone(blob.size)
   })
+  signal?.throwIfAborted()
   await Promise.all(removed.map((path) => rm(join(serverDir, path), { force: true })))
 }
 

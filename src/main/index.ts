@@ -20,7 +20,7 @@ function guardCloseWhileHosting(window: BrowserWindow, isHosting: () => boolean,
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  const controller = registerMineServerIpc(() => mainWindow)
+  const runtime = registerMineServerIpc(() => mainWindow)
 
   app.on('second-instance', () => {
     if (!mainWindow) return
@@ -31,7 +31,9 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null)
     mainWindow = createMainWindow()
-    guardCloseWhileHosting(mainWindow, () => controller.isActive, () => controller.stop())
+    mainWindow.webContents.on('did-finish-load', () => runtime.events.replay())
+    guardCloseWhileHosting(mainWindow, () => runtime.controller.isActive, () => runtime.controller.stop())
+    runtime.start().catch((error) => console.error('Falha ao iniciar', error))
   })
 
   app.on('window-all-closed', () => app.quit())

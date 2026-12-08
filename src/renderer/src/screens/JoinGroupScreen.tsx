@@ -8,28 +8,19 @@ import { Group } from '../components/Group'
 import { useAsyncAction } from '../hooks/use-async-action'
 import { mineServer } from '../mine-server'
 
-interface JoinGroupScreenProps {
-  onBack: () => void
-  onJoined: () => void
-}
-
-export function JoinGroupScreen({ onBack, onJoined }: JoinGroupScreenProps) {
+export function JoinGroupScreen({ onBack }: { onBack: () => void }) {
   const [inviteCode, setInviteCode] = useState('')
   const { isBusy, errorMessage, run } = useAsyncAction()
 
-  const join = () =>
-    run(async () => {
-      await mineServer.joinGroup(inviteCode.trim())
-      onJoined()
-    })
+  const join = () => run(() => mineServer.requestJoinWithCode(inviteCode.trim()))
 
   return (
     <main className="screen">
-      <h1 className="title">Entrar</h1>
+      <h1 className="title">Usar código</h1>
       <Group>
         <FieldRow label="Convite" value={inviteCode} placeholder="Cole o código" onChange={setInviteCode} />
       </Group>
-      <Button label={isBusy ? 'Verificando' : 'Entrar'} isDisabled={inviteCode.trim() === '' || isBusy} onClick={join} />
+      <Button label={isBusy ? 'Enviando' : 'Pedir para entrar'} isDisabled={inviteCode.trim() === '' || isBusy} onClick={join} />
       <ErrorText message={errorMessage} />
       <Group>
         <ActionRow label="Voltar" icon={faChevronLeft} onClick={onBack} />

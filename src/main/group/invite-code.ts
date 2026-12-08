@@ -5,15 +5,14 @@ const INVITE_PREFIX = 'mcs1.'
 const FIELD_LABELS: Record<keyof GroupInvite, string> = {
   owner: 'dono do repositório',
   repo: 'repositório',
-  token: 'token',
   radminNetwork: 'rede do Radmin',
   radminPassword: 'senha do Radmin'
 }
 const OPTIONAL_FIELDS = new Set<keyof GroupInvite>(['radminPassword'])
 
 export function encodeInvite(invite: GroupInvite): string {
-  const { owner, repo, token, radminNetwork, radminPassword } = invite
-  const json = JSON.stringify({ owner, repo, token, radminNetwork, radminPassword })
+  const { owner, repo, radminNetwork, radminPassword } = invite
+  const json = JSON.stringify({ owner, repo, radminNetwork, radminPassword })
   return INVITE_PREFIX + Buffer.from(json, 'utf8').toString('base64url')
 }
 
@@ -28,10 +27,8 @@ function parsePayload(payload: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
-export function decodeInvite(code: string): GroupInvite {
-  const trimmed = code.trim()
-  if (!trimmed.startsWith(INVITE_PREFIX)) throw new Error('Código de convite inválido')
-  const payload = parsePayload(trimmed.slice(INVITE_PREFIX.length))
+/** Keeps only the invite fields, trimmed; throws naming the first missing one. */
+export function readInvite(payload: Record<string, unknown>): GroupInvite {
   const invite = {} as GroupInvite
   for (const field of Object.keys(FIELD_LABELS) as (keyof GroupInvite)[]) {
     const value = payload[field]
@@ -40,4 +37,10 @@ export function decodeInvite(code: string): GroupInvite {
     invite[field] = value.trim()
   }
   return invite
+}
+
+export function decodeInvite(code: string): GroupInvite {
+  const trimmed = code.trim()
+  if (!trimmed.startsWith(INVITE_PREFIX)) throw new Error('Código de convite inválido')
+  return readInvite(parsePayload(trimmed.slice(INVITE_PREFIX.length)))
 }

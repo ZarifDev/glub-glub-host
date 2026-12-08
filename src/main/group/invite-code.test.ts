@@ -4,7 +4,6 @@ import { decodeInvite, encodeInvite } from './invite-code'
 const invite = {
   owner: 'amigos',
   repo: 'mundo',
-  token: 'github_pat_abc',
   radminNetwork: 'rede-mine',
   radminPassword: ''
 }
@@ -16,9 +15,14 @@ describe('invite code', () => {
     expect(decodeInvite(`  ${code}\n`)).toEqual(invite)
   })
 
+  it('drops fields outside the invite', () => {
+    const code = encodeInvite({ ...invite, token: 'github_pat_abc' } as typeof invite)
+    expect(decodeInvite(code)).toEqual(invite)
+  })
+
   it('rejects malformed codes', () => {
     expect(() => decodeInvite('abc')).toThrow('Código de convite inválido')
     expect(() => decodeInvite('mcs1.%%%')).toThrow('Código de convite corrompido')
-    expect(() => decodeInvite(encodeInvite({ ...invite, token: '' }))).toThrow('Convite sem token')
+    expect(() => decodeInvite(encodeInvite({ ...invite, repo: ' ' }))).toThrow('Convite sem repositório')
   })
 })

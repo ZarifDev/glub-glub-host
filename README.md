@@ -6,16 +6,17 @@ Servidor de Minecraft Java compartilhado entre amigos pela rede Radmin VPN. Não
 
 Baixe o `MineServer-Setup` na aba Releases e execute. A instalação não pergunta nada. É preciso ter o [Radmin VPN](https://www.radmin-vpn.com/) instalado.
 
+## Entrar com GitHub
+
+Cada jogador entra com a própria conta GitHub (código exibido no app, confirmado em github.com/login/device). O app se atualiza sozinho pelas Releases.
+
 ## Criar grupo
 
-1. Crie um repositório privado no GitHub. Ele guarda o mundo.
-2. Crie um [token fine-grained](https://github.com/settings/personal-access-tokens/new) só para esse repositório, com Contents: leitura e escrita.
-3. No app, escolha Criar grupo e preencha repositório, token, nome e senha da rede Radmin e versão do Minecraft.
-4. Envie o código de convite para os amigos.
+Escolha um repositório novo ou um privado existente (o mundo fica sempre privado), informe nome e senha da rede Radmin e a versão do Minecraft.
 
 ## Entrar no grupo
 
-Entre na rede Radmin com o nome e a senha que o criador passou (Radmin não tem como entrar por linha de comando), depois cole o convite no app.
+Entre na rede Radmin com o nome e a senha do grupo. Os grupos da rede aparecem no app; peça para entrar e o dono aceita. Se o grupo não aparecer, use o código de convite.
 
 ## Como funciona a trava
 

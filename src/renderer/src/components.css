@@ -94,8 +94,10 @@ button.row:active:not(:disabled) {
 }
 
 .row-label {
-  flex: none;
+  flex: 0 1 auto;
   min-width: var(--size-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .row-grow {
@@ -145,6 +147,9 @@ button.row:active:not(:disabled) {
   font-size: var(--font-size-caption);
 }
 
+.tone-muted {
+  color: var(--text-muted);
+}
 .tone-ok {
   color: var(--success);
 }
@@ -237,19 +242,75 @@ button.row:active:not(:disabled) {
   }
 }
 
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-md);
-  border-radius: var(--radius-md);
-  background: var(--surface-grouped);
-  color: var(--text-muted);
-  font-size: var(--font-size-caption);
-}
-
 .error-text {
   color: var(--danger);
   font-size: var(--font-size-caption);
   padding: 0 var(--space-md);
+}
+
+.row-split {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+.row-split > .row {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.row-split > .row-action {
+  flex: none;
+  justify-content: center;
+  min-width: calc(var(--size-label) + var(--space-md));
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+.row-choice {
+  justify-content: center;
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+.row-choice.row-danger {
+  color: var(--danger);
+}
+
+.request {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.avatar {
+  flex: none;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-pill);
+  background: var(--surface-track);
+}
+
+.segmented {
+  display: flex;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border-radius: var(--radius-md);
+  background: var(--surface-track);
+}
+
+.segment {
+  flex: 1;
+  height: var(--size-row);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.segment-selected {
+  background: var(--surface-grouped);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
 }

@@ -6,7 +6,7 @@ import { ErrorText } from '../components/ErrorText'
 import { FieldRow } from '../components/FieldRow'
 import { Group } from '../components/Group'
 import { useAsyncAction } from '../hooks/use-async-action'
-import { mineServer, openExternalLink } from '../mine-server'
+import { mineServer } from '../mine-server'
 
 const MINECRAFT_EULA_URL = 'https://aka.ms/MinecraftEULA'
 
@@ -35,7 +35,7 @@ export function WelcomeScreen({ onDone }: { onDone: () => void }) {
           iconTone={hasAcceptedEula ? 'tone-accent' : undefined}
           onClick={() => setHasAcceptedEula(!hasAcceptedEula)}
         />
-        <ActionRow label="Ler o EULA" onClick={() => openExternalLink(MINECRAFT_EULA_URL)} />
+        <ActionRow label="Ler o EULA" onClick={() => void mineServer.openExternal(MINECRAFT_EULA_URL)} />
       </Group>
       <Button label="Continuar" isDisabled={!canContinue || isBusy} onClick={save} />
       <ErrorText message={errorMessage} />

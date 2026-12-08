@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
-import type { MineServerAppApi } from '../../shared/app-api'
+import type { MineServerApi } from '../../shared/contract'
 
 declare global {
   interface Window {
-    mineServer: MineServerAppApi
+    mineServer: MineServerApi
   }
 }

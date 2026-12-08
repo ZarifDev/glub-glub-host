@@ -13,6 +13,7 @@
   --size-icon-sm: 14px;
   --size-icon-md: 18px;
   --size-icon-lg: 32px;
+  --size-avatar: 28px;
   --size-progress: 8px;
   --size-content: 520px;
 
@@ -24,6 +25,7 @@
   --font-family: -apple-system, 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
   --font-family-title: -apple-system, 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
   --font-size-title: 32px;
+  --font-size-display: 40px;
   --font-size-headline: 20px;
   --font-size-body: 15px;
   --font-size-caption: 13px;

@@ -69,3 +69,15 @@
   word-break: break-all;
   user-select: text;
 }
+
+.device-code {
+  padding: var(--space-lg) var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--surface-grouped);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: var(--font-size-display);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.08em;
+  text-align: center;
+  user-select: text;
+}

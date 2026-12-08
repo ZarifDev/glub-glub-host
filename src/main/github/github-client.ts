@@ -1,5 +1,3 @@
-import type { GroupInvite } from '../../shared/contract'
-
 const API_ROOT = 'https://api.github.com'
 const API_VERSION = '2022-11-28'
 const JSON_MEDIA_TYPE = 'application/vnd.github+json'
@@ -7,20 +5,30 @@ const RAW_MEDIA_TYPE = 'application/vnd.github.raw+json'
 const MAX_ATTEMPTS = 4
 const FIRST_RETRY_DELAY_MS = 2_000
 const MAX_RETRY_DELAY_MS = 60_000
+const HTTP_UNAUTHORIZED = 401
 const HTTP_FORBIDDEN = 403
 const HTTP_TOO_MANY_REQUESTS = 429
 const HTTP_SERVER_ERROR = 500
 
-export type RepoAccess = Pick<GroupInvite, 'owner' | 'repo' | 'token'>
+export interface RepoRef {
+  owner: string
+  repo: string
+}
+
+export const isSameRepo = (repo: RepoRef, other: RepoRef): boolean =>
+  repo.owner.toLowerCase() === other.owner.toLowerCase() && repo.repo.toLowerCase() === other.repo.toLowerCase()
 
 export class GitHubError extends Error {
   constructor(
     readonly status: number,
     apiMessage: string
   ) {
-    super(`GitHub respondeu ${status}: ${apiMessage}`)
+    super(status === HTTP_UNAUTHORIZED ? 'Faça login de novo' : `GitHub respondeu ${status}: ${apiMessage}`)
   }
 }
+
+export const isUnauthorized = (error: unknown): boolean =>
+  error instanceof GitHubError && error.status === HTTP_UNAUTHORIZED
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -48,27 +56,36 @@ async function readApiMessage(response: Response): Promise<string> {
   }
 }
 
+/** Paths are relative to the base path: the API root for account calls, `/repos/{owner}/{repo}` for repository calls. */
 export class GitHubClient {
-  constructor(private readonly access: RepoAccess) {}
+  constructor(
+    private readonly token: string,
+    private readonly basePath = ''
+  ) {}
 
-  async requestJson<T>(method: string, repoPath: string, body?: unknown): Promise<T> {
-    const response = await this.send(method, repoPath, JSON_MEDIA_TYPE, body)
-    return (await response.json()) as T
+  static forRepo({ owner, repo }: RepoRef, token: string): GitHubClient {
+    return new GitHubClient(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`)
   }
 
-  async requestBytes(repoPath: string): Promise<Buffer> {
-    const response = await this.send('GET', repoPath, RAW_MEDIA_TYPE)
+  /** Resolves to undefined for empty bodies such as 204 No Content. */
+  async requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const response = await this.send(method, path, JSON_MEDIA_TYPE, body)
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  }
+
+  async requestBytes(path: string): Promise<Buffer> {
+    const response = await this.send('GET', path, RAW_MEDIA_TYPE)
     return Buffer.from(await response.arrayBuffer())
   }
 
-  private async send(method: string, repoPath: string, accept: string, body?: unknown): Promise<Response> {
-    const { owner, repo, token } = this.access
-    const url = `${API_ROOT}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${repoPath}`
+  private async send(method: string, path: string, accept: string, body?: unknown): Promise<Response> {
+    const url = API_ROOT + this.basePath + path
     const init: RequestInit = {
       method,
       headers: {
         Accept: accept,
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${this.token}`,
         'X-GitHub-Api-Version': API_VERSION,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
       },

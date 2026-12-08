@@ -36,7 +36,8 @@ export async function isJavaDownloaded(): Promise<boolean> {
 
 export async function ensureJava(
   majorVersion: number,
-  onProgress: (progress: TransferProgress) => void
+  onProgress: (progress: TransferProgress) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   const javaDir = join(getRuntimeDir(), `${JAVA_FOLDER_PREFIX}${majorVersion}`)
   const existing = await findJavaExecutable(javaDir)
@@ -44,7 +45,7 @@ export async function ensureJava(
 
   const archivePath = `${javaDir}.zip`
   const partialDir = `${javaDir}.partial`
-  await downloadFile(adoptiumJreUrl(majorVersion), archivePath, onProgress)
+  await downloadFile(adoptiumJreUrl(majorVersion), archivePath, onProgress, signal)
   await rm(partialDir, { recursive: true, force: true })
   await mkdir(partialDir, { recursive: true })
   await execFileAsync(WINDOWS_TAR, ['-xf', archivePath, '-C', partialDir])
