@@ -43,7 +43,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
         </>
       }
     >
-      <p className="login-prompt">Digite este código no GitHub</p>
+      <p className="login-prompt">Código copiado. Abra o GitHub e cole com Ctrl+V</p>
       <p className="login-code">{deviceLogin.userCode}</p>
       <ListGroup>
         <ListRow label="Aguardando o GitHub" leading={<Spinner className="tone-accent" />} />

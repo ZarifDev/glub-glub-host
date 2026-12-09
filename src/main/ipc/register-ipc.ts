@@ -41,11 +41,7 @@ export function registerIpc({ getWindow, profiles, loginFlow, groups, sessions, 
     await profiles.update((profile) => ({ ...profile, playerName, hasAcceptedEula }))
   })
 
-  ipcMain.handle(IpcChannel.startLogin, async () => {
-    const login = await loginFlow.start()
-    await openExternal(login.verificationUri)
-    return login
-  })
+  ipcMain.handle(IpcChannel.startLogin, () => loginFlow.start())
   ipcMain.handle(IpcChannel.finishLogin, () => loginFlow.finish())
   ipcMain.handle(IpcChannel.cancelLogin, () => loginFlow.cancel())
   ipcMain.handle(IpcChannel.logout, () => groups.logout())
