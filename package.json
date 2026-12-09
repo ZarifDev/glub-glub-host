@@ -1,7 +1,8 @@
 {
   "name": "glub-glub-host",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Servidor de Minecraft compartilhado via Radmin VPN",
+  "author": "ZarifDev",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -47,8 +48,7 @@
     },
     "nsis": {
       "oneClick": true,
-      "perUser": true,
-      "createDesktopShortcut": true,
+        "createDesktopShortcut": true,
       "runAfterFinish": true
     },
     "publish": {
