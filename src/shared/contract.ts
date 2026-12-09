@@ -103,7 +103,18 @@ export interface LocalProfile {
   playerName: string
   hasAcceptedEula: boolean
   account?: GitHubAccount
-  group?: Group
+  groups: Group[]
+  activeGroup?: WorldRepo
+}
+
+export interface GroupMember {
+  login: string
+  isOwner: boolean
+}
+
+export interface GroupInfo {
+  minecraftVersion: string
+  owner: string
 }
 
 export interface RuntimePaths {
@@ -135,7 +146,11 @@ export interface GlubGlubHostApi {
   requestJoinWithCode(inviteCode: string): Promise<void>
   cancelJoin(): Promise<void>
   answerJoinRequest(login: string, isAccepted: boolean): Promise<void>
+  switchGroup(repo: WorldRepo): Promise<void>
   leaveGroup(): Promise<void>
+  replaceWorld(folder: string): Promise<void>
+  listMembers(): Promise<GroupMember[]>
+  getGroupInfo(): Promise<GroupInfo>
   updateRadmin(network: string, password: string): Promise<void>
   runChecks(): Promise<CheckItem[]>
   play(): Promise<void>

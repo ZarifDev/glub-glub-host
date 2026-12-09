@@ -1,15 +1,31 @@
-import type { WorldRepo } from '../../shared/contract'
-import { GitHubClient, hasStatus, isSameRepo, type GitHubCredentials } from '../github/client'
+import type { GroupMember, WorldRepo } from '../../shared/contract'
+import { isSameRepo } from '../../shared/world-repo'
+import { GitHubClient, hasStatus, type GitHubCredentials } from '../github/client'
 import { HttpStatus } from '../github/http-status'
 import { fetchRepoSummary, type RepoSummary } from '../github/repo-summary'
 
 const MEMBER_PERMISSION = 'push'
 const INVITATIONS_PER_PAGE = 100
+const COLLABORATORS_PER_PAGE = 100
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode aceitar'
 
 interface RepositoryInvitation {
   id: number
   repository: { name: string; owner: { login: string } }
+}
+
+interface Collaborator {
+  login: string
+}
+
+export async function listMembers(repo: WorldRepo, credentials: GitHubCredentials): Promise<GroupMember[]> {
+  const client = GitHubClient.forRepo(repo, credentials)
+  const members: GroupMember[] = []
+  for (let page = 1; ; page++) {
+    const batch = await client.requestJson<Collaborator[]>('GET', `/collaborators?per_page=${COLLABORATORS_PER_PAGE}&page=${page}`)
+    for (const { login } of batch) members.push({ login, isOwner: login.toLowerCase() === repo.owner.toLowerCase() })
+    if (batch.length < COLLABORATORS_PER_PAGE) return members
+  }
 }
 
 export async function addMember(repo: WorldRepo, credentials: GitHubCredentials, login: string): Promise<void> {

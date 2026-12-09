@@ -44,9 +44,6 @@ export const hasStatus = (error: unknown, ...statuses: number[]): boolean =>
 export const isAmbiguousFailure = (error: unknown): boolean =>
   error instanceof GitHubConnectionError || (error instanceof GitHubError && isServerError(error.status))
 
-export const isSameRepo = (repo: WorldRepo, other: WorldRepo): boolean =>
-  repo.owner.toLowerCase() === other.owner.toLowerCase() && repo.name.toLowerCase() === other.name.toLowerCase()
-
 const backoffDelay = (attempt: number): number => FIRST_RETRY_DELAY_MS * 2 ** (attempt - 1)
 
 function rateLimitDelay(response: Response): number | undefined {

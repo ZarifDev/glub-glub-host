@@ -4,7 +4,7 @@ import type { FormEvent, ReactNode } from 'react'
 import './screen.css'
 
 interface ScreenProps {
-  title: string
+  title: ReactNode
   onBack?: () => void
   onSubmit?: () => void
   footer?: ReactNode

@@ -1,4 +1,5 @@
 import { app, Menu, type BrowserWindow } from 'electron'
+import { rm } from 'node:fs/promises'
 import type { LocalProfile } from '../shared/contract'
 import { IDLE_JOIN_STATE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
@@ -17,6 +18,7 @@ import { GroupBeacon } from './lan/group-beacon'
 import { killOrphanServer } from './session/minecraft/orphan-server'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
+import { syncPathsFor } from './sync/sync-paths'
 import { waitForRadminIp } from './setup/radmin'
 import { ensureRuntime } from './setup/server-jar'
 
@@ -30,13 +32,13 @@ function startApp(): void {
 
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
-    createSession: ({ profile, credentials }, publishStatus) =>
+    createSession: ({ profile, group, account, credentials }, publishStatus) =>
       new PlaySession({
-        repo: profile.group,
+        repo: group,
         credentials,
-        login: profile.account.login,
+        login: account.login,
         playerName: profile.playerName,
-        serverDir: getServerDir(profile.group),
+        serverDir: getServerDir(group),
         publishStatus,
         waitForRadminIp,
         ensureRuntime,
@@ -57,7 +59,8 @@ function startApp(): void {
     loadCredentials: () => loginFlow.loadCredentials(),
     logout: () => loginFlow.logout(),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
-    isSessionActive: () => sessions.isActive
+    isSessionActive: () => sessions.isActive,
+    resetSyncState: (repo) => rm(syncPathsFor(getServerDir(repo)).syncState, { force: true })
   })
 
   const autoUpdate = new AutoUpdate({

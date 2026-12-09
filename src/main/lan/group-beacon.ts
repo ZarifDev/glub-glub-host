@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createSocket, type Socket } from 'node:dgram'
 import type { JoinRequest, NearbyGroup, WorldRepo } from '../../shared/contract'
-import { isSameRepo } from '../github/client'
+import { isSameRepo } from '../../shared/world-repo'
 import { encodeBeaconMessage, parseBeaconMessage, type BeaconPayload, type JoinAnswerPayload, type JoinRequestPayload } from './beacon-message'
 import { ExpiringEntries } from './expiring-entries'
 import { summarizeNearbyGroups, type AnnouncedGroup } from './nearby-groups'

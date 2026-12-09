@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { JoinRequest, JoinState, LocalProfile, UpdateState } from '../../../shared/contract'
+import { findActiveGroup } from '../../../shared/world-repo'
 import { CreateGroupScreen } from '../screens/create-group/CreateGroupScreen'
 import { GroupCreatedScreen } from '../screens/group-created/GroupCreatedScreen'
 import { GroupsScreen } from '../screens/groups/GroupsScreen'
@@ -10,7 +11,7 @@ import { MainScreen } from '../screens/main/MainScreen'
 import { NicknameScreen } from '../screens/nickname/NicknameScreen'
 import { WelcomeScreen } from '../screens/welcome/WelcomeScreen'
 
-type GroupStep = 'groups' | 'code' | 'create'
+export type GroupStep = 'groups' | 'code' | 'create'
 
 interface ScreenRouterProps {
   profile: LocalProfile
@@ -21,9 +22,13 @@ interface ScreenRouterProps {
 }
 
 export function ScreenRouter({ profile, joinState, joinRequests, update, onProfileChanged }: ScreenRouterProps) {
-  const [groupStep, setGroupStep] = useState<GroupStep>('groups')
+  const [groupStep, setGroupStep] = useState<GroupStep>()
   const [createdInviteCode, setCreatedInviteCode] = useState<string>()
-  const { account, group } = profile
+  const { account } = profile
+  const group = findActiveGroup(profile)
+  const groupKey = group && `${group.owner}/${group.name}`
+
+  useEffect(() => setGroupStep(undefined), [groupKey])
 
   if (!profile.hasAcceptedEula) return <WelcomeScreen playerName={profile.playerName} onAccepted={onProfileChanged} />
   if (!account) return <LoginScreen onLoggedIn={onProfileChanged} />
@@ -31,22 +36,39 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, onProfi
   if (createdInviteCode) {
     return <GroupCreatedScreen inviteCode={createdInviteCode} onContinue={() => setCreatedInviteCode(undefined)} />
   }
-  if (group) {
-    return <MainScreen group={group} account={account} joinRequests={joinRequests} update={update} onProfileChanged={onProfileChanged} />
-  }
   if (joinState.phase === 'waiting' || joinState.phase === 'declined') return <JoinPendingScreen state={joinState} />
+  if (group && !groupStep) {
+    return (
+      <MainScreen
+        group={group}
+        groups={profile.groups}
+        account={account}
+        joinRequests={joinRequests}
+        update={update}
+        onChooseGroupStep={setGroupStep}
+        onProfileChanged={onProfileChanged}
+      />
+    )
+  }
+  const backToGroups = () => setGroupStep(group ? undefined : 'groups')
   if (groupStep === 'code') return <JoinWithCodeScreen onBack={() => setGroupStep('groups')} />
   if (groupStep === 'create') {
     return (
       <CreateGroupScreen
-        onBack={() => setGroupStep('groups')}
+        onBack={backToGroups}
         onCreated={(inviteCode) => {
-          setGroupStep('groups')
+          setGroupStep(undefined)
           setCreatedInviteCode(inviteCode)
           onProfileChanged()
         }}
       />
     )
   }
-  return <GroupsScreen onChooseCode={() => setGroupStep('code')} onChooseCreate={() => setGroupStep('create')} />
+  return (
+    <GroupsScreen
+      onBack={group ? backToGroups : undefined}
+      onChooseCode={() => setGroupStep('code')}
+      onChooseCreate={() => setGroupStep('create')}
+    />
+  )
 }

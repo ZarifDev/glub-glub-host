@@ -2,6 +2,7 @@ import { clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import type { CreateGroupRequest, GroupFolder, LocalProfile, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
+import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
 import type { ProfileStore } from '../account/profile-store'
 import type { AutoUpdate } from '../app/auto-update'
@@ -32,7 +33,7 @@ async function openExternal(url: string): Promise<void> {
 }
 
 async function openGroupFolder(profiles: ProfileStore, folder: GroupFolder): Promise<void> {
-  const { group } = await profiles.load()
+  const group = findActiveGroup(await profiles.load())
   if (!group) throw new Error(NO_GROUP_MESSAGE)
   const path = resolveGroupFolder(group, folder)
   await mkdir(path, { recursive: true })
@@ -67,7 +68,11 @@ export function registerIpc({ getWindow, profiles, loginFlow, groups, sessions, 
   ipcMain.handle(IpcChannel.answerJoinRequest, (_event, login: string, isAccepted: boolean) =>
     groups.answerJoinRequest(login, isAccepted)
   )
+  ipcMain.handle(IpcChannel.switchGroup, (_event, repo: WorldRepo) => groups.switchGroup(repo))
   ipcMain.handle(IpcChannel.leaveGroup, () => groups.leaveGroup())
+  ipcMain.handle(IpcChannel.replaceWorld, (_event, folder: string) => groups.replaceWorld(folder))
+  ipcMain.handle(IpcChannel.listMembers, () => groups.listMembers())
+  ipcMain.handle(IpcChannel.getGroupInfo, () => groups.getGroupInfo())
   ipcMain.handle(IpcChannel.updateRadmin, (_event, network: string, password: string) =>
     groups.updateRadmin(network, password)
   )

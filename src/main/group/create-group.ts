@@ -83,7 +83,7 @@ async function confirmOwnedWorldRepo(repo: WorldRepo, credentials: GitHubCredent
 const resolveWorldRepo = (choice: WorldRepoChoice, login: string, credentials: GitHubCredentials): Promise<WorldRepo> =>
   choice.mode === 'new' ? createWorldRepo(choice.name, login, credentials) : confirmOwnedWorldRepo(choice.repo, credentials)
 
-async function assertNoActiveHost(client: GitHubClient): Promise<void> {
+export async function assertNoActiveHost(client: GitHubClient): Promise<void> {
   const lock = (await readLock(client))?.lock
   if (lock && isLockHeld(lock, client.serverNow())) throw new Error(HOST_ACTIVE_MESSAGE)
 }
@@ -121,7 +121,7 @@ async function createLockBranch(client: GitHubClient, settingsContent: Buffer, s
   await createBranch(client, LOCK_BRANCH, await createOrphanCommit(client, treeSha, LOCK_COMMIT_MESSAGE, signal), signal)
 }
 
-async function importWorld(client: GitHubClient, worldFolder: string, settingsContent: Buffer, signal: AbortSignal): Promise<void> {
+export async function importWorld(client: GitHubClient, worldFolder: string, settingsContent: Buffer, signal: AbortSignal): Promise<void> {
   const files = await listLocalFiles(worldFolder, `${WORLD_FOLDER}/`)
   files.set(SETTINGS_FILE, inMemoryFile(settingsContent))
   const baseCommit = await readBranchHead(client, WORLD_BRANCH, signal)

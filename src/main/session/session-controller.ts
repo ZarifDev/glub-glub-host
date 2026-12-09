@@ -1,5 +1,6 @@
-import type { LocalProfile, SessionPhase, SessionStatus } from '../../shared/contract'
+import type { GitHubAccount, Group, LocalProfile, SessionPhase, SessionStatus } from '../../shared/contract'
 import { IDLE_SESSION_STATUS } from '../../shared/initial-states'
+import { findActiveGroup } from '../../shared/world-repo'
 import type { GitHubCredentials } from '../github/client'
 import type { PlaySession } from './play-session'
 
@@ -7,7 +8,9 @@ const ACTIVE_PHASES: SessionPhase[] = ['checking', 'downloading', 'starting', 'h
 const NO_GROUP_MESSAGE = 'Entre em um grupo antes de jogar'
 
 export interface Membership {
-  profile: Required<Pick<LocalProfile, 'group' | 'account'>> & LocalProfile
+  profile: LocalProfile
+  group: Group
+  account: GitHubAccount
   credentials: GitHubCredentials
 }
 
@@ -17,13 +20,14 @@ export interface SessionControllerDeps {
 }
 
 export function membershipOf(profile: LocalProfile, credentials: GitHubCredentials | undefined): Membership | undefined {
-  const { group, account } = profile
+  const group = findActiveGroup(profile)
+  const { account } = profile
   if (!group || !account || !credentials) return undefined
-  return { profile: { ...profile, group, account }, credentials }
+  return { profile, group, account, credentials }
 }
 
-const membershipKey = ({ profile, credentials }: Membership): string =>
-  [profile.group.owner, profile.group.name, profile.account.login, profile.playerName, credentials.token].join('\n')
+const membershipKey = ({ profile, group, account, credentials }: Membership): string =>
+  [group.owner, group.name, account.login, profile.playerName, credentials.token].join('\n')
 
 /** Keeps one play session for the current group, account and player name. */
 export class SessionController {

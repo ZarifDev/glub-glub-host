@@ -1,0 +1,36 @@
+.group-switcher-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.group-switcher-title:hover {
+  background: var(--surface-hover);
+}
+
+.group-switcher-title:active {
+  background: var(--surface-pressed);
+}
+
+.group-switcher-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group-switcher-chevron {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--size-icon-sm);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.group-switcher-chevron-open {
+  transform: rotate(180deg);
+}

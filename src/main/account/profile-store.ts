@@ -3,13 +3,15 @@ import type { Group, LocalProfile } from '../../shared/contract'
 import { EMPTY_PROFILE } from '../../shared/initial-states'
 import { SerialQueue } from '../storage/serial-queue'
 import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { migrateLegacyGroup } from './legacy-profile'
 import { decryptSecret, encryptSecret } from './token-store'
 
 const UNREADABLE_BACKUP_SUFFIX = '.bak'
 
 type StoredGroup = Omit<Group, 'radminPassword'> & { encryptedRadminPassword: string }
 
-interface StoredProfile extends Omit<LocalProfile, 'group'> {
+interface StoredProfile extends Omit<LocalProfile, 'groups'> {
+  groups?: StoredGroup[]
   group?: StoredGroup
   hasFirewallRules?: boolean
 }
@@ -19,19 +21,22 @@ export interface ProfileStoreDeps {
   onChange(profile: LocalProfile): void
 }
 
-function toStored(profile: LocalProfile, hasFirewallRules: boolean): StoredProfile {
-  const { group, ...rest } = profile
-  if (!group) return { ...rest, hasFirewallRules }
-  const { radminPassword, ...publicFields } = group
-  const encryptedRadminPassword = encryptSecret(radminPassword).toString('base64')
-  return { ...rest, hasFirewallRules, group: { ...publicFields, encryptedRadminPassword } }
+function toStoredGroup({ radminPassword, ...publicFields }: Group): StoredGroup {
+  return { ...publicFields, encryptedRadminPassword: encryptSecret(radminPassword).toString('base64') }
+}
+
+function fromStoredGroup({ encryptedRadminPassword, ...publicFields }: StoredGroup): Group {
+  return { ...publicFields, radminPassword: decryptSecret(Buffer.from(encryptedRadminPassword, 'base64')) }
+}
+
+function toStored({ groups, ...rest }: LocalProfile, hasFirewallRules: boolean): StoredProfile {
+  return { ...rest, hasFirewallRules, groups: groups.map(toStoredGroup) }
 }
 
 function fromStored(stored: StoredProfile): LocalProfile {
-  const { group, hasFirewallRules: _hasFirewallRules, ...rest } = stored
-  if (!group) return rest
-  const { encryptedRadminPassword, ...publicFields } = group
-  return { ...rest, group: { ...publicFields, radminPassword: decryptSecret(Buffer.from(encryptedRadminPassword, 'base64')) } }
+  const { groups: _groups, group: _group, hasFirewallRules: _hasFirewallRules, activeGroup: _activeGroup, ...rest } = stored
+  const migrated = migrateLegacyGroup(stored)
+  return { ...rest, groups: migrated.groups.map(fromStoredGroup), activeGroup: migrated.activeGroup }
 }
 
 export class ProfileStore {

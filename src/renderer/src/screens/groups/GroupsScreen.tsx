@@ -15,11 +15,12 @@ import { useSubscription } from '../../hooks/use-subscription'
 const NO_NEARBY_GROUPS: NearbyGroup[] = []
 
 interface GroupsScreenProps {
+  onBack?: () => void
   onChooseCode: () => void
   onChooseCreate: () => void
 }
 
-export function GroupsScreen({ onChooseCode, onChooseCreate }: GroupsScreenProps) {
+export function GroupsScreen({ onBack, onChooseCode, onChooseCreate }: GroupsScreenProps) {
   const nearbyGroups = useSubscription(hostApi.onNearbyGroups, NO_NEARBY_GROUPS)
   const { checks, refresh } = useChecks()
   const { isBusy, errorMessage, run } = useAsyncAction()
@@ -29,6 +30,7 @@ export function GroupsScreen({ onChooseCode, onChooseCreate }: GroupsScreenProps
   return (
     <Screen
       title="Grupos"
+      onBack={onBack}
       footer={
         <ListGroup>
           <ListRow label="Entrar com código" icon={faKey} trailingIcon={faChevronRight} onClick={onChooseCode} />

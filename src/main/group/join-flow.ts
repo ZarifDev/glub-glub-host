@@ -1,5 +1,6 @@
 import type { Group, JoinRequest, JoinState, WorldRepo } from '../../shared/contract'
-import { GitHubClient, isSameRepo, type GitHubCredentials } from '../github/client'
+import { isSameRepo } from '../../shared/world-repo'
+import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { claimAccess } from './collaborators'
 import { readGroupSettings } from './repo-layout'
 
