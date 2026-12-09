@@ -1,364 +1,411 @@
-import { readFile } from 'node:fs/promises'
+import { totalmem } from 'node:os'
 import { join } from 'node:path'
-import type { GroupInvite, GroupSettings, HostLock, RuntimePaths, SessionPhase, SessionStatus, TransferProgress } from '../../shared/contract'
-import { GitHubClient } from '../github/github-client'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, TransferProgress, WorldRepo } from '../../shared/contract'
+import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
+import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
-import { HostLockStore, isLockStale, isSameHost } from './host-lock'
-import { listLocalFiles } from './local-files'
-import { MinecraftServerProcess } from './minecraft-server'
-import { prepareServerFiles } from './server-files'
-import { fetchOnlinePlayers } from './server-list-ping'
-import type { ServerLogEvent } from './server-log'
+import { readJsonIfExists } from '../storage/stored-file'
+import { WorldChangedError, WorldSync } from '../sync/world-sync'
+import { HostLease } from './host-lease'
+import { serverMemoryMb } from './minecraft/memory-budget'
+import { MinecraftServerProcess } from './minecraft/minecraft-server'
+import { MINECRAFT_PORT, prepareServerFiles } from './minecraft/server-files'
+import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
+import { RemoteHostWatch, type RemoteHostView } from './remote-host-watch'
 import { isPortOpen } from './tcp-probe'
-import { backupWorld } from './world-backup'
-import { pullWorld, pushFiles } from './world-sync'
 
-const MINECRAFT_PORT = 25565
 const PORT_PROBE_TIMEOUT_MS = 3_000
-const HEARTBEAT_INTERVAL_MS = 5 * 60_000
 const SNAPSHOT_INTERVAL_MS = 15 * 60_000
-const REMOTE_POLL_INTERVAL_MS = 15_000
-const IDLE_WATCH_INTERVAL_MS = 30_000
-const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
 const SERVER_STOP_TIMEOUT_MS = 60_000
-const IDLE_PHASES: SessionPhase[] = ['idle', 'error']
+const FIRST_SEND_RETRY_DELAY_MS = 15_000
+const MAX_SEND_RETRY_DELAY_MS = 5 * 60_000
+const SEND_RETRY_VISIBLE_AFTER_MS = 3 * 60_000
+
+const SAVING_MESSAGE = 'Salvando o mundo…'
+const WAITING_FOR_GITHUB_MESSAGE = 'Aguardando o GitHub'
+const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo ausente'
+const LEASE_LOST_MESSAGE = 'Outro jogador assumiu o servidor'
+const UNSENT_KEPT_MESSAGE = 'Mundo guardado, envio pendente'
+const CRASH_MESSAGE = 'O servidor fechou sozinho'
+const FAILURE_MESSAGES: Record<ServerFailure, string> = {
+  'port-in-use': 'A porta do servidor está em uso',
+  'out-of-memory': 'Memória insuficiente para o servidor'
+}
+const STOP_REQUESTED = new Error('Parado')
+
+const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
+
+const sendRetryDelay = (attempt: number): number =>
+  Math.min(FIRST_SEND_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_SEND_RETRY_DELAY_MS)
 
 export interface PlaySessionDeps {
-  invite: GroupInvite
-  token: string
+  repo: WorldRepo
+  credentials: GitHubCredentials
+  login: string
   playerName: string
   serverDir: string
-  findRadminIp(): Promise<string | undefined>
+  publishStatus(status: SessionStatus): void
+  waitForRadminIp(signal: AbortSignal): Promise<string>
   ensureRuntime(
-    settings: GroupSettings,
+    minecraftVersion: string,
     onProgress: (progress: TransferProgress, message: string) => void,
     signal: AbortSignal
   ): Promise<RuntimePaths>
-  publishStatus(status: SessionStatus): void
+  ensureFirewallRules(): Promise<void>
+  killOrphanServer(): Promise<void>
+}
+
+type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery'>
+
+interface PreparingRun {
+  abort: AbortController
+  done: Promise<void>
 }
 
 interface HostingRun {
   server: MinecraftServerProcess
+  runtime: RuntimePaths
+  isPortRetry: boolean
+  abort: AbortController
   snapshotTimer: NodeJS.Timeout
-  finished?: Promise<void>
   snapshot?: Promise<void>
+  finished?: Promise<void>
+  isStopRequested: boolean
+  isLeaseLost: boolean
+}
+
+type SendOutcome = { kind: 'sent' } | { kind: 'retry' } | { kind: 'ended'; error: unknown }
+
+interface SendRun {
+  abort: AbortController
+  wake: AbortController
+  attempt: Promise<SendOutcome>
   isStopRequested: boolean
 }
 
-const describeError = (error: unknown): string => (error instanceof Error ? error.message : String(error))
-
-const isAbortError = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError'
-
+/** One group's play loop: claim the lock, sync the world, run the server and send the world back. */
 export class PlaySession {
-  private readonly client: GitHubClient
-  private readonly lockStore: HostLockStore
+  private readonly lease: HostLease
+  private readonly worldSync: WorldSync
+  private readonly watch: RemoteHostWatch
+  private readonly players = new Set<string>()
   private phase: SessionPhase = 'idle'
-  private players = new Set<string>()
-  private shownHost?: HostLock
-  private ownLock?: HostLock
-  private lockSha = ''
+  private remote?: RemoteHostView
+  private preparing?: PreparingRun
   private hosting?: HostingRun
-  private remotePoll?: NodeJS.Timeout
-  private heartbeat?: NodeJS.Timeout
-  private idleWatch?: NodeJS.Timeout
-  private isIdleWatchEnabled = false
-  private preparing?: { abort: AbortController; run: Promise<void> }
+  private sending?: SendRun
 
   constructor(private readonly deps: PlaySessionDeps) {
-    this.client = GitHubClient.forRepo(deps.invite, deps.token)
-    this.lockStore = new HostLockStore(this.client)
+    const client = GitHubClient.forRepo(deps.repo, deps.credentials)
+    this.lease = new HostLease({
+      client,
+      login: deps.login,
+      isServing: (lock) => isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS)
+    })
+    this.worldSync = new WorldSync({
+      client,
+      serverDir: deps.serverDir,
+      playerName: deps.playerName,
+      listener: {
+        onProgress: (progress) => this.showTransfer({ progress }),
+        onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_GITHUB_MESSAGE })
+      }
+    })
+    this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view) })
+  }
+
+  get isBusy(): boolean {
+    return Boolean(this.preparing || this.hosting || this.sending)
+  }
+
+  open(): void {
+    this.watch.start()
+    void this.resumeUnsentWorld()
+  }
+
+  close(): void {
+    this.watch.stop()
   }
 
   async play(): Promise<void> {
-    const isWatchingIdle = this.phase === 'remote-host' && !this.remotePoll
-    if (!IDLE_PHASES.includes(this.phase) && !isWatchingIdle) return
-    this.pauseIdleWatch()
-    const abort = new AbortController()
+    if (this.sending) return this.sending.wake.abort()
+    if (this.isBusy) return
+    this.watch.stop()
     this.publish('checking')
-    const run = this.claimOrWatch(abort.signal).catch((error: unknown) =>
-      isAbortError(error) ? this.toIdle() : this.fail(describeError(error))
-    )
-    this.preparing = { abort, run }
-    await run
+    const abort = new AbortController()
+    const done = this.prepareAndHost(abort.signal)
+      .catch((error: unknown) => this.afterFailedStart(error, abort.signal))
+      .catch((error: unknown) => this.fail(error))
+    this.preparing = { abort, done }
+    await done
     this.preparing = undefined
   }
 
-  /** Shows who hosts while the app sits idle, without the user pressing Jogar. */
-  startWatching(): void {
-    this.isIdleWatchEnabled = true
-    this.resumeIdleWatch()
-  }
-
-  stopWatching(): void {
-    this.isIdleWatchEnabled = false
-    this.pauseIdleWatch()
-  }
-
+  /** Resolves once the server is down and the first upload attempt is over; failed uploads keep retrying. */
   async stop(): Promise<void> {
     if (this.preparing) {
-      this.preparing.abort.abort()
-      await this.preparing.run
+      this.preparing.abort.abort(STOP_REQUESTED)
+      await this.preparing.done
     }
-    if (this.phase === 'remote-host') return this.toIdle()
-    const hosting = this.hosting
-    if (!hosting) return
-    hosting.isStopRequested = true
-    this.publish('stopping')
-    await hosting.server.stop(SERVER_STOP_TIMEOUT_MS)
-    await hosting.finished
+    for (let hosting = this.hosting; hosting; hosting = this.hosting) {
+      hosting.isStopRequested = true
+      this.publish('stopping')
+      await hosting.server.stop(SERVER_STOP_TIMEOUT_MS)
+      await hosting.finished
+    }
+    const sending = this.sending
+    if (!sending) return
+    sending.isStopRequested = true
+    sending.wake.abort()
+    await sending.attempt
   }
 
-  private async claimOrWatch(signal: AbortSignal): Promise<void> {
-    const radminIp = await this.deps.findRadminIp()
-    if (!radminIp) throw new Error('Radmin VPN desconectado')
-    const ownLock = { playerName: this.deps.playerName, radminIp, heartbeatAt: new Date().toISOString() }
-    const current = await this.lockStore.read()
-    // Our own lock means the last session ended without uploading: local files are the newest world.
-    const isResuming = current !== undefined && isSameHost(current.lock, ownLock)
-    const isHostedElsewhere = current !== undefined && !isResuming && (await this.isHostAlive(current.lock))
+  killServer(): void {
+    this.hosting?.server.kill()
+  }
+
+  private async prepareAndHost(signal: AbortSignal): Promise<void> {
+    const radminIp = await this.deps.waitForRadminIp(signal)
+    const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
+    const claim = await this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld })
+    if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true })
+    this.lease.startHeartbeat(() => this.onLeaseLost())
     signal.throwIfAborted()
-    if (isHostedElsewhere) return this.watchRemote(current.lock)
-    const sha = await this.lockStore.write(ownLock, current?.sha)
-    if (!sha) return this.watchWinner()
-    this.ownLock = ownLock
-    this.lockSha = sha
-    await this.host(isResuming, signal)
-  }
-
-  private async isHostAlive(lock: HostLock): Promise<boolean> {
-    if (!isLockStale(lock, new Date())) return true
-    // A stale heartbeat may only mean the host lost internet while still serving over Radmin.
-    return isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS)
-  }
-
-  private async watchWinner(): Promise<void> {
-    const winner = await this.lockStore.read()
-    if (!winner) throw new Error('Outro jogador está abrindo o servidor. Tente de novo.')
-    this.watchRemote(winner.lock)
-  }
-
-  private async host(isResuming: boolean, signal: AbortSignal): Promise<void> {
-    let isRemoteWorldCurrent = !isResuming
-    let settings: GroupSettings
-    let runtime: RuntimePaths
-    this.heartbeat = setInterval(() => void this.renewLock(), HEARTBEAT_INTERVAL_MS)
-    try {
-      signal.throwIfAborted()
-      if (isResuming) {
-        await this.pushWorld('saving', 'Mundo retomado')
-        isRemoteWorldCurrent = true
-      } else {
-        await pullWorld(this.client, this.deps.serverDir, (progress) => this.publish('downloading', { progress }), signal)
-      }
-      signal.throwIfAborted()
-      settings = JSON.parse(await readFile(join(this.deps.serverDir, SETTINGS_FILE), 'utf8')) as GroupSettings
-      runtime = await this.deps.ensureRuntime(
-        settings,
-        (progress, message) => this.publish('downloading', { progress, message }),
-        signal
-      )
-      await prepareServerFiles(this.deps.serverDir)
-      signal.throwIfAborted()
-    } catch (error) {
-      clearInterval(this.heartbeat)
-      if (isRemoteWorldCurrent) await this.releaseAfterFailure(error)
-      throw error
-    }
-    this.startServer(runtime, settings.memoryMb)
-  }
-
-  private async releaseAfterFailure(cause: unknown): Promise<void> {
-    try {
-      await this.lockStore.release(this.lockSha)
-    } catch (releaseError) {
-      throw new Error(`${describeError(cause)} (trava não liberada: ${describeError(releaseError)})`, { cause })
-    }
-  }
-
-  private startServer(runtime: RuntimePaths, memoryMb: number): void {
-    this.shownHost = this.ownLock
-    this.publish('starting')
-    const server = new MinecraftServerProcess({ runtime, memoryMb, serverDir: this.deps.serverDir }, (event) =>
-      this.onServerEvent(event)
+    if ((await this.worldSync.planStart(signal)) === 'pull') await this.worldSync.pull(signal)
+    const settings = await readJsonIfExists<GroupSettings>(join(this.deps.serverDir, SETTINGS_FILE))
+    if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
+    const runtime = await this.deps.ensureRuntime(
+      settings.minecraftVersion,
+      (progress, message) => this.publish('downloading', { progress, message }),
+      signal
     )
-    const hosting: HostingRun = {
+    await prepareServerFiles(this.deps.serverDir)
+    await this.deps.ensureFirewallRules()
+    signal.throwIfAborted()
+    await this.startServer(runtime, false)
+  }
+
+  /** Unsent progress is never dropped: it goes up before the lock is let go. */
+  private async afterFailedStart(error: unknown, signal: AbortSignal): Promise<void> {
+    const cause = signal.aborted ? signal.reason : error
+    const isStopped = cause === STOP_REQUESTED
+    if (this.lease.isHeld && (await this.worldSync.hasUnsentChanges())) return this.startSending(isStopped ? undefined : cause)
+    await this.releaseLease()
+    if (isStopped) this.toIdle()
+    else this.fail(cause)
+  }
+
+  private async startServer(runtime: RuntimePaths, isPortRetry: boolean): Promise<void> {
+    await this.deps.killOrphanServer()
+    await this.worldSync.markServerStarted()
+    const server = new MinecraftServerProcess(
+      { runtime, memoryMb: serverMemoryMb(totalmem()), serverDir: this.deps.serverDir },
+      (event) => this.onServerEvent(event)
+    )
+    const run: HostingRun = {
       server,
+      runtime,
+      isPortRetry,
+      abort: new AbortController(),
       isStopRequested: false,
-      snapshotTimer: setInterval(() => this.saveSnapshot(hosting), SNAPSHOT_INTERVAL_MS)
+      isLeaseLost: false,
+      snapshotTimer: setInterval(() => this.takeSnapshot(run), SNAPSHOT_INTERVAL_MS)
     }
-    hosting.finished = server.exited.then(() => this.finishHosting(hosting))
-    this.hosting = hosting
+    run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
+    this.hosting = run
+    this.publish('starting')
   }
 
   private onServerEvent(event: ServerLogEvent): void {
-    if (event.kind === 'saved') return
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
-    if (event.kind === 'ready' || this.phase === 'hosting') this.publish('hosting')
+    const isShown = this.phase === 'starting' || this.phase === 'hosting'
+    if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
   }
 
-  private async renewLock(): Promise<void> {
-    if (!this.ownLock) return
-    try {
-      const renewed = { ...this.ownLock, heartbeatAt: new Date().toISOString() }
-      const sha = await this.lockStore.write(renewed, this.lockSha)
-      if (!sha) throw new Error('outro jogador mexeu na trava')
-      this.lockSha = sha
-    } catch (error) {
-      this.publishHostingNotice(`Trava não renovada: ${describeError(error)}`)
-    }
-  }
-
-  private saveSnapshot(hosting: HostingRun): void {
-    if (hosting.snapshot || this.phase !== 'hosting') return
-    hosting.snapshot = this.runSnapshot(hosting.server)
-      .catch((error) => this.publishHostingNotice(`Cópia não salva: ${describeError(error)}`))
+  private takeSnapshot(run: HostingRun): void {
+    if (run.snapshot || this.phase !== 'hosting') return
+    run.snapshot = this.worldSync
+      .pushSnapshot(run.server.holdSaves, run.abort.signal)
+      .catch((error: unknown) => console.warn('Cópia automática não enviada', error))
       .finally(() => {
-        hosting.snapshot = undefined
+        run.snapshot = undefined
       })
   }
 
-  private async runSnapshot(server: MinecraftServerProcess): Promise<void> {
-    server.sendCommand('save-off')
-    try {
-      const saved = server.waitFor('saved', SAVE_CONFIRM_TIMEOUT_MS)
-      server.sendCommand('save-all flush')
-      await saved
-      await this.pushWorld('hosting', 'Cópia automática')
-    } finally {
-      server.sendCommand('save-on')
-    }
-  }
-
-  private async finishHosting(hosting: HostingRun): Promise<void> {
-    clearInterval(hosting.snapshotTimer)
-    await hosting.snapshot
-    clearInterval(this.heartbeat)
+  private async onServerExit(run: HostingRun): Promise<void> {
+    clearInterval(run.snapshotTimer)
+    await run.snapshot
     this.hosting = undefined
     this.players.clear()
-    const crashMessage = hosting.isStopRequested
-      ? undefined
-      : ['O servidor fechou sozinho', hosting.server.lastErrorLine].filter(Boolean).join(': ')
+    if (run.isLeaseLost) {
+      this.lease.stopHeartbeat()
+      return this.fail(new RecoverableError(LEASE_LOST_MESSAGE, 'retry'))
+    }
+    const { failure } = run.server
+    if (!run.isStopRequested && failure === 'port-in-use' && !run.isPortRetry) return this.restartServer(run.runtime)
+    const crash = run.isStopRequested ? undefined : new Error(failure ? FAILURE_MESSAGES[failure] : CRASH_MESSAGE)
+    this.publish('saving', { message: SAVING_MESSAGE })
+    await this.worldSync.backup()
+    this.startSending(crash)
+    await this.sending?.attempt
+  }
+
+  private async restartServer(runtime: RuntimePaths): Promise<void> {
     try {
-      this.publish('saving')
-      await backupWorld(this.deps.serverDir, new Date())
-      await this.pushWorld('saving', 'Mundo salvo')
-      await this.lockStore.release(this.lockSha)
+      await this.startServer(runtime, true)
     } catch (error) {
-      // The lock stays ours so the next "Jogar" resumes by uploading this local world.
-      return this.fail(`Mundo não enviado: ${describeError(error)}. Clique em Jogar para tentar de novo.`)
+      this.startSending(error)
     }
-    if (crashMessage) this.fail(crashMessage)
-    else this.toIdle()
   }
 
-  private async pushWorld(phase: 'saving' | 'hosting', commitTitle: string): Promise<void> {
-    await this.confirmLockOwnership()
-    const files = await listLocalFiles(this.deps.serverDir)
-    await pushFiles(this.client, files, `${commitTitle} por ${this.deps.playerName}`, (progress) => {
-      if (phase === 'saving' || this.phase === 'hosting') this.publish(phase, { progress })
-    })
-  }
-
-  private async confirmLockOwnership(): Promise<void> {
-    const current = await this.lockStore.read()
-    if (!current || !this.ownLock || !isSameHost(current.lock, this.ownLock)) {
-      throw new Error('Outro jogador assumiu o servidor')
+  private startSending(afterwards?: unknown): void {
+    this.watch.stop()
+    this.publish('saving', { message: SAVING_MESSAGE })
+    const run: SendRun = {
+      abort: new AbortController(),
+      wake: new AbortController(),
+      attempt: Promise.resolve({ kind: 'retry' }),
+      isStopRequested: false
     }
-    this.lockSha = current.sha
+    this.sending = run
+    void this.keepSending(run, afterwards)
   }
 
-  private watchRemote(lock: HostLock): void {
-    this.shownHost = lock
-    this.publish('remote-host')
-    void this.refreshRemote()
-    this.remotePoll = setInterval(() => void this.refreshRemote(), REMOTE_POLL_INTERVAL_MS)
+  private async keepSending(run: SendRun, afterwards: unknown): Promise<void> {
+    const startedAt = Date.now()
+    let isLockMarked = false
+    for (let attempt = 1; ; attempt++) {
+      run.attempt = this.sendOnce(run)
+      const outcome = await run.attempt
+      if (outcome.kind === 'sent') return this.endSending(run, afterwards)
+      if (outcome.kind === 'ended') return this.endSending(run, outcome.error)
+      isLockMarked ||= await this.markUnsentWorld()
+      if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
+      const recovery = Date.now() - startedAt > SEND_RETRY_VISIBLE_AFTER_MS ? 'retry' : undefined
+      this.publish('saving', { message: SAVING_MESSAGE, recovery })
+      await this.waitForRetry(run, sendRetryDelay(attempt))
+      if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
+    }
   }
 
-  private async refreshRemote(): Promise<void> {
-    let current
+  private async sendOnce(run: SendRun): Promise<SendOutcome> {
     try {
-      current = await this.lockStore.read()
+      await this.worldSync.pushFinal(run.abort.signal)
+      await this.lease.release()
+      return { kind: 'sent' }
     } catch (error) {
-      if (this.phase === 'remote-host') this.publish('remote-host', { message: describeError(error) })
-      return
+      if (run.abort.signal.aborted) return { kind: 'ended', error: run.abort.signal.reason }
+      if (error instanceof WorldChangedError) {
+        await this.releaseLease()
+        return { kind: 'ended', error }
+      }
+      console.warn('Mundo não enviado, nova tentativa', error)
+      return { kind: 'retry' }
     }
-    if (this.phase !== 'remote-host') return
-    if (!current) return this.toIdle()
-    await this.showRemoteHost(current.lock, () => this.phase === 'remote-host')
   }
 
-  private async showRemoteHost(lock: HostLock, isStillShown: () => boolean): Promise<void> {
-    let players: string[] = []
-    let message: string | undefined
+  /** While the world is owed, others must not take the lock however old its heartbeat gets. */
+  private async markUnsentWorld(): Promise<boolean> {
     try {
-      players = await fetchOnlinePlayers(lock.radminIp, MINECRAFT_PORT)
+      if (!(await this.lease.markUnsentWorld())) this.onLeaseLost()
+      return true
     } catch (error) {
-      message = describeError(error)
+      console.warn('Trava não marcada, nova tentativa', error)
+      return false
     }
-    if (!isStillShown()) return
-    this.shownHost = lock
-    this.players = new Set(players)
-    this.publish('remote-host', { message })
   }
 
-  private resumeIdleWatch(): void {
-    if (!this.isIdleWatchEnabled || this.idleWatch) return
-    this.idleWatch = setInterval(() => void this.refreshIdle(), IDLE_WATCH_INTERVAL_MS)
-    void this.refreshIdle()
-  }
-
-  private pauseIdleWatch(): void {
-    clearInterval(this.idleWatch)
-    this.idleWatch = undefined
-  }
-
-  private async refreshIdle(): Promise<void> {
-    let host: HostLock | undefined
+  private async waitForRetry(run: SendRun, delayMs: number): Promise<void> {
+    const interrupt = AbortSignal.any([run.wake.signal, run.abort.signal])
     try {
-      host = await this.findLiveRemoteHost()
+      await delay(delayMs, undefined, { signal: interrupt })
     } catch (error) {
-      console.warn('Trava do servidor não lida', error)
-      return
+      if (!interrupt.aborted) throw error
     }
-    if (!this.idleWatch) return
-    if (host) return this.showRemoteHost(host, () => this.idleWatch !== undefined)
-    if (this.phase === 'remote-host') this.toIdle()
+    run.wake = new AbortController()
   }
 
-  // Our own leftover lock is not a remote host: Jogar resumes it by uploading the local world.
-  private async findLiveRemoteHost(): Promise<HostLock | undefined> {
-    const current = await this.lockStore.read()
-    if (!current || current.lock.playerName === this.deps.playerName) return undefined
-    return (await this.isHostAlive(current.lock)) ? current.lock : undefined
+  private endSending(run: SendRun, error: unknown): void {
+    this.lease.stopHeartbeat()
+    if (this.sending === run) this.sending = undefined
+    if (error === undefined) this.toIdle()
+    else this.fail(error)
   }
 
-  private publishHostingNotice(message: string): void {
-    if (this.phase === 'hosting') this.publish('hosting', { message })
+  private async resumeUnsentWorld(): Promise<void> {
+    try {
+      if (!(await this.worldSync.hasUnsentChanges()) || this.isBusy) return
+      if (!(await this.lease.adoptOwnLock()) || this.isBusy) return
+      this.lease.startHeartbeat(() => this.onLeaseLost())
+      this.startSending()
+    } catch (error) {
+      console.warn('Envio pendente não retomado, nova tentativa ao jogar', error)
+    }
   }
 
-  private stopRemotePoll(): void {
-    clearInterval(this.remotePoll)
-    this.remotePoll = undefined
+  /** The world stays local with its unsent changes; the next pull backs it up before replacing it. */
+  private onLeaseLost(): void {
+    const lost = new RecoverableError(LEASE_LOST_MESSAGE, 'retry')
+    this.lease.stopHeartbeat()
+    this.preparing?.abort.abort(lost)
+    this.sending?.abort.abort(lost)
+    const hosting = this.hosting
+    if (!hosting || hosting.isLeaseLost) return
+    hosting.isLeaseLost = true
+    hosting.abort.abort(lost)
+    void hosting.server.stop(SERVER_STOP_TIMEOUT_MS)
+  }
+
+  private async releaseLease(): Promise<void> {
+    try {
+      await this.lease.release()
+    } catch (error) {
+      console.warn('Trava não liberada, ela vence sozinha', error)
+    }
+  }
+
+  private showTransfer(fields: StatusFields): void {
+    if (this.phase === 'checking' || this.phase === 'downloading') this.publish('downloading', fields)
+    else if (this.phase === 'saving') this.publish('saving', { message: SAVING_MESSAGE, ...fields })
+  }
+
+  private showRemote(view: RemoteHostView | undefined): void {
+    if (this.isBusy) return
+    if (view) this.enterRemote(view)
+    else if (this.phase === 'remote-host') this.toIdle()
+  }
+
+  private enterRemote(view: RemoteHostView): void {
+    this.remote = view
+    const { hasUnsentWorld, playerName } = view.lock
+    this.publish('remote-host', { message: hasUnsentWorld ? waitingForUploadMessage(playerName) : undefined })
+    this.watch.start()
   }
 
   private toIdle(): void {
-    this.stopRemotePoll()
-    this.players.clear()
-    this.shownHost = undefined
+    this.remote = undefined
     this.publish('idle')
-    this.resumeIdleWatch()
+    this.watch.start()
   }
 
-  private fail(message: string): void {
-    this.stopRemotePoll()
-    this.players.clear()
-    this.shownHost = undefined
-    this.publish('error', { message })
+  private fail(error: unknown): void {
+    this.remote = undefined
+    this.publish('error', { message: describeError(error), recovery: recoveryOf(error) })
+    this.watch.start()
   }
 
-  private publish(phase: SessionPhase, extra: Pick<SessionStatus, 'message' | 'progress'> = {}): void {
+  private publish(phase: SessionPhase, fields: StatusFields = {}): void {
     this.phase = phase
-    this.deps.publishStatus({ phase, host: this.shownHost, players: [...this.players], ...extra })
+    const remote = phase === 'remote-host' ? this.remote : undefined
+    const ownHost = phase === 'starting' || phase === 'hosting' ? this.lease.heldLock : undefined
+    this.deps.publishStatus({
+      phase,
+      ...fields,
+      host: remote?.lock ?? ownHost,
+      players: remote ? remote.players : [...this.players],
+      isHostReachable: remote?.isReachable
+    })
   }
 }

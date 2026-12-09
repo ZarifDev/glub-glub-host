@@ -1,0 +1,93 @@
+import type { Group, JoinRequest, JoinState, WorldRepo } from '../../shared/contract'
+import { GitHubClient, isSameRepo, type GitHubCredentials } from '../github/client'
+import { claimAccess } from './collaborators'
+import { readGroupSettings } from './repo-layout'
+
+const JOIN_POLL_INTERVAL_MS = 5_000
+
+export interface JoinFlowDeps {
+  credentials: GitHubCredentials
+  request: JoinRequest
+  sendJoinRequest(repo: WorldRepo, request: JoinRequest): void
+  stopJoinRequest(): void
+  isOwnerOnline(repo: WorldRepo): boolean
+  publishJoinState(state: JoinState): void
+  onJoined(group: Group): Promise<void>
+}
+
+interface JoinRun {
+  repo: WorldRepo
+  /** From an invite code; the repository's own settings win once readable. */
+  inviteGroup?: Group
+  timer: NodeJS.Timeout
+  isChecking: boolean
+}
+
+/** Waits for as long as it takes the owner to add the account; there is no give-up timer. */
+export class JoinFlow {
+  private run?: JoinRun
+
+  constructor(private readonly deps: JoinFlowDeps) {}
+
+  start(repo: WorldRepo, inviteGroup?: Group): void {
+    this.stopRun()
+    const run: JoinRun = { repo, inviteGroup, isChecking: false, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
+    this.run = run
+    this.publishWaiting(run)
+    this.deps.sendJoinRequest(repo, this.deps.request)
+    void this.poll(run)
+  }
+
+  markDeclined(repo: WorldRepo): void {
+    if (!this.run || !isSameRepo(this.run.repo, repo)) return
+    this.stopRun()
+    this.deps.publishJoinState({ phase: 'declined', repo })
+  }
+
+  cancel(): void {
+    this.stopRun()
+    this.deps.publishJoinState({ phase: 'idle' })
+  }
+
+  private async poll(run: JoinRun): Promise<void> {
+    if (this.run !== run || run.isChecking) return
+    run.isChecking = true
+    try {
+      this.publishWaiting(run)
+      const group = await this.findJoinedGroup(run)
+      if (group && this.run === run) await this.join(run, group)
+    } catch (error) {
+      // Network or GitHub hiccups only cost one tick; the request stays open.
+      console.warn('Pedido de entrada: nova tentativa', error)
+    } finally {
+      run.isChecking = false
+    }
+  }
+
+  private async findJoinedGroup(run: JoinRun): Promise<Group | undefined> {
+    const summary = await claimAccess(run.repo, this.deps.credentials)
+    if (!summary) return undefined
+    const repo = { owner: summary.owner, name: summary.name }
+    const settings = await readGroupSettings(GitHubClient.forRepo(repo, this.deps.credentials))
+    const network = settings ?? run.inviteGroup
+    if (!network) return undefined
+    return { ...repo, radminNetwork: network.radminNetwork, radminPassword: network.radminPassword }
+  }
+
+  private async join(run: JoinRun, group: Group): Promise<void> {
+    await this.deps.onJoined(group)
+    this.stopRun()
+    this.deps.publishJoinState({ phase: 'accepted', repo: run.repo })
+  }
+
+  private publishWaiting(run: JoinRun): void {
+    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, isOwnerOnline: this.deps.isOwnerOnline(run.repo) })
+  }
+
+  private stopRun(): void {
+    if (!this.run) return
+    clearInterval(this.run.timer)
+    this.run = undefined
+    this.deps.stopJoinRequest()
+  }
+}

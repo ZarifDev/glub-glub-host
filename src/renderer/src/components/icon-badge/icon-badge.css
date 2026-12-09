@@ -1,0 +1,34 @@
+.icon-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--size-icon-badge);
+  height: var(--size-icon-badge);
+  border-radius: var(--radius-pill);
+  font-size: var(--size-icon-lg);
+}
+
+.icon-badge[data-tone='accent'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.icon-badge[data-tone='success'] {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.icon-badge[data-tone='warning'] {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.icon-badge[data-tone='danger'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.icon-badge[data-tone='muted'] {
+  background: var(--surface-track);
+  color: var(--text-muted);
+}

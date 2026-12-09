@@ -1,11 +1,11 @@
-import type { GroupInvite } from '../../shared/contract'
-import { readInvite } from '../group/invite-code'
-
 const BEACON_PROTOCOL_VERSION = 1
 
+/** Announcements reach everyone on the Radmin networks, so they never carry the Radmin password. */
 export interface AnnouncePayload {
   kind: 'announce'
-  invite: GroupInvite
+  owner: string
+  repo: string
+  radminNetwork: string
   playerName: string
   isOwner: boolean
 }
@@ -33,52 +33,52 @@ export type BeaconMessage = BeaconPayload & { senderId: string }
 
 type Fields = Record<string, unknown>
 
+class MalformedMessageError extends Error {}
+
+const FIELDS_BY_KIND: Record<BeaconPayload['kind'], string[]> = {
+  announce: ['owner', 'repo', 'radminNetwork', 'playerName', 'isOwner'],
+  'join-request': ['owner', 'repo', 'login', 'playerName'],
+  'join-answer': ['owner', 'repo', 'login', 'isAccepted']
+}
+
+/** Serializes only the fields of the message kind, so a richer object passed in cannot leak anything else. */
 export function encodeBeaconMessage(payload: BeaconPayload, senderId: string): Buffer {
-  return Buffer.from(JSON.stringify({ protocol: BEACON_PROTOCOL_VERSION, senderId, ...payload }), 'utf8')
+  const fields = Object.fromEntries(FIELDS_BY_KIND[payload.kind].map((key) => [key, (payload as unknown as Fields)[key]]))
+  return Buffer.from(JSON.stringify({ protocol: BEACON_PROTOCOL_VERSION, senderId, kind: payload.kind, ...fields }), 'utf8')
 }
 
 function readText(fields: Fields, key: string): string {
   const value = fields[key]
-  if (typeof value !== 'string' || value.trim() === '') throw new Error(`campo ${key} inválido`)
+  if (typeof value !== 'string' || value.trim() === '') throw new MalformedMessageError(key)
   return value.trim()
 }
 
 function readFlag(fields: Fields, key: string): boolean {
   const value = fields[key]
-  if (typeof value !== 'boolean') throw new Error(`campo ${key} inválido`)
+  if (typeof value !== 'boolean') throw new MalformedMessageError(key)
   return value
 }
 
 function readMessage(fields: Fields): BeaconMessage | undefined {
   if (fields.protocol !== BEACON_PROTOCOL_VERSION) return undefined
   const senderId = readText(fields, 'senderId')
+  const owner = readText(fields, 'owner')
+  const repo = readText(fields, 'repo')
   switch (fields.kind) {
     case 'announce':
       return {
         kind: 'announce',
         senderId,
-        invite: readInvite(fields.invite as Fields),
+        owner,
+        repo,
+        radminNetwork: readText(fields, 'radminNetwork'),
         playerName: readText(fields, 'playerName'),
         isOwner: readFlag(fields, 'isOwner')
       }
     case 'join-request':
-      return {
-        kind: 'join-request',
-        senderId,
-        owner: readText(fields, 'owner'),
-        repo: readText(fields, 'repo'),
-        login: readText(fields, 'login'),
-        playerName: readText(fields, 'playerName')
-      }
+      return { kind: 'join-request', senderId, owner, repo, login: readText(fields, 'login'), playerName: readText(fields, 'playerName') }
     case 'join-answer':
-      return {
-        kind: 'join-answer',
-        senderId,
-        owner: readText(fields, 'owner'),
-        repo: readText(fields, 'repo'),
-        login: readText(fields, 'login'),
-        isAccepted: readFlag(fields, 'isAccepted')
-      }
+      return { kind: 'join-answer', senderId, owner, repo, login: readText(fields, 'login'), isAccepted: readFlag(fields, 'isAccepted') }
     default:
       return undefined
   }
@@ -86,11 +86,17 @@ function readMessage(fields: Fields): BeaconMessage | undefined {
 
 /** Anything on the port that is not a well-formed message of this protocol reads as undefined. */
 export function parseBeaconMessage(packet: Buffer): BeaconMessage | undefined {
+  let parsed: unknown
   try {
-    const parsed: unknown = JSON.parse(packet.toString('utf8'))
-    if (typeof parsed !== 'object' || parsed === null) return undefined
-    return readMessage(parsed as Fields)
+    parsed = JSON.parse(packet.toString('utf8'))
   } catch {
     return undefined
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined
+  try {
+    return readMessage(parsed as Fields)
+  } catch (error) {
+    if (error instanceof MalformedMessageError) return undefined
+    throw error
   }
 }

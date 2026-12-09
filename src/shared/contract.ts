@@ -1,19 +1,25 @@
-export interface GroupInvite {
+export interface WorldRepo {
   owner: string
-  repo: string
+  name: string
+}
+
+export interface Group extends WorldRepo {
+  radminNetwork: string
+  radminPassword: string
+}
+
+export interface GroupSettings {
+  minecraftVersion: string
   radminNetwork: string
   radminPassword: string
 }
 
 export interface HostLock {
+  login: string
   playerName: string
   radminIp: string
   heartbeatAt: string
-}
-
-export interface GroupSettings {
-  minecraftVersion: string
-  memoryMb: number
+  hasUnsentWorld: boolean
 }
 
 export interface GitHubAccount {
@@ -27,15 +33,11 @@ export interface DeviceLogin {
   expiresAt: string
 }
 
-export interface WorldRepo {
-  owner: string
-  name: string
-}
-
 export type WorldRepoChoice = { mode: 'new'; name: string } | { mode: 'existing'; repo: WorldRepo }
 
 export interface NearbyGroup {
-  invite: GroupInvite
+  repo: WorldRepo
+  radminNetwork: string
   announcedBy: string
   isOwnerOnline: boolean
 }
@@ -45,12 +47,12 @@ export interface JoinRequest {
   playerName: string
 }
 
-export type JoinPhase = 'idle' | 'waiting' | 'accepted' | 'declined' | 'error'
+export type JoinPhase = 'idle' | 'waiting' | 'accepted' | 'declined'
 
 export interface JoinState {
   phase: JoinPhase
-  group?: WorldRepo
-  message?: string
+  repo?: WorldRepo
+  isOwnerOnline?: boolean
 }
 
 export type UpdatePhase = 'none' | 'downloading' | 'ready'
@@ -60,13 +62,15 @@ export interface UpdateState {
   version?: string
 }
 
-export type CheckId = 'radmin' | 'java' | 'group' | 'server'
-export type CheckState = 'ok' | 'missing' | 'working' | 'error'
+export type CheckId = 'radmin' | 'internet'
+export type CheckState = 'ok' | 'missing'
+export type RecoveryAction = 'retry' | 'open-radmin' | 'install-radmin' | 'login'
 
 export interface CheckItem {
   id: CheckId
   state: CheckState
   detail?: string
+  recovery?: RecoveryAction
 }
 
 export type SessionPhase =
@@ -91,13 +95,15 @@ export interface SessionStatus {
   progress?: TransferProgress
   host?: HostLock
   players: string[]
+  isHostReachable?: boolean
+  recovery?: RecoveryAction
 }
 
 export interface LocalProfile {
   playerName: string
   hasAcceptedEula: boolean
   account?: GitHubAccount
-  invite?: GroupInvite
+  group?: Group
 }
 
 export interface RuntimePaths {
@@ -107,34 +113,37 @@ export interface RuntimePaths {
 
 export interface CreateGroupRequest {
   repo: WorldRepoChoice
+  minecraftVersion: string
   radminNetwork: string
   radminPassword: string
-  settings: GroupSettings
   importWorldFrom?: string
 }
 
-export interface MineServerApi {
+export interface GlubGlubHostApi {
   getProfile(): Promise<LocalProfile>
   saveProfile(profile: Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>): Promise<void>
   startLogin(): Promise<DeviceLogin>
   finishLogin(): Promise<GitHubAccount>
+  cancelLogin(): Promise<void>
   logout(): Promise<void>
   listWorldRepos(): Promise<WorldRepo[]>
+  listMinecraftVersions(): Promise<string[]>
   createGroup(request: CreateGroupRequest): Promise<string>
-  requestJoin(group: GroupInvite): Promise<void>
+  requestJoin(repo: WorldRepo): Promise<void>
   requestJoinWithCode(inviteCode: string): Promise<void>
   cancelJoin(): Promise<void>
   answerJoinRequest(login: string, isAccepted: boolean): Promise<void>
   leaveGroup(): Promise<void>
   runChecks(): Promise<CheckItem[]>
-  getLatestMinecraftVersion(): Promise<string>
   play(): Promise<void>
   stop(): Promise<void>
   installUpdate(): Promise<void>
   openRadmin(): Promise<void>
   openExternal(url: string): Promise<void>
   pickWorldFolder(): Promise<string | undefined>
+  readClipboard(): Promise<string>
   copyText(text: string): Promise<void>
+  onProfile(listener: (profile: LocalProfile) => void): () => void
   onStatus(listener: (status: SessionStatus) => void): () => void
   onNearbyGroups(listener: (groups: NearbyGroup[]) => void): () => void
   onJoinState(listener: (state: JoinState) => void): () => void

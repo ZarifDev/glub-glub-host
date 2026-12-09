@@ -1,0 +1,21 @@
+.welcome-art {
+  display: grid;
+  flex: 1;
+  place-items: center;
+}
+
+.welcome-consent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
+.welcome-consent-link {
+  padding: var(--space-xs);
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}

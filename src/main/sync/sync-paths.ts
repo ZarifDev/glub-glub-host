@@ -1,0 +1,30 @@
+import { join } from 'node:path'
+import { PARTIAL_FILE_SUFFIX } from '../storage/stored-file'
+
+/** App-private state lives inside the server folder but never travels to the repository. */
+const APP_STATE_FOLDER = '.glub-glub-host'
+const IGNORED_ROOT_ENTRIES = new Set([APP_STATE_FOLDER, 'server.jar', 'eula.txt', 'logs', 'libraries', 'versions', 'cache', 'crash-reports'])
+const IGNORED_FILE_NAMES = new Set(['session.lock'])
+
+export interface SyncPaths {
+  syncState: string
+  hashCache: string
+  staging: string
+  backups: string
+}
+
+export function isIgnoredPath(repoPath: string): boolean {
+  const segments = repoPath.split('/')
+  const fileName = segments[segments.length - 1]
+  return IGNORED_ROOT_ENTRIES.has(segments[0]) || IGNORED_FILE_NAMES.has(fileName) || fileName.endsWith(PARTIAL_FILE_SUFFIX)
+}
+
+export function syncPathsFor(serverDir: string): SyncPaths {
+  const stateDir = join(serverDir, APP_STATE_FOLDER)
+  return {
+    syncState: join(stateDir, 'sync-state.json'),
+    hashCache: join(stateDir, 'hash-cache.json'),
+    staging: join(stateDir, 'staging'),
+    backups: join(stateDir, 'backups')
+  }
+}

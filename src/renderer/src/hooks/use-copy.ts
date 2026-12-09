@@ -1,16 +1,27 @@
-import { useState } from 'react'
-import { mineServer } from '../mine-server'
+import { useEffect, useRef, useState } from 'react'
+import { describeError, hostApi } from '../app/glub-glub-host'
 
 const COPIED_FEEDBACK_MS = 1500
 
 export function useCopy() {
   const [isCopied, setIsCopied] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string>()
+  const timeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  useEffect(() => () => clearTimeout(timeoutRef.current), [])
 
   async function copy(text: string): Promise<void> {
-    await mineServer.copyText(text)
+    try {
+      await hostApi.copyText(text)
+    } catch (error) {
+      setErrorMessage(describeError(error))
+      return
+    }
+    setErrorMessage(undefined)
     setIsCopied(true)
-    setTimeout(() => setIsCopied(false), COPIED_FEEDBACK_MS)
+    clearTimeout(timeoutRef.current)
+    timeoutRef.current = setTimeout(() => setIsCopied(false), COPIED_FEEDBACK_MS)
   }
 
-  return { isCopied, copy }
+  return { isCopied, errorMessage, copy }
 }

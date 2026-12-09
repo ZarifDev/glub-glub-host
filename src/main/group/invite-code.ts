@@ -1,18 +1,18 @@
-import type { GroupInvite } from '../../shared/contract'
+import type { Group } from '../../shared/contract'
 
-const INVITE_PREFIX = 'mcs1.'
+const INVITE_PREFIX = 'ggh1.'
+const INVALID_MESSAGE = 'Código de convite inválido'
 
-const FIELD_LABELS: Record<keyof GroupInvite, string> = {
+const FIELD_LABELS: Record<keyof Group, string> = {
   owner: 'dono do repositório',
-  repo: 'repositório',
+  name: 'repositório',
   radminNetwork: 'rede do Radmin',
   radminPassword: 'senha do Radmin'
 }
-const OPTIONAL_FIELDS = new Set<keyof GroupInvite>(['radminPassword'])
+const OPTIONAL_FIELDS = new Set<keyof Group>(['radminPassword'])
 
-export function encodeInvite(invite: GroupInvite): string {
-  const { owner, repo, radminNetwork, radminPassword } = invite
-  const json = JSON.stringify({ owner, repo, radminNetwork, radminPassword })
+export function encodeInvite({ owner, name, radminNetwork, radminPassword }: Group): string {
+  const json = JSON.stringify({ owner, name, radminNetwork, radminPassword })
   return INVITE_PREFIX + Buffer.from(json, 'utf8').toString('base64url')
 }
 
@@ -21,26 +21,26 @@ function parsePayload(payload: string): Record<string, unknown> {
   try {
     parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
   } catch (error) {
-    throw new Error('Código de convite corrompido', { cause: error })
+    throw new Error(INVALID_MESSAGE, { cause: error })
   }
-  if (typeof parsed !== 'object' || parsed === null) throw new Error('Código de convite corrompido')
+  if (typeof parsed !== 'object' || parsed === null) throw new Error(INVALID_MESSAGE)
   return parsed as Record<string, unknown>
 }
 
-/** Keeps only the invite fields, trimmed; throws naming the first missing one. */
-export function readInvite(payload: Record<string, unknown>): GroupInvite {
-  const invite = {} as GroupInvite
-  for (const field of Object.keys(FIELD_LABELS) as (keyof GroupInvite)[]) {
+/** Keeps only the group fields, trimmed; throws naming the first missing one. */
+function readGroup(payload: Record<string, unknown>): Group {
+  const group = {} as Group
+  for (const field of Object.keys(FIELD_LABELS) as (keyof Group)[]) {
     const value = payload[field]
     const isMissing = typeof value !== 'string' || (value.trim() === '' && !OPTIONAL_FIELDS.has(field))
     if (isMissing) throw new Error(`Convite sem ${FIELD_LABELS[field]}`)
-    invite[field] = value.trim()
+    group[field] = value.trim()
   }
-  return invite
+  return group
 }
 
-export function decodeInvite(code: string): GroupInvite {
+export function decodeInvite(code: string): Group {
   const trimmed = code.trim()
-  if (!trimmed.startsWith(INVITE_PREFIX)) throw new Error('Código de convite inválido')
-  return readInvite(parsePayload(trimmed.slice(INVITE_PREFIX.length)))
+  if (!trimmed.startsWith(INVITE_PREFIX)) throw new Error(INVALID_MESSAGE)
+  return readGroup(parsePayload(trimmed.slice(INVITE_PREFIX.length)))
 }

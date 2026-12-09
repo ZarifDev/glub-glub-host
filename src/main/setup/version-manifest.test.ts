@@ -1,26 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { findVersionUrl, parseServerRelease, type VersionManifest } from './version-manifest'
+import { findVersionUrl, listReleases, parseServerRelease, type VersionManifest } from './version-manifest'
 
 const manifest: VersionManifest = {
-  latest: { release: '1.21.4' },
   versions: [
-    { id: '1.21.4', url: 'https://example.test/1.21.4.json' },
-    { id: '1.20.1', url: 'https://example.test/1.20.1.json' }
+    { id: '1.21.5-pre1', type: 'snapshot', url: 'https://example.test/pre.json' },
+    { id: '1.21.4', type: 'release', url: 'https://example.test/1.21.4.json' },
+    { id: '1.20.1', type: 'release', url: 'https://example.test/1.20.1.json' }
   ]
 }
 
+describe('listReleases', () => {
+  it('keeps only releases, newest first', () => {
+    expect(listReleases(manifest)).toEqual(['1.21.4', '1.20.1'])
+  })
+})
+
 describe('findVersionUrl', () => {
-  it('acha a URL da versão', () => {
+  it('finds the version URL', () => {
     expect(findVersionUrl(manifest, '1.20.1')).toBe('https://example.test/1.20.1.json')
   })
 
-  it('falha com versão inexistente', () => {
+  it('fails for an unknown version', () => {
     expect(() => findVersionUrl(manifest, '9.9')).toThrow('9.9')
   })
 })
 
 describe('parseServerRelease', () => {
-  it('lê URL, sha1 e versão do Java', () => {
+  it('reads URL, sha1 and Java version', () => {
     const release = parseServerRelease(
       { downloads: { server: { url: 'u', sha1: 'abc' } }, javaVersion: { majorVersion: 21 } },
       '1.21.4'
@@ -28,12 +34,11 @@ describe('parseServerRelease', () => {
     expect(release).toEqual({ serverUrl: 'u', sha1: 'abc', javaMajorVersion: 21 })
   })
 
-  it('usa Java 8 quando a versão não informa', () => {
-    const release = parseServerRelease({ downloads: { server: { url: 'u', sha1: 'abc' } } }, '1.12')
-    expect(release.javaMajorVersion).toBe(8)
+  it('falls back to Java 8', () => {
+    expect(parseServerRelease({ downloads: { server: { url: 'u', sha1: 'abc' } } }, '1.12').javaMajorVersion).toBe(8)
   })
 
-  it('falha quando não há servidor', () => {
+  it('fails without a server download', () => {
     expect(() => parseServerRelease({ downloads: {} }, '1.0')).toThrow('1.0')
   })
 })

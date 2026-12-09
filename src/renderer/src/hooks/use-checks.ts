@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CheckItem, SessionPhase } from '../../../shared/contract'
-import { mineServer } from '../mine-server'
+import { describeError, hostApi } from '../app/glub-glub-host'
 
-export function useChecks(phase: SessionPhase): CheckItem[] {
+const CHECK_INTERVAL_MS = 30_000
+
+export function useChecks(phase?: SessionPhase) {
   const [checks, setChecks] = useState<CheckItem[]>([])
+  const [errorMessage, setErrorMessage] = useState<string>()
 
   const refresh = useCallback(() => {
-    mineServer.runChecks().then(setChecks, console.error)
+    hostApi.runChecks().then(
+      (items) => {
+        setChecks(items)
+        setErrorMessage(undefined)
+      },
+      (error) => setErrorMessage(describeError(error))
+    )
   }, [])
 
   useEffect(refresh, [phase, refresh])
   useEffect(() => {
-    window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
+    const interval = setInterval(refresh, CHECK_INTERVAL_MS)
+    return () => clearInterval(interval)
   }, [refresh])
 
-  return checks
+  return { checks, errorMessage, refresh }
 }

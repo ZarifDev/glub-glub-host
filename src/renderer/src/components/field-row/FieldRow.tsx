@@ -1,0 +1,16 @@
+import type { ReactNode } from 'react'
+import './field-row.css'
+
+interface FieldRowProps {
+  label: string
+  children: ReactNode
+}
+
+export function FieldRow({ label, children }: FieldRowProps) {
+  return (
+    <label className="field-row">
+      <span className="field-row-label">{label}</span>
+      {children}
+    </label>
+  )
+}

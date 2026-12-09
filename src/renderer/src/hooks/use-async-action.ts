@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { describeError } from '../mine-server'
+import { describeError } from '../app/glub-glub-host'
 
 export function useAsyncAction() {
   const [isBusy, setIsBusy] = useState(false)

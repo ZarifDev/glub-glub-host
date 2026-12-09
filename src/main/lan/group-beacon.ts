@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createSocket, type Socket } from 'node:dgram'
-import type { GroupInvite, JoinRequest, NearbyGroup } from '../../shared/contract'
-import { isSameRepo } from '../github/github-client'
+import type { JoinRequest, NearbyGroup, WorldRepo } from '../../shared/contract'
+import { isSameRepo } from '../github/client'
 import { encodeBeaconMessage, parseBeaconMessage, type BeaconPayload, type JoinAnswerPayload, type JoinRequestPayload } from './beacon-message'
 import { ExpiringEntries } from './expiring-entries'
 import { summarizeNearbyGroups, type AnnouncedGroup } from './nearby-groups'
@@ -14,23 +14,25 @@ const RADMIN_BROADCAST_ADDRESS = '26.255.255.255'
 const REPEAT_INTERVAL_MS = 5_000
 const ENTRY_LIFETIME_MS = 15_000
 
-export interface GroupBeaconEvents {
+export interface GroupBeaconDeps {
   onNearbyGroups(groups: NearbyGroup[]): void
   onJoinRequests(requests: JoinRequest[]): void
-  onJoinDeclined(invite: GroupInvite): void
+  onJoinDeclined(repo: WorldRepo): void
 }
 
 interface PendingJoinRequest {
-  invite: GroupInvite
+  repo: WorldRepo
   request: JoinRequest
 }
 
+const messageRepo = (message: { owner: string; repo: string }): WorldRepo => ({ owner: message.owner, name: message.repo })
+
 export class GroupBeacon {
   private readonly senderId = randomUUID()
-  private readonly announcements: ExpiringEntries<AnnouncedGroup>
-  private readonly joinRequests: ExpiringEntries<JoinRequest>
+  private readonly announcements = new ExpiringEntries<AnnouncedGroup>(ENTRY_LIFETIME_MS)
+  private readonly joinRequests = new ExpiringEntries<JoinRequest>(ENTRY_LIFETIME_MS)
   // Requesters repeat until they see the answer, so answered logins stay muted while they keep asking.
-  private readonly answeredLogins: ExpiringEntries<boolean>
+  private readonly answeredLogins = new ExpiringEntries<boolean>(ENTRY_LIFETIME_MS)
   private socket?: Socket
   private isBound = false
   private repeatTimer?: NodeJS.Timeout
@@ -39,29 +41,11 @@ export class GroupBeacon {
   private lastNearbyGroups = ''
   private lastJoinRequests = ''
 
-  constructor(
-    private readonly events: GroupBeaconEvents,
-    now: () => number = Date.now
-  ) {
-    this.announcements = new ExpiringEntries(ENTRY_LIFETIME_MS, now)
-    this.joinRequests = new ExpiringEntries(ENTRY_LIFETIME_MS, now)
-    this.answeredLogins = new ExpiringEntries(ENTRY_LIFETIME_MS, now)
-  }
+  constructor(private readonly deps: GroupBeaconDeps) {}
 
   start(): void {
-    if (this.socket) return
-    const socket = createSocket({ type: 'udp4', reuseAddr: true })
-    socket.on('error', (error) => {
-      console.warn('Grupos por perto indisponíveis', error)
-      this.closeSocket()
-    })
-    socket.on('message', (packet) => this.receive(packet))
-    socket.bind(GROUP_BEACON_PORT, () => {
-      socket.setBroadcast(true)
-      this.isBound = true
-      this.repeatActive()
-    })
-    this.socket = socket
+    if (this.repeatTimer) return
+    this.openSocket()
     this.repeatTimer = setInterval(() => this.tick(), REPEAT_INTERVAL_MS)
   }
 
@@ -73,8 +57,12 @@ export class GroupBeacon {
     this.repeatActive()
   }
 
-  sendJoinRequest(invite: GroupInvite, request: JoinRequest): void {
-    this.pendingRequest = { invite, request }
+  isOwnerOnline(repo: WorldRepo): boolean {
+    return summarizeNearbyGroups(this.announcements.values()).some((group) => group.isOwnerOnline && isSameRepo(group.repo, repo))
+  }
+
+  sendJoinRequest(repo: WorldRepo, request: JoinRequest): void {
+    this.pendingRequest = { repo, request }
     this.repeatActive()
   }
 
@@ -86,7 +74,7 @@ export class GroupBeacon {
     if (!this.announced?.isOwner) return
     this.joinRequests.delete(login)
     this.answeredLogins.set(login, isAccepted)
-    this.sendAnswer(this.announced.invite, login, isAccepted)
+    this.sendAnswer(this.announced.repo, login, isAccepted)
     this.publishChanges()
   }
 
@@ -96,6 +84,22 @@ export class GroupBeacon {
     this.closeSocket()
   }
 
+  /** A failed bind (port taken, Radmin adapter not up yet) is retried on the next tick. */
+  private openSocket(): void {
+    const socket = createSocket({ type: 'udp4', reuseAddr: true })
+    socket.on('error', (error) => {
+      console.warn('Grupos por perto indisponíveis', error)
+      if (this.socket === socket) this.closeSocket()
+    })
+    socket.on('message', (packet) => this.receive(packet))
+    socket.bind(GROUP_BEACON_PORT, () => {
+      socket.setBroadcast(true)
+      this.isBound = true
+      this.repeatActive()
+    })
+    this.socket = socket
+  }
+
   private closeSocket(): void {
     this.socket?.close()
     this.socket = undefined
@@ -103,20 +107,25 @@ export class GroupBeacon {
   }
 
   private tick(): void {
+    if (!this.socket) this.openSocket()
     this.repeatActive()
     this.publishChanges()
   }
 
   private repeatActive(): void {
-    if (this.announced) this.send({ kind: 'announce', ...this.announced })
+    const group = this.announced
+    if (group) {
+      const { repo, radminNetwork, playerName, isOwner } = group
+      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner })
+    }
     if (this.pendingRequest) {
-      const { invite, request } = this.pendingRequest
-      this.send({ kind: 'join-request', owner: invite.owner, repo: invite.repo, ...request })
+      const { repo, request } = this.pendingRequest
+      this.send({ kind: 'join-request', owner: repo.owner, repo: repo.name, ...request })
     }
   }
 
-  private sendAnswer(invite: GroupInvite, login: string, isAccepted: boolean): void {
-    this.send({ kind: 'join-answer', owner: invite.owner, repo: invite.repo, login, isAccepted })
+  private sendAnswer(repo: WorldRepo, login: string, isAccepted: boolean): void {
+    this.send({ kind: 'join-answer', owner: repo.owner, repo: repo.name, login, isAccepted })
   }
 
   private send(payload: BeaconPayload): void {
@@ -130,8 +139,8 @@ export class GroupBeacon {
     const message = parseBeaconMessage(packet)
     if (!message || message.senderId === this.senderId) return
     if (message.kind === 'announce') {
-      const { invite, playerName, isOwner } = message
-      this.announcements.set(message.senderId, { invite, playerName, isOwner })
+      const { radminNetwork, playerName, isOwner } = message
+      this.announcements.set(message.senderId, { repo: messageRepo(message), radminNetwork, playerName, isOwner })
     }
     if (message.kind === 'join-request') this.receiveJoinRequest(message)
     if (message.kind === 'join-answer') this.receiveJoinAnswer(message)
@@ -140,22 +149,22 @@ export class GroupBeacon {
 
   private receiveJoinRequest(message: JoinRequestPayload): void {
     const group = this.announced
-    if (!group?.isOwner || !isSameRepo(group.invite, message)) return
+    if (!group?.isOwner || !isSameRepo(group.repo, messageRepo(message))) return
     const answer = this.answeredLogins.get(message.login)
     if (answer === undefined) {
       this.joinRequests.set(message.login, { login: message.login, playerName: message.playerName })
       return
     }
     this.answeredLogins.set(message.login, answer)
-    this.sendAnswer(group.invite, message.login, answer)
+    this.sendAnswer(group.repo, message.login, answer)
   }
 
   private receiveJoinAnswer(message: JoinAnswerPayload): void {
     const pending = this.pendingRequest
     if (!pending || message.isAccepted) return
-    if (message.login !== pending.request.login || !isSameRepo(pending.invite, message)) return
+    if (message.login !== pending.request.login || !isSameRepo(pending.repo, messageRepo(message))) return
     this.pendingRequest = undefined
-    this.events.onJoinDeclined(pending.invite)
+    this.deps.onJoinDeclined(pending.repo)
   }
 
   private publishChanges(): void {
@@ -163,13 +172,13 @@ export class GroupBeacon {
     const nearbyKey = JSON.stringify(nearbyGroups)
     if (nearbyKey !== this.lastNearbyGroups) {
       this.lastNearbyGroups = nearbyKey
-      this.events.onNearbyGroups(nearbyGroups)
+      this.deps.onNearbyGroups(nearbyGroups)
     }
     const requests = this.joinRequests.values()
     const requestsKey = JSON.stringify(requests)
     if (requestsKey !== this.lastJoinRequests) {
       this.lastJoinRequests = requestsKey
-      this.events.onJoinRequests(requests)
+      this.deps.onJoinRequests(requests)
     }
   }
 }

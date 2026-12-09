@@ -1,0 +1,44 @@
+import { app } from 'electron'
+import { autoUpdater } from 'electron-updater'
+import type { UpdateState } from '../../shared/contract'
+import { NO_UPDATE_STATE } from '../../shared/initial-states'
+
+const CHECK_INTERVAL_MS = 4 * 60 * 60_000
+
+export interface AutoUpdateDeps {
+  publish(state: UpdateState): void
+  isHosting(): boolean
+}
+
+export class AutoUpdate {
+  private state: UpdateState = NO_UPDATE_STATE
+
+  constructor(private readonly deps: AutoUpdateDeps) {}
+
+  start(): void {
+    this.deps.publish(this.state)
+    if (!app.isPackaged) return
+    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.on('update-available', (update) => this.setState({ phase: 'downloading', version: update.version }))
+    autoUpdater.on('update-downloaded', (update) => this.setState({ phase: 'ready', version: update.version }))
+    autoUpdater.on('error', (error) => console.error('Falha na atualização', error))
+    this.check()
+    setInterval(() => this.check(), CHECK_INTERVAL_MS)
+  }
+
+  /** Ignored while hosting: quitting now would cut the world upload. */
+  install(): void {
+    if (this.state.phase !== 'ready' || this.deps.isHosting()) return
+    autoUpdater.quitAndInstall()
+  }
+
+  private check(): void {
+    if (this.state.phase === 'ready') return
+    autoUpdater.checkForUpdates().catch((error) => console.error('Falha ao buscar atualização', error))
+  }
+
+  private setState(state: UpdateState): void {
+    this.state = state
+    this.deps.publish(state)
+  }
+}

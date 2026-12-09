@@ -1,0 +1,7 @@
+.avatar {
+  flex: none;
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-pill);
+  background: var(--surface-track);
+}

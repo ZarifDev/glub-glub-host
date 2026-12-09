@@ -1,0 +1,44 @@
+.transfer-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.transfer-bar-track {
+  position: relative;
+  height: var(--size-progress);
+  border-radius: var(--radius-pill);
+  background: var(--surface-track);
+  overflow: hidden;
+}
+
+.transfer-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transition: width var(--duration-base) var(--ease-standard);
+}
+
+.transfer-bar-fill[data-indeterminate] {
+  position: absolute;
+  width: var(--size-progress-indeterminate);
+  animation: transfer-bar-slide var(--duration-indeterminate) var(--ease-standard) infinite;
+}
+
+@keyframes transfer-bar-slide {
+  from {
+    left: calc(-1 * var(--size-progress-indeterminate));
+  }
+  to {
+    left: 100%;
+  }
+}
+
+.transfer-bar-caption {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 var(--space-md);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { interpretTokenPoll } from './device-login'
+import { ExpiredCodeError, interpretTokenPoll } from './device-login'
 
 describe('interpretTokenPoll', () => {
   it('returns the token once granted', () => {
@@ -12,8 +12,8 @@ describe('interpretTokenPoll', () => {
     expect(interpretTokenPoll({ error: 'slow_down', interval: 15 }, 5)).toEqual({ kind: 'wait', intervalSeconds: 15 })
   })
 
-  it('turns terminal errors into messages', () => {
-    expect(() => interpretTokenPoll({ error: 'expired_token' }, 5)).toThrow('Código expirou, tente de novo')
+  it('turns terminal errors into short messages', () => {
+    expect(() => interpretTokenPoll({ error: 'expired_token' }, 5)).toThrow(ExpiredCodeError)
     expect(() => interpretTokenPoll({ error: 'access_denied' }, 5)).toThrow('Login cancelado')
     expect(() => interpretTokenPoll({ error: 'incorrect_client_credentials' }, 5)).toThrow('Login do GitHub falhou')
   })

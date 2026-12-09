@@ -1,31 +1,45 @@
-import type { CreateGroupRequest, GroupInvite, WorldRepo, WorldRepoChoice } from '../../shared/contract'
+import type { CreateGroupRequest, Group, GroupSettings, WorldRepo, WorldRepoChoice } from '../../shared/contract'
 import { gitBlobSha } from '../github/git-blob-sha'
-import { createOrphanCommit, createTree } from '../github/git-data'
-import { GitHubClient, GitHubError } from '../github/github-client'
-import { fetchRepoSummary, toRepoSummary, type RepoResponse, type RepoSummary } from '../github/repo-summary'
-import { isWriteConflict, readRepoFile, writeRepoFile } from '../github/repo-file'
-import { inMemoryFile, listLocalFiles } from '../session/local-files'
-import { pushFiles } from '../session/world-sync'
-import { LOCK_BRANCH, SETTINGS_FILE, WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
+import { createBranch, createOrphanCommit, createTree, readBranchHead, readCommitTree } from '../github/git-data'
+import { GitHubClient, type GitHubCredentials } from '../github/client'
+import { readRepoFile, writeRepoFile } from '../github/repo-file'
+import { fetchRepoSummary, toRepoSummary, type RepoResponse } from '../github/repo-summary'
+import { isLockHeld, readLock } from '../session/host-lease'
+import { HashCache } from '../sync/hash-cache'
+import { inMemoryFile, listLocalFiles } from '../sync/local-files'
+import { pushFiles, type SyncListener } from '../sync/world-sync'
+import { encodeGroupSettings, LOCK_BRANCH, SETTINGS_FILE, SETTINGS_LOCATION, WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
 
-const HTTP_UNPROCESSABLE = 422
 const REPOS_PER_PAGE = 100
-const NEW_REPO_DESCRIPTION = 'Mundo do MineServer'
-const NO_ACCESS_MESSAGE = 'Você ainda não tem acesso a esse grupo'
-const PRIVATE_REQUIRED_MESSAGE = 'O repositório do mundo precisa ser privado'
+const FIRST_NAME_SUFFIX = 2
+const NEW_REPO_DESCRIPTION = 'Mundo do Glub Glub Host'
+const SETTINGS_COMMIT_MESSAGE = 'Configuração do grupo'
+const LOCK_COMMIT_MESSAGE = 'Trava do servidor'
+const IMPORT_COMMIT_MESSAGE = 'Mundo importado'
+const NOT_FOUND_MESSAGE = 'Repositório não encontrado'
+const PRIVATE_REQUIRED_MESSAGE = 'O repositório precisa ser privado'
+const ADMIN_REQUIRED_MESSAGE = 'Você precisa ser dono do repositório'
+const HOST_ACTIVE_MESSAGE = 'Alguém está jogando nesse mundo'
+const WORLD_EXISTS_MESSAGE = 'Esse repositório já tem um mundo'
 
-/** Members need push to host; a public repo would expose the world and the Radmin invite. */
-export function assertUsableGroupRepo(summary: RepoSummary | undefined): void {
-  if (!summary || !summary.canPush) throw new Error(NO_ACCESS_MESSAGE)
-  if (!summary.isPrivate) throw new Error(PRIVATE_REQUIRED_MESSAGE)
+const IMPORT_LISTENER: SyncListener = {
+  onProgress: () => undefined,
+  onRateLimitWait: () => console.info('Importação aguardando o GitHub')
 }
 
-export async function verifyGroupAccess(invite: GroupInvite, token: string): Promise<void> {
-  assertUsableGroupRepo(await fetchRepoSummary(GitHubClient.forRepo(invite, token)))
+const repoNameCandidate = (name: string, attempt: number): string =>
+  attempt < FIRST_NAME_SUFFIX ? name : `${name}-${attempt}`
+
+/** The first of name, name-2, name-3… that is still free. */
+export async function pickFreeRepoName(name: string, isTaken: (candidate: string) => Promise<boolean>): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    const candidate = repoNameCandidate(name, attempt)
+    if (!(await isTaken(candidate))) return candidate
+  }
 }
 
-export async function listWorldRepos(token: string): Promise<WorldRepo[]> {
-  const client = new GitHubClient(token)
+export async function listWorldRepos(credentials: GitHubCredentials): Promise<WorldRepo[]> {
+  const client = new GitHubClient(credentials)
   const repos: WorldRepo[] = []
   for (let page = 1; ; page++) {
     const batch = await client.requestJson<RepoResponse[]>(
@@ -39,72 +53,74 @@ export async function listWorldRepos(token: string): Promise<WorldRepo[]> {
   }
 }
 
-async function createWorldRepo(name: string, token: string): Promise<RepoSummary> {
-  try {
-    const repo = await new GitHubClient(token).requestJson<RepoResponse>('POST', '/user/repos', {
-      name,
-      private: true,
-      auto_init: false,
-      description: NEW_REPO_DESCRIPTION
-    })
-    return toRepoSummary(repo)
-  } catch (error) {
-    if (error instanceof GitHubError && error.status === HTTP_UNPROCESSABLE) {
-      throw new Error('Já existe um repositório com esse nome', { cause: error })
-    }
-    throw error
-  }
+async function createWorldRepo(name: string, login: string, credentials: GitHubCredentials): Promise<WorldRepo> {
+  const freeName = await pickFreeRepoName(name, async (candidate) =>
+    (await fetchRepoSummary(GitHubClient.forRepo({ owner: login, name: candidate }, credentials))) !== undefined
+  )
+  const repo = await new GitHubClient(credentials).requestJson<RepoResponse>('POST', '/user/repos', {
+    body: { name: freeName, private: true, auto_init: false, description: NEW_REPO_DESCRIPTION }
+  })
+  return { owner: repo.owner.login, name: repo.name }
 }
 
-async function confirmOwnedWorldRepo(repo: WorldRepo, token: string): Promise<RepoSummary> {
-  const summary = await fetchRepoSummary(GitHubClient.forRepo({ owner: repo.owner, repo: repo.name }, token))
-  if (!summary) throw new Error('Repositório não encontrado')
+async function confirmOwnedWorldRepo(repo: WorldRepo, credentials: GitHubCredentials): Promise<WorldRepo> {
+  const summary = await fetchRepoSummary(GitHubClient.forRepo(repo, credentials))
+  if (!summary) throw new Error(NOT_FOUND_MESSAGE)
   if (!summary.isPrivate) throw new Error(PRIVATE_REQUIRED_MESSAGE)
-  if (!summary.isAdmin) throw new Error('Você precisa ser dono do repositório')
-  return summary
+  if (!summary.isAdmin) throw new Error(ADMIN_REQUIRED_MESSAGE)
+  return { owner: summary.owner, name: summary.name }
 }
 
-const resolveWorldRepo = (choice: WorldRepoChoice, token: string): Promise<RepoSummary> =>
-  choice.mode === 'new' ? createWorldRepo(choice.name, token) : confirmOwnedWorldRepo(choice.repo, token)
+const resolveWorldRepo = (choice: WorldRepoChoice, login: string, credentials: GitHubCredentials): Promise<WorldRepo> =>
+  choice.mode === 'new' ? createWorldRepo(choice.name, login, credentials) : confirmOwnedWorldRepo(choice.repo, credentials)
+
+async function assertNoActiveHost(client: GitHubClient): Promise<void> {
+  const lock = (await readLock(client))?.lock
+  if (lock && isLockHeld(lock, client.serverNow())) throw new Error(HOST_ACTIVE_MESSAGE)
+}
+
+async function assertNoWorld(client: GitHubClient, signal: AbortSignal): Promise<void> {
+  const head = await readBranchHead(client, WORLD_BRANCH, signal)
+  if (!head) return
+  const { blobs } = await readCommitTree(client, head, signal)
+  if ([...blobs.keys()].some((path) => path.startsWith(`${WORLD_FOLDER}/`))) throw new Error(WORLD_EXISTS_MESSAGE)
+}
 
 // Git Data needs at least one commit, so the settings file goes in first through the Contents API.
 async function writeSettings(client: GitHubClient, content: Buffer): Promise<void> {
-  const location = { path: SETTINGS_FILE, branch: WORLD_BRANCH }
-  const current = await readRepoFile(client, location)
-  await writeRepoFile(client, { ...location, content, sha: current?.sha, message: 'Configuração do grupo' })
+  const current = await readRepoFile(client, SETTINGS_LOCATION)
+  await writeRepoFile(client, { ...SETTINGS_LOCATION, content, sha: current?.sha, message: SETTINGS_COMMIT_MESSAGE })
 }
 
 // Orphan branch holding only the settings blob: Git Data rejects an empty tree, and a world-free
 // lock history keeps heartbeat commits from pinning old world blobs.
-async function createLockBranch(client: GitHubClient, settingsContent: Buffer): Promise<void> {
-  const treeSha = await createTree(client, [{ path: SETTINGS_FILE, sha: gitBlobSha(settingsContent) }])
-  const commitSha = await createOrphanCommit(client, treeSha, 'Trava do servidor')
-  try {
-    await client.requestJson('POST', '/git/refs', { ref: `refs/heads/${LOCK_BRANCH}`, sha: commitSha })
-  } catch (error) {
-    if (isWriteConflict(error)) return
-    throw error
-  }
+async function createLockBranch(client: GitHubClient, settingsContent: Buffer, signal: AbortSignal): Promise<void> {
+  if (await readBranchHead(client, LOCK_BRANCH, signal)) return
+  const treeSha = await createTree(client, [{ path: SETTINGS_FILE, sha: gitBlobSha(settingsContent) }], undefined, signal)
+  await createBranch(client, LOCK_BRANCH, await createOrphanCommit(client, treeSha, LOCK_COMMIT_MESSAGE, signal), signal)
 }
 
-async function importWorld(client: GitHubClient, worldFolder: string, settingsContent: Buffer): Promise<void> {
+async function importWorld(client: GitHubClient, worldFolder: string, settingsContent: Buffer, signal: AbortSignal): Promise<void> {
   const files = await listLocalFiles(worldFolder, `${WORLD_FOLDER}/`)
   files.set(SETTINGS_FILE, inMemoryFile(settingsContent))
-  await pushFiles(client, files, 'Mundo importado')
+  const baseCommit = await readBranchHead(client, WORLD_BRANCH, signal)
+  const cache = new HashCache()
+  await pushFiles({ client, files, cache, baseCommit, message: IMPORT_COMMIT_MESSAGE, listener: IMPORT_LISTENER, signal })
 }
 
 /** Without an import only the settings change, so recreating a group over an old repo keeps its world. */
-export async function createGroup(request: CreateGroupRequest, token: string): Promise<GroupInvite> {
-  const repo = await resolveWorldRepo(request.repo, token)
-  const client = GitHubClient.forRepo({ owner: repo.owner, repo: repo.name }, token)
-  const settingsContent = Buffer.from(`${JSON.stringify(request.settings, null, 2)}\n`)
+export async function createGroup(request: CreateGroupRequest, login: string, credentials: GitHubCredentials): Promise<Group> {
+  // Group creation has no cancel button; the signal only stops the transfer workers on their first failure.
+  const signal = new AbortController().signal
+  const repo = await resolveWorldRepo(request.repo, login, credentials)
+  const client = GitHubClient.forRepo(repo, credentials)
+  await assertNoActiveHost(client)
+  if (request.importWorldFrom) await assertNoWorld(client, signal)
+  const { minecraftVersion, radminNetwork, radminPassword } = request
+  const settings: GroupSettings = { minecraftVersion, radminNetwork, radminPassword }
+  const settingsContent = encodeGroupSettings(settings)
   await writeSettings(client, settingsContent)
-  if (request.importWorldFrom) await importWorld(client, request.importWorldFrom, settingsContent)
-  await createLockBranch(client, settingsContent)
-  return {
-    owner: repo.owner,
-    repo: repo.name,
-    radminNetwork: request.radminNetwork,
-    radminPassword: request.radminPassword
-  }
+  if (request.importWorldFrom) await importWorld(client, request.importWorldFrom, settingsContent, signal)
+  await createLockBranch(client, settingsContent, signal)
+  return { ...repo, radminNetwork, radminPassword }
 }

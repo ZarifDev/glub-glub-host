@@ -1,0 +1,38 @@
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: var(--size-row);
+  padding: 0 var(--space-md);
+  background: var(--surface-raised);
+  white-space: nowrap;
+  cursor: text;
+}
+
+.field-row-label {
+  flex: none;
+  width: var(--size-field-label);
+}
+
+.field-row input,
+.field-row select {
+  flex: 1;
+  min-width: 0;
+  height: var(--size-row);
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
+.field-row select {
+  cursor: pointer;
+}
+
+.field-row select option {
+  color: var(--text-primary);
+  background: var(--surface-raised);
+}
+
+.field-row input[data-mono] {
+  font-family: var(--font-family-mono);
+}

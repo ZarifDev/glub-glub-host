@@ -1,0 +1,56 @@
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  width: 100%;
+  min-width: 0;
+  height: var(--size-control);
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-md);
+  font-weight: var(--font-weight-semibold);
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.button-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(var(--scale-pressed));
+}
+
+.button[data-busy]:disabled {
+  opacity: 1;
+}
+
+.button[data-variant='primary'] {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.button[data-variant='primary']:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.button[data-variant='secondary'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.button[data-variant='secondary']:hover:not(:disabled) {
+  background: var(--accent-soft-hover);
+}
+
+.button[data-variant='danger'] {
+  background: var(--danger);
+  color: var(--text-on-accent);
+}
+
+.button[data-variant='danger']:hover:not(:disabled) {
+  background: var(--danger-hover);
+}

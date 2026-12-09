@@ -1,0 +1,4 @@
+.join-request-answers {
+  display: flex;
+  gap: var(--space-xs);
+}

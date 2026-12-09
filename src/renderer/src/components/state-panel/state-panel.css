@@ -1,0 +1,44 @@
+.state-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: var(--blur-material);
+  overflow: hidden;
+}
+
+.state-panel-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-lg) var(--space-md);
+  text-align: center;
+}
+
+.state-panel-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-headline);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.state-panel-detail {
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-message);
+  user-select: text;
+}
+
+.state-panel-actions {
+  --list-row-background: var(--accent-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}

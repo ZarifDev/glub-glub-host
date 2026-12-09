@@ -1,0 +1,32 @@
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { Spinner } from '../spinner/Spinner'
+import './button.css'
+
+type ButtonVariant = 'primary' | 'secondary' | 'danger'
+
+interface ButtonProps {
+  label: string
+  icon?: IconDefinition
+  variant?: ButtonVariant
+  isBusy?: boolean
+  isDisabled?: boolean
+  isSubmit?: boolean
+  onClick?: () => void
+}
+
+export function Button({ label, icon, variant = 'primary', isBusy, isDisabled, isSubmit, onClick }: ButtonProps) {
+  return (
+    <button
+      className="button"
+      data-variant={variant}
+      data-busy={isBusy || undefined}
+      type={isSubmit ? 'submit' : 'button'}
+      disabled={isDisabled || isBusy}
+      onClick={onClick}
+    >
+      {isBusy ? <Spinner /> : icon && <FontAwesomeIcon icon={icon} />}
+      <span className="button-label">{label}</span>
+    </button>
+  )
+}

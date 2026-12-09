@@ -1,9 +1,11 @@
 import { shell } from 'electron'
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { RecoverableError } from '../../shared/describe-error'
+import { pathExists } from '../storage/stored-file'
 import { pickRadminIp } from './radmin-interface'
 
 const execFileAsync = promisify(execFile)
@@ -12,41 +14,54 @@ const RADMIN_FOLDER = 'Radmin VPN'
 const RADMIN_GUI_FILE = 'RvRvpnGui.exe'
 const RADMIN_SERVICE = 'RvControlSvc'
 const RADMIN_WEBSITE = 'https://www.radmin-vpn.com/'
-const SERVICE_RUNNING_PATTERN = /RUNNING/
+const IP_WAIT_MS = 30_000
+const IP_POLL_INTERVAL_MS = 1_000
+const RADMIN_NOT_INSTALLED_MESSAGE = 'Radmin VPN não instalado'
+const RADMIN_NO_NETWORK_MESSAGE = 'Radmin VPN sem rede'
 
-function findRadminExecutable(): string | undefined {
+async function findRadminExecutable(): Promise<string | undefined> {
   const programFilesDirs = [process.env['ProgramFiles(x86)'], process.env['ProgramFiles']]
-  return programFilesDirs
-    .filter((dir): dir is string => Boolean(dir))
-    .map((dir) => join(dir, RADMIN_FOLDER, RADMIN_GUI_FILE))
-    .find((path) => existsSync(path))
-}
-
-export function isRadminInstalled(): boolean {
-  return findRadminExecutable() !== undefined
-}
-
-export async function findRadminIp(): Promise<string | undefined> {
-  return pickRadminIp(networkInterfaces())
-}
-
-export async function ensureRadminService(): Promise<string | undefined> {
-  try {
-    const { stdout } = await execFileAsync('sc', ['query', RADMIN_SERVICE])
-    if (SERVICE_RUNNING_PATTERN.test(stdout)) return undefined
-    await execFileAsync('sc', ['start', RADMIN_SERVICE])
-    return undefined
-  } catch {
-    return 'Serviço do Radmin parado'
+  for (const dir of programFilesDirs) {
+    if (!dir) continue
+    const executable = join(dir, RADMIN_FOLDER, RADMIN_GUI_FILE)
+    if (await pathExists(executable)) return executable
   }
+  return undefined
 }
+
+export async function isRadminInstalled(): Promise<boolean> {
+  return (await findRadminExecutable()) !== undefined
+}
+
+export const findRadminIp = (): string | undefined => pickRadminIp(networkInterfaces())
 
 export async function openRadmin(): Promise<void> {
-  const executable = findRadminExecutable()
-  if (!executable) {
-    await shell.openExternal(RADMIN_WEBSITE)
-    return
-  }
+  const executable = await findRadminExecutable()
+  if (!executable) return shell.openExternal(RADMIN_WEBSITE)
   const failure = await shell.openPath(executable)
   if (failure) throw new Error(failure)
+}
+
+async function startRadminService(): Promise<void> {
+  try {
+    await execFileAsync('sc', ['start', RADMIN_SERVICE], { windowsHide: true })
+  } catch (error) {
+    console.warn('Serviço do Radmin não iniciado', error)
+  }
+}
+
+/** Starts the service once and opens Radmin, then gives the VPN time to bring up its address. */
+export async function waitForRadminIp(signal: AbortSignal): Promise<string> {
+  const ip = findRadminIp()
+  if (ip) return ip
+  if (!(await isRadminInstalled())) throw new RecoverableError(RADMIN_NOT_INSTALLED_MESSAGE, 'install-radmin')
+  await startRadminService()
+  await openRadmin()
+  const deadline = Date.now() + IP_WAIT_MS
+  while (Date.now() < deadline) {
+    await delay(IP_POLL_INTERVAL_MS, undefined, { signal })
+    const nextIp = findRadminIp()
+    if (nextIp) return nextIp
+  }
+  throw new RecoverableError(RADMIN_NO_NETWORK_MESSAGE, 'open-radmin')
 }

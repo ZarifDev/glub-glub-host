@@ -1,9 +1,17 @@
+import { join } from 'node:path'
+import { RecoverableError } from '../../shared/describe-error'
+import { getRuntimeDir } from '../app/app-paths'
+import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+
 const VERSION_MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
+const MANIFEST_CACHE_FILE = 'version-manifest.json'
+const MANIFEST_TIMEOUT_MS = 10_000
+const RELEASE_TYPE = 'release'
 const LEGACY_JAVA_MAJOR_VERSION = 8
+const MOJANG_OFFLINE_MESSAGE = 'Sem conexão com a Mojang'
 
 export interface VersionManifest {
-  latest: { release: string }
-  versions: { id: string; url: string }[]
+  versions: { id: string; type: string; url: string }[]
 }
 
 export interface VersionDetails {
@@ -17,15 +25,18 @@ export interface ServerRelease {
   javaMajorVersion: number
 }
 
+export const listReleases = (manifest: VersionManifest): string[] =>
+  manifest.versions.filter((version) => version.type === RELEASE_TYPE).map((version) => version.id)
+
 export function findVersionUrl(manifest: VersionManifest, minecraftVersion: string): string {
   const entry = manifest.versions.find((version) => version.id === minecraftVersion)
-  if (!entry) throw new Error(`Versão ${minecraftVersion} não existe no Minecraft`)
+  if (!entry) throw new Error(`Versão ${minecraftVersion} não existe`)
   return entry.url
 }
 
 export function parseServerRelease(details: VersionDetails, minecraftVersion: string): ServerRelease {
   const server = details.downloads.server
-  if (!server) throw new Error(`A versão ${minecraftVersion} não tem servidor para baixar`)
+  if (!server) throw new Error(`A versão ${minecraftVersion} não tem servidor`)
   return {
     serverUrl: server.url,
     sha1: server.sha1,
@@ -33,19 +44,32 @@ export function parseServerRelease(details: VersionDetails, minecraftVersion: st
   }
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`Falha ao consultar a Mojang (${response.status})`)
+async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw new Error(`Mojang respondeu ${response.status}`)
   return (await response.json()) as T
 }
 
-export async function fetchLatestRelease(): Promise<string> {
-  const manifest = await fetchJson<VersionManifest>(VERSION_MANIFEST_URL)
-  return manifest.latest.release
+/** Falls back to the last manifest on disk so playing and creating groups work offline. */
+async function loadVersionManifest(): Promise<VersionManifest> {
+  const cachePath = join(getRuntimeDir(), MANIFEST_CACHE_FILE)
+  try {
+    const manifest = await fetchJson<VersionManifest>(VERSION_MANIFEST_URL, AbortSignal.timeout(MANIFEST_TIMEOUT_MS))
+    await writeJsonAtomic(cachePath, manifest)
+    return manifest
+  } catch (error) {
+    const cached = await readJsonIfExists<VersionManifest>(cachePath)
+    if (!cached) throw new RecoverableError(MOJANG_OFFLINE_MESSAGE, 'retry', { cause: error })
+    console.warn('Lista de versões do cache', error)
+    return cached
+  }
 }
 
-export async function fetchServerRelease(minecraftVersion: string): Promise<ServerRelease> {
-  const manifest = await fetchJson<VersionManifest>(VERSION_MANIFEST_URL)
-  const details = await fetchJson<VersionDetails>(findVersionUrl(manifest, minecraftVersion))
-  return parseServerRelease(details, minecraftVersion)
+export async function listMinecraftVersions(): Promise<string[]> {
+  return listReleases(await loadVersionManifest())
+}
+
+export async function fetchServerRelease(minecraftVersion: string, signal: AbortSignal): Promise<ServerRelease> {
+  const url = findVersionUrl(await loadVersionManifest(), minecraftVersion)
+  return parseServerRelease(await fetchJson<VersionDetails>(url, signal), minecraftVersion)
 }

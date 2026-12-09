@@ -1,0 +1,5 @@
+.loading-screen-spinner {
+  align-self: center;
+  margin: auto;
+  font-size: var(--size-icon-xl);
+}

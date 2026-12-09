@@ -1,0 +1,96 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import type { RuntimePaths } from '../../../shared/contract'
+import type { HoldSaves } from '../../sync/world-sync'
+import { clearServerPid, recordServerPid } from './orphan-server'
+import { parseServerLine, type ServerFailure, type ServerLogEvent } from './server-log'
+
+const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
+const NO_ANSWER_MESSAGE = 'O servidor não respondeu'
+const CLOSED_MESSAGE = 'O servidor fechou'
+
+export interface ServerLaunch {
+  runtime: RuntimePaths
+  memoryMb: number
+  serverDir: string
+}
+
+type EventListener = (event: ServerLogEvent) => void
+
+export class MinecraftServerProcess {
+  readonly exited: Promise<void>
+  failure?: ServerFailure
+  private readonly child: ChildProcessWithoutNullStreams
+  private readonly listeners = new Set<EventListener>()
+
+  constructor(launch: ServerLaunch, onEvent: EventListener) {
+    this.listeners.add(onEvent)
+    this.child = spawn(launch.runtime.javaExecutable, [`-Xmx${launch.memoryMb}M`, '-jar', launch.runtime.serverJar, 'nogui'], {
+      cwd: launch.serverDir,
+      windowsHide: true
+    })
+    const pid = this.child.pid
+    if (pid) recordServerPid(pid).catch((error) => console.warn('PID do servidor não gravado', error))
+    this.exited = new Promise<void>((resolve) => {
+      this.child.once('exit', () => resolve())
+      this.child.once('error', (error) => {
+        console.error('Servidor não iniciou', error)
+        resolve()
+      })
+    }).then(() => clearServerPid().catch((error) => console.warn('PID do servidor não removido', error)))
+    // A broken stdin means the server can no longer be told to save or stop.
+    this.child.stdin.on('error', () => this.child.kill())
+    createInterface({ input: this.child.stdout }).on('line', (line) => this.emit(parseServerLine(line)))
+    createInterface({ input: this.child.stderr }).on('line', (line) => this.emit(parseServerLine(line)))
+  }
+
+  sendCommand(command: string): void {
+    if (this.child.stdin.writable) this.child.stdin.write(`${command}\n`)
+  }
+
+  readonly holdSaves: HoldSaves = async (task) => {
+    this.sendCommand('save-off')
+    try {
+      const saved = this.waitFor('saved', SAVE_CONFIRM_TIMEOUT_MS)
+      this.sendCommand('save-all flush')
+      await saved
+      return await task()
+    } finally {
+      this.sendCommand('save-on')
+    }
+  }
+
+  async stop(timeoutMs: number): Promise<void> {
+    this.sendCommand('stop')
+    const killTimer = setTimeout(() => this.child.kill(), timeoutMs)
+    await this.exited
+    clearTimeout(killTimer)
+  }
+
+  kill(): void {
+    this.child.kill()
+  }
+
+  private waitFor(kind: ServerLogEvent['kind'], timeoutMs: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const settle = (error?: Error): void => {
+        clearTimeout(timer)
+        this.listeners.delete(listener)
+        if (error) reject(error)
+        else resolve()
+      }
+      const listener: EventListener = (event) => {
+        if (event.kind === kind) settle()
+      }
+      const timer = setTimeout(() => settle(new Error(NO_ANSWER_MESSAGE)), timeoutMs)
+      this.listeners.add(listener)
+      void this.exited.then(() => settle(new Error(CLOSED_MESSAGE)))
+    })
+  }
+
+  private emit(event: ServerLogEvent | undefined): void {
+    if (!event) return
+    if (event.kind === 'failure') this.failure ??= event.failure
+    for (const listener of [...this.listeners]) listener(event)
+  }
+}

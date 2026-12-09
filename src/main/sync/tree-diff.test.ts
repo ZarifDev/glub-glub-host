@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { isIgnoredPath } from './sync-paths'
+import { findChanged, findRemoved } from './tree-diff'
+
+describe('tree diff', () => {
+  it('lists changed, new and removed paths', () => {
+    const source = new Map([
+      ['same', { sha: 'a' }],
+      ['edited', { sha: 'b' }],
+      ['added', { sha: 'c' }]
+    ])
+    const target = new Map([
+      ['same', { sha: 'a' }],
+      ['edited', { sha: 'old' }],
+      ['gone', { sha: 'd' }]
+    ])
+    expect(findChanged(source, target)).toEqual(['edited', 'added'])
+    expect(findRemoved(source, target)).toEqual(['gone'])
+  })
+})
+
+describe('isIgnoredPath', () => {
+  it('skips runtime and app files but keeps the world', () => {
+    expect(isIgnoredPath('server.jar')).toBe(true)
+    expect(isIgnoredPath('logs/latest.log')).toBe(true)
+    expect(isIgnoredPath('.glub-glub-host/sync-state.json')).toBe(true)
+    expect(isIgnoredPath('world/session.lock')).toBe(true)
+    expect(isIgnoredPath('world/level.dat.partial')).toBe(true)
+    expect(isIgnoredPath('world/level.dat')).toBe(false)
+    expect(isIgnoredPath('world/logs/x')).toBe(false)
+    expect(isIgnoredPath('server.properties')).toBe(false)
+  })
+})

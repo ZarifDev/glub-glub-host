@@ -1,0 +1,7 @@
+.error-message {
+  padding: 0 var(--space-md);
+  color: var(--danger);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-message);
+  user-select: text;
+}

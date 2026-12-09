@@ -1,11 +1,8 @@
-import { GitHubClient, GitHubError } from './github-client'
+import type { WorldRepo } from '../../shared/contract'
+import { GitHubClient, hasStatus } from './client'
+import { HttpStatus } from './http-status'
 
-const HTTP_FORBIDDEN = 403
-const HTTP_NOT_FOUND = 404
-
-export interface RepoSummary {
-  owner: string
-  name: string
+export interface RepoSummary extends WorldRepo {
   isPrivate: boolean
   isAdmin: boolean
   canPush: boolean
@@ -33,7 +30,7 @@ export async function fetchRepoSummary(client: GitHubClient): Promise<RepoSummar
   try {
     return toRepoSummary(await client.requestJson<RepoResponse>('GET', ''))
   } catch (error) {
-    if (error instanceof GitHubError && [HTTP_FORBIDDEN, HTTP_NOT_FOUND].includes(error.status)) return undefined
+    if (hasStatus(error, HttpStatus.forbidden, HttpStatus.notFound)) return undefined
     throw error
   }
 }

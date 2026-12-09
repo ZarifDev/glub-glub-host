@@ -1,0 +1,42 @@
+import { app, type BrowserWindow, type Tray } from 'electron'
+import { createTray } from './tray'
+
+export interface CloseGuardDeps {
+  isActive(): boolean
+  stop(): Promise<void>
+}
+
+/** Closing while hosting only hides the window; quitting always stops the server and waits for the upload first. */
+export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
+  let tray: Tray | undefined
+  let isQuitting = false
+
+  const open = (): void => {
+    window.show()
+    window.focus()
+  }
+
+  const stopAndQuit = async (): Promise<void> => {
+    if (isQuitting) return
+    isQuitting = true
+    await deps.stop()
+    app.quit()
+  }
+
+  const showTray = async (): Promise<void> => {
+    tray ??= await createTray({ onOpen: open, onStopAndQuit: () => void stopAndQuit() })
+  }
+
+  window.on('close', (event) => {
+    if (isQuitting || !deps.isActive()) return
+    event.preventDefault()
+    window.hide()
+    showTray().catch((error) => console.error('Ícone da bandeja não criado', error))
+  })
+
+  app.on('before-quit', (event) => {
+    if (isQuitting || !deps.isActive()) return
+    event.preventDefault()
+    void stopAndQuit()
+  })
+}

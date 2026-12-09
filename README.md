@@ -1,26 +1,23 @@
-# MineServer
+# Glub Glub Host
 
 Servidor de Minecraft Java compartilhado entre amigos pela rede Radmin VPN. Não há host fixo: quem clica em Jogar hospeda, se ninguém estiver hospedando.
 
 ## Instalar
 
-Baixe o `MineServer-Setup` na aba Releases e execute. A instalação não pergunta nada. É preciso ter o [Radmin VPN](https://www.radmin-vpn.com/) instalado.
+Baixe o `GlubGlubHost-Setup` na aba Releases e execute. É preciso ter o [Radmin VPN](https://www.radmin-vpn.com/) instalado. O app se atualiza sozinho pelas Releases.
 
-## Entrar com GitHub
+## Usar
 
-Cada jogador entra com a própria conta GitHub (código exibido no app, confirmado em github.com/login/device). O app se atualiza sozinho pelas Releases.
+- **Entrar:** cada jogador entra com a própria conta GitHub (código exibido no app, confirmado em github.com/login/device).
+- **Criar grupo:** escolha um repositório privado novo ou existente, a rede e a senha do Radmin e a versão do Minecraft. Dá para importar um mundo.
+- **Entrar no grupo:** entre na rede do Radmin; o grupo aparece no app. Peça para entrar e o dono aceita. Sem o grupo na lista, use o código de convite.
+- **Jogar:** com o servidor livre, o app baixa o mundo, hospeda e envia o mundo de volta ao parar. Com alguém hospedando, mostra o IP para conectar.
 
-## Criar grupo
+## Como o mundo fica seguro
 
-Escolha um repositório novo ou um privado existente (o mundo fica sempre privado), informe nome e senha da rede Radmin e a versão do Minecraft.
-
-## Entrar no grupo
-
-Entre na rede Radmin com o nome e a senha do grupo. Os grupos da rede aparecem no app; peça para entrar e o dono aceita. Se o grupo não aparecer, use o código de convite.
-
-## Como funciona a trava
-
-Um arquivo de trava no repositório indica quem hospeda e o IP Radmin dele, renovado a cada poucos segundos. Quem clica em Jogar com a trava livre ou vencida baixa o mundo, assume a trava e inicia o servidor. Quem encontra a trava ativa vê o IP do host e conecta nele. Ao parar, o host envia o mundo e libera a trava.
+- O mundo vive no branch `main` do repositório; a trava (`host.json` no branch `lock`) diz quem hospeda e é renovada a cada 5 minutos.
+- O envio só acontece se o `main` ainda estiver no commit que o host baixou. Um envio que falha é repetido sozinho, e a trava fica marcada para ninguém assumir antes.
+- Antes de cada envio final e antes de substituir um mundo não enviado, o app guarda uma cópia local (as 3 últimas).
 
 ## Desenvolvimento
 
@@ -30,3 +27,7 @@ npm run dev
 ```
 
 `npm test`, `npm run typecheck` e `npm run build` verificam o projeto. `npm run dist` gera o instalador local.
+
+### Login do GitHub (uma vez, pelo dono do app)
+
+Registre um OAuth App em GitHub > Settings > Developer settings > OAuth Apps, marque **Enable Device Flow** e ponha o Client ID em `src/main/github/oauth-app.ts`. O Client ID não é segredo.

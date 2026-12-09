@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { MineServerApi } from '../shared/contract'
+import type { GlubGlubHostApi } from '../shared/contract'
 import { IpcChannel } from '../shared/ipc-channels'
 
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
@@ -12,28 +12,31 @@ function subscribe<Payload>(channel: string): (listener: (payload: Payload) => v
   }
 }
 
-const api: MineServerApi = {
+const api: GlubGlubHostApi = {
   getProfile: () => invoke(IpcChannel.getProfile),
   saveProfile: (profile) => invoke(IpcChannel.saveProfile, profile),
   startLogin: () => invoke(IpcChannel.startLogin),
   finishLogin: () => invoke(IpcChannel.finishLogin),
+  cancelLogin: () => invoke(IpcChannel.cancelLogin),
   logout: () => invoke(IpcChannel.logout),
   listWorldRepos: () => invoke(IpcChannel.listWorldRepos),
+  listMinecraftVersions: () => invoke(IpcChannel.listMinecraftVersions),
   createGroup: (request) => invoke(IpcChannel.createGroup, request),
-  requestJoin: (group) => invoke(IpcChannel.requestJoin, group),
+  requestJoin: (repo) => invoke(IpcChannel.requestJoin, repo),
   requestJoinWithCode: (inviteCode) => invoke(IpcChannel.requestJoinWithCode, inviteCode),
   cancelJoin: () => invoke(IpcChannel.cancelJoin),
   answerJoinRequest: (login, isAccepted) => invoke(IpcChannel.answerJoinRequest, login, isAccepted),
   leaveGroup: () => invoke(IpcChannel.leaveGroup),
   runChecks: () => invoke(IpcChannel.runChecks),
-  getLatestMinecraftVersion: () => invoke(IpcChannel.getLatestMinecraftVersion),
   play: () => invoke(IpcChannel.play),
   stop: () => invoke(IpcChannel.stop),
   installUpdate: () => invoke(IpcChannel.installUpdate),
   openRadmin: () => invoke(IpcChannel.openRadmin),
   openExternal: (url) => invoke(IpcChannel.openExternal, url),
   pickWorldFolder: () => invoke(IpcChannel.pickWorldFolder),
+  readClipboard: () => invoke(IpcChannel.readClipboard),
   copyText: (text) => invoke(IpcChannel.copyText, text),
+  onProfile: subscribe(IpcChannel.profile),
   onStatus: subscribe(IpcChannel.sessionStatus),
   onNearbyGroups: subscribe(IpcChannel.nearbyGroups),
   onJoinState: subscribe(IpcChannel.joinState),
@@ -41,4 +44,4 @@ const api: MineServerApi = {
   onUpdate: subscribe(IpcChannel.updateState)
 }
 
-contextBridge.exposeInMainWorld('mineServer', api)
+contextBridge.exposeInMainWorld('glubGlubHost', api)

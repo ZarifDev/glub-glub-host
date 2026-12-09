@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { encodeBeaconMessage, parseBeaconMessage } from './beacon-message'
 
-const invite = { owner: 'amigos', repo: 'mundo', radminNetwork: 'rede-mine', radminPassword: '' }
-
 const packetOf = (value: unknown): Buffer => Buffer.from(JSON.stringify(value))
+
+const announce = { kind: 'announce', owner: 'amigos', repo: 'mundo', radminNetwork: 'rede-mine', playerName: 'Ana', isOwner: true } as const
 
 describe('beacon messages', () => {
   it('round-trips every kind', () => {
     const payloads = [
-      { kind: 'announce', invite, playerName: 'Ana', isOwner: true },
+      announce,
       { kind: 'join-request', owner: 'amigos', repo: 'mundo', login: 'bia', playerName: 'Bia' },
       { kind: 'join-answer', owner: 'amigos', repo: 'mundo', login: 'bia', isAccepted: false }
     ] as const
@@ -17,9 +17,9 @@ describe('beacon messages', () => {
     }
   })
 
-  it('drops fields outside the message', () => {
-    const packet = packetOf({ protocol: 1, senderId: 'a', kind: 'announce', invite: { ...invite, token: 'x' }, playerName: 'Ana', isOwner: false, extra: 1 })
-    expect(parseBeaconMessage(packet)).toEqual({ kind: 'announce', senderId: 'a', invite, playerName: 'Ana', isOwner: false })
+  it('never carries the Radmin password', () => {
+    const leaked = { ...announce, radminPassword: 'segredo' } as typeof announce
+    expect(encodeBeaconMessage(leaked, 'a').toString()).not.toContain('segredo')
   })
 
   it('ignores garbage and other protocol versions', () => {
@@ -30,6 +30,5 @@ describe('beacon messages', () => {
     expect(parseBeaconMessage(packetOf({ ...valid, kind: 'outro' }))).toBeUndefined()
     expect(parseBeaconMessage(packetOf({ ...valid, isAccepted: 'sim' }))).toBeUndefined()
     expect(parseBeaconMessage(packetOf({ ...valid, login: '' }))).toBeUndefined()
-    expect(parseBeaconMessage(packetOf({ protocol: 1, senderId: 'a', kind: 'announce', playerName: 'Ana', isOwner: true }))).toBeUndefined()
   })
 })
