@@ -54,7 +54,8 @@
     "publish": {
       "provider": "github",
       "owner": "ZarifDev",
-      "repo": "glub-glub-host"
+      "repo": "glub-glub-host",
+      "releaseType": "release"
     }
   }
 }
