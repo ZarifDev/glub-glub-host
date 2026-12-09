@@ -5,7 +5,7 @@ import { IpcChannel } from '../shared/ipc-channels'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
-import { getEasyTierCorePath, getProfilePath, getServerDir, getTokenPath } from './app/app-paths'
+import { getProfilePath, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
@@ -27,6 +27,7 @@ import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
 import { syncPathsFor } from './sync/sync-paths'
+import { getEasyTierPaths } from './setup/easytier-runtime'
 import { ensureRuntime } from './setup/server-jar'
 import { pathExists } from './storage/stored-file'
 import { moveFolder } from './world/move-folder'
@@ -60,7 +61,7 @@ function startApp(): void {
   const firewall = {
     rulesVersion: () => profiles.firewallRulesVersion(),
     markRules: (version: number) => profiles.markFirewallRules(version),
-    networkCorePath: getEasyTierCorePath()
+    networkCorePath: getEasyTierPaths().core
   }
   let firewallRules: Promise<void> | undefined
   const ensureFirewall = (): Promise<void> => (firewallRules ??= ensureFirewallRules(firewall))
@@ -153,7 +154,9 @@ function startApp(): void {
     worldLocation,
     checks: {
       readActiveGroup: async () => findActiveGroup(await profiles.load()),
-      readOwnNetworkIp: () => network.ownIp
+      readOwnNetworkIp: () => network.ownIp,
+      readNetworkSetup: () => network.setupDetail,
+      retryNetworkSetup: () => network.retrySetup()
     },
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo))
   })

@@ -1,6 +1,6 @@
 {
   "name": "glub-glub-host",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Servidor de Minecraft compartilhado entre amigos",
   "author": "ZarifDev",
   "main": "out/main/index.js",
@@ -9,7 +9,6 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "fetch:easytier": "node scripts/fetch-easytier.mjs",
     "dist": "electron-vite build && electron-builder --win --publish never"
   },
   "license": "MIT",
@@ -39,12 +38,6 @@
     "productName": "Glub Glub Host",
     "files": [
       "out/**"
-    ],
-    "extraResources": [
-      {
-        "from": "resources/easytier",
-        "to": "easytier"
-      }
     ],
     "directories": {
       "output": "dist"

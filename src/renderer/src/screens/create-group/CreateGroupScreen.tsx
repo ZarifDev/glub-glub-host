@@ -13,8 +13,6 @@ import { TransferBar } from '../../components/transfer-bar/TransferBar'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { lastPathSegment } from '../../format/last-path-segment'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
-import './create-group-screen.css'
-import { generateNetworkSuffix, generateRadminPassword } from './generate-radmin-password'
 
 const NEW_REPO_VALUE = ''
 
@@ -27,9 +25,6 @@ const repoValue = (repo: WorldRepo): string => `${repo.owner}/${repo.name}`
 
 export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps) {
   const [typedName, setTypedName] = useState('')
-  const [typedNetwork, setTypedNetwork] = useState<string>()
-  const [networkSuffix] = useState(generateNetworkSuffix)
-  const [radminPassword, setRadminPassword] = useState(generateRadminPassword)
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false)
   const [chosenVersion, setChosenVersion] = useState<string>()
   const [existingRepoValue, setExistingRepoValue] = useState(NEW_REPO_VALUE)
@@ -40,9 +35,8 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
 
   const existingRepo = repos.value?.find((repo) => repoValue(repo) === existingRepoValue)
   const groupName = existingRepo?.name ?? typedName
-  const radminNetwork = typedNetwork ?? (groupName.trim() === '' ? '' : `${groupName.trim()}-${networkSuffix}`)
   const minecraftVersion = chosenVersion ?? versions.value?.[0]
-  const isComplete = groupName.trim() !== '' && radminNetwork.trim() !== '' && radminPassword !== '' && minecraftVersion !== undefined
+  const isComplete = groupName.trim() !== '' && minecraftVersion !== undefined
 
   const pickWorld = () =>
     run(async () => {
@@ -54,8 +48,6 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
       const inviteCode = await hostApi.createGroup({
         repo: existingRepo ? { mode: 'existing', repo: existingRepo } : { mode: 'new', name: groupName.trim() },
         minecraftVersion: minecraftVersion!,
-        radminNetwork: radminNetwork.trim(),
-        radminPassword,
         importWorldFrom: worldFolder
       })
       onCreated(inviteCode)
@@ -77,12 +69,6 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
       <ListGroup hasFields>
         <TextFieldRow label="Nome" value={groupName} isReadOnly={existingRepo !== undefined} onChange={setTypedName} />
       </ListGroup>
-      <ListGroup title="Radmin" hasFields>
-        <TextFieldRow label="Rede" value={radminNetwork} onChange={setTypedNetwork} />
-        <TextFieldRow label="Senha" value={radminPassword} isMonospaced onChange={setRadminPassword} />
-      </ListGroup>
-      <p className="create-group-hint">Crie essa rede no Radmin. Se o nome já existir, troque aqui.</p>
-      <Button label="Abrir Radmin" variant="secondary" onClick={() => void hostApi.openRadmin()} />
       <ListGroup>
         <ActionRow
           label="Avançado"

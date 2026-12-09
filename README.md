@@ -1,6 +1,6 @@
 # Glub Glub Host
 
-Servidor de Minecraft Java compartilhado entre amigos por uma rede virtual própria (EasyTier, embutido). Não há host fixo: quem clica em Jogar hospeda, se ninguém estiver hospedando.
+Servidor de Minecraft Java compartilhado entre amigos por uma rede virtual própria (EasyTier). Não há host fixo: quem clica em Jogar hospeda, se ninguém estiver hospedando.
 
 ## Instalar
 
@@ -26,11 +26,9 @@ Grupos criados antes da rede própria continuam pelo Radmin VPN até o dono abri
 
 ```
 npm i
-npm run fetch:easytier
 npm run dev
 ```
 
-`fetch:easytier` baixa o EasyTier oficial, confere o sha256 e põe `easytier-core.exe`, `easytier-cli.exe` e `Packet.dll` em `resources/easytier/` (fora do Git). O workflow de release roda o mesmo script antes do build.
 
 `npm test`, `npm run typecheck` e `npm run build` verificam o projeto. `npm run dist` gera o instalador local.
 
@@ -40,4 +38,4 @@ Registre um OAuth App em GitHub > Settings > Developer settings > OAuth Apps, ma
 
 ## Licenças de terceiros
 
-O [EasyTier](https://github.com/EasyTier/EasyTier) é LGPL-3.0. O app distribui os executáveis oficiais sem modificações e os roda como processo separado; o instalador leva os textos da LGPL-3.0 e da GPL-3.0 e o link do código-fonte em `resources/easytier/`.
+O [EasyTier](https://github.com/EasyTier/EasyTier) (LGPL-3.0) não vai no instalador: o app baixa o release oficial na primeira vez. Ele traz o `Packet.dll` do Npcap, cuja licença proíbe redistribuir.

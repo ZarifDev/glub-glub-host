@@ -126,13 +126,6 @@ export class GroupService {
     this.deps.beacon.answerJoinRequest(login, isAccepted)
   }
 
-  async updateRadmin(radminNetwork: string, radminPassword: string): Promise<void> {
-    this.assertNoActiveSession()
-    const { credentials, profile, group } = await this.requireOwnedGroup(OWNER_ONLY_MESSAGE)
-    await updateGroupSettings(group, { radminNetwork, radminPassword }, credentials)
-    await this.saveGroup({ ...group, radminNetwork, radminPassword })
-  }
-
   /** Members learn about a network or name the owner changed the next time the app opens. */
   async refreshGroupSettings(): Promise<void> {
     const credentials = await this.deps.loadCredentials()

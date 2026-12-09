@@ -1,11 +1,11 @@
 import { hostname as pcName } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { GroupNetwork, LocalProfile } from '../../shared/contract'
+import type { GroupNetwork, LocalProfile, TransferProgress } from '../../shared/contract'
 import { RecoverableError } from '../../shared/describe-error'
 import { findActiveGroup } from '../../shared/world-repo'
-import { getEasyTierCliPath } from '../app/app-paths'
 import { getLogsDir } from '../app/file-log'
-import { buildCoreLaunch } from './core-launch'
+import { ensureEasyTier, getEasyTierPaths, type EasyTierPaths } from '../setup/easytier-runtime'
+import { buildCoreLaunch, type CoreLaunch } from './core-launch'
 import { CoreProcess } from './core-process'
 import { listNetworkPeers, type NetworkPeer } from './peer-list'
 import { virtualAddressFor } from './virtual-ip'
@@ -13,6 +13,14 @@ import { virtualAddressFor } from './virtual-ip'
 const PEER_POLL_INTERVAL_MS = 3_000
 const OWN_IP_WAIT_MS = 30_000
 const NETWORK_DOWN_MESSAGE = 'Rede do app desligada'
+const DOWNLOADING_NETWORK_MESSAGE = 'Baixando a rede'
+const NETWORK_DOWNLOAD_FAILED_MESSAGE = 'Rede não baixada'
+const PERCENT = 100
+
+function describeDownload({ doneBytes, totalBytes }: TransferProgress): string {
+  if (!totalBytes) return DOWNLOADING_NETWORK_MESSAGE
+  return `${DOWNLOADING_NETWORK_MESSAGE} ${Math.floor((doneBytes / totalBytes) * PERCENT)}%`
+}
 
 export interface NetworkMembership {
   network: GroupNetwork
@@ -34,6 +42,9 @@ export class VirtualNetwork {
   private pollTimer?: NodeJS.Timeout
   private isPolling = false
   private isAnswering = true
+  private readonly installAbort = new AbortController()
+  private installation?: Promise<EasyTierPaths>
+  private installDetail?: string
 
   join(membership: NetworkMembership | undefined): void {
     this.membership = membership
@@ -45,6 +56,16 @@ export class VirtualNetwork {
     if (hostIp === this.forwardTarget) return
     this.forwardTarget = hostIp
     this.apply()
+  }
+
+  /** What the network check shows while the core is not installed yet; undefined once it is. */
+  get setupDetail(): string | undefined {
+    return this.installDetail
+  }
+
+  /** A failed download is tried again when the user retries the check. */
+  retrySetup(): void {
+    if (this.installDetail === NETWORK_DOWNLOAD_FAILED_MESSAGE) this.apply()
   }
 
   /** Known once the core answers, which also means it runs. */
@@ -62,6 +83,7 @@ export class VirtualNetwork {
   }
 
   async waitForOwnIp(signal: AbortSignal): Promise<string> {
+    await this.installation
     const deadline = Date.now() + OWN_IP_WAIT_MS
     for (let ip = this.ownIp; Date.now() < deadline; ip = this.ownIp) {
       if (ip) return ip
@@ -71,23 +93,52 @@ export class VirtualNetwork {
   }
 
   close(): void {
+    this.installAbort.abort()
     this.join(undefined)
   }
 
   private apply(): void {
+    if (!this.membership) {
+      this.core.run(undefined)
+      this.stopPolling()
+      return
+    }
+    this.startPolling()
+    this.install()
+      .then(() => this.core.run(this.buildLaunch()))
+      .catch((error) => console.warn('Rede do app não instalada', error))
+  }
+
+  private buildLaunch(): CoreLaunch | undefined {
     const { membership } = this
-    this.core.run(
+    return (
       membership &&
-        buildCoreLaunch({
-          network: membership.network,
-          hostname: membership.login.toLowerCase(),
-          virtualAddress: virtualAddressFor(membership.login, pcName()),
-          forwardTo: this.forwardTarget,
-          logDir: getLogsDir()
-        })
+      buildCoreLaunch({
+        network: membership.network,
+        hostname: membership.login.toLowerCase(),
+        virtualAddress: virtualAddressFor(membership.login, pcName()),
+        forwardTo: this.forwardTarget,
+        logDir: getLogsDir()
+      })
     )
-    if (membership) this.startPolling()
-    else this.stopPolling()
+  }
+
+  private install(): Promise<EasyTierPaths> {
+    if (this.installation) return this.installation
+    this.installDetail = DOWNLOADING_NETWORK_MESSAGE
+    this.installation = ensureEasyTier(this.installAbort.signal, (progress) => {
+      this.installDetail = describeDownload(progress)
+    })
+      .then((paths) => {
+        this.installDetail = undefined
+        return paths
+      })
+      .catch((error: unknown) => {
+        this.installation = undefined
+        this.installDetail = NETWORK_DOWNLOAD_FAILED_MESSAGE
+        throw error
+      })
+    return this.installation
   }
 
   private startPolling(): void {
@@ -104,7 +155,7 @@ export class VirtualNetwork {
     if (this.isPolling) return
     this.isPolling = true
     try {
-      const peers = await listNetworkPeers(getEasyTierCliPath())
+      const peers = await listNetworkPeers(getEasyTierPaths().cli)
       if (this.pollTimer) this.peers = peers
       this.isAnswering = true
     } catch (error) {

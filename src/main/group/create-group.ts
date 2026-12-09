@@ -77,12 +77,12 @@ export async function createGroup(request: CreateGroupRequest, login: string, cr
   const client = GitHubClient.forRepo(repo, credentials)
   await assertNoActiveHost(client)
   if (request.importWorldFrom) await assertNoWorld(client, signal)
-  const { minecraftVersion, radminNetwork, radminPassword } = request
+  const { minecraftVersion } = request
   const network = generateGroupNetwork()
-  const settings: GroupSettings = { minecraftVersion, radminNetwork, radminPassword, network }
+  const settings: GroupSettings = { minecraftVersion, radminNetwork: '', radminPassword: '', network }
   const settingsContent = encodeGroupSettings(settings)
   await writeGroupSettings(client, settingsContent)
   if (request.importWorldFrom) await importWorld(client, request.importWorldFrom, settingsContent, signal)
   await createLockBranch(client, settingsContent, signal)
-  return { ...repo, radminNetwork, radminPassword, network }
+  return { ...repo, radminNetwork: '', radminPassword: '', network }
 }

@@ -80,11 +80,8 @@ export interface JoinRequest {
 
 export type JoinPhase = 'idle' | 'waiting' | 'accepted' | 'declined'
 
-/**
- * Why a waiting request has no answer yet. 'radmin-unavailable' and 'owner-offline' are no longer sent
- * (deprecated): with no reason, the owner adds the login in the app.
- */
-export type JoinWaitReason = 'github-unreachable' | 'radmin-unavailable' | 'owner-offline'
+/** Why a waiting request has no answer yet. With no reason, the owner adds the login in the app. */
+export type JoinWaitReason = 'github-unreachable'
 
 export interface JoinState {
   phase: JoinPhase
@@ -99,13 +96,9 @@ export interface UpdateState {
   version?: string
 }
 
-/** 'radmin' is deprecated and no longer sent; NetworkCheckId takes its place. */
-export type CheckId = 'radmin' | 'internet'
-/** Already sent by main; joins CheckId once the renderer has a title for it. */
-export type NetworkCheckId = 'network'
+export type CheckId = 'network' | 'internet'
 export type CheckState = 'ok' | 'missing'
-/** 'open-radmin' and 'install-radmin' are deprecated: only groups still on Radmin get them. */
-export type RecoveryAction = 'retry' | 'open-radmin' | 'install-radmin' | 'login' | 'choose-minecraft-folder'
+export type RecoveryAction = 'retry' | 'login' | 'choose-minecraft-folder'
 
 export interface CheckItem {
   id: CheckId
@@ -227,10 +220,6 @@ export interface RuntimePaths {
 export interface CreateGroupRequest {
   repo: WorldRepoChoice
   minecraftVersion: string
-  /** @deprecated Radmin VPN; the app generates the group's network itself. */
-  radminNetwork: string
-  /** @deprecated Radmin VPN; the app generates the group's network itself. */
-  radminPassword: string
   importWorldFrom?: string
 }
 
@@ -258,8 +247,6 @@ export interface GlubGlubHostApi {
   deleteWorld(): Promise<void>
   listMembers(): Promise<GroupMember[]>
   getGroupInfo(): Promise<GroupInfo>
-  /** @deprecated Radmin VPN. */
-  updateRadmin(network: string, password: string): Promise<void>
   addMember(login: string): Promise<void>
   listInvites(): Promise<PendingInvite[]>
   reinvite(login: string): Promise<void>
@@ -280,8 +267,6 @@ export interface GlubGlubHostApi {
   play(): Promise<void>
   stop(): Promise<void>
   installUpdate(): Promise<void>
-  /** @deprecated Radmin VPN. */
-  openRadmin(): Promise<void>
   openExternal(url: string): Promise<void>
   pickWorldFolder(): Promise<string | undefined>
   pickMinecraftFolder(): Promise<void>

@@ -14,7 +14,7 @@ describe('describeSession', () => {
   })
 
   it('quando você hospeda, mostra o endereço', () => {
-    expect(describeWith({ phase: 'hosting', host })).toMatchObject({ title: 'Servidor aberto', address: '26.1.2.3' })
+    expect(describeWith({ phase: 'hosting', host, serverAddress: 'localhost:25570' })).toMatchObject({ title: 'Servidor aberto', address: 'localhost:25570' })
   })
 
   it('quando outro hospeda, mostra o nick e quantos estão online', () => {

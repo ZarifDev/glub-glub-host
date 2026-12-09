@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { EASYTIER_CORE_FILE, getEasyTierCorePath, getNetworkPidPath } from '../app/app-paths'
+import { EASYTIER_CORE_FILE, getNetworkPidPath } from '../app/app-paths'
 import { killRecordedProcess, recordPid } from '../app/recorded-process'
 import { retryDelay } from '../sync/retry-backoff'
+import { getEasyTierPaths } from '../setup/easytier-runtime'
 import type { CoreLaunch } from './core-launch'
 
 /** A core that ran this long before dying starts over from the shortest retry delay. */
@@ -30,7 +31,7 @@ export class CoreProcess {
 
   private start(launch: CoreLaunch): void {
     const startedAt = Date.now()
-    const child = spawn(getEasyTierCorePath(), launch.args, {
+    const child = spawn(getEasyTierPaths().core, launch.args, {
       env: { ...process.env, ...launch.env },
       stdio: 'ignore',
       windowsHide: true

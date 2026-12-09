@@ -13,7 +13,6 @@ import type { GroupService } from '../group/group-service'
 import type { SessionController } from '../session/session-controller'
 import { changeAutoSync, changeBackupLimit, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
 import { runChecks, type CheckDeps } from '../setup/checks'
-import { openRadmin } from '../setup/radmin'
 import { listMinecraftVersions } from '../setup/version-manifest'
 import { pathExists } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
@@ -103,9 +102,6 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.deleteWorld, () => groups.deleteWorld())
   ipcMain.handle(IpcChannel.listMembers, () => groups.listMembers())
   ipcMain.handle(IpcChannel.getGroupInfo, () => groups.getGroupInfo())
-  ipcMain.handle(IpcChannel.updateRadmin, (_event, network: string, password: string) =>
-    groups.updateRadmin(network, password)
-  )
 
   ipcMain.handle(IpcChannel.addMember, (_event, login: string) => groups.addMember(login))
   ipcMain.handle(IpcChannel.listInvites, () => groups.listInvites())
@@ -128,7 +124,6 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.getAppVersion, () => app.getVersion())
   ipcMain.handle(IpcChannel.openLogsFolder, () => openFolder(getLogsDir()))
 
-  ipcMain.handle(IpcChannel.openRadmin, () => openRadmin())
   ipcMain.handle(IpcChannel.openExternal, (_event, url: string) => openExternal(url))
   ipcMain.handle(IpcChannel.pickWorldFolder, () => pickFolder(getWindow()))
   ipcMain.handle(IpcChannel.openGroupFolder, (_event, folder: GroupFolder) => openGroupFolder(deps, folder))
