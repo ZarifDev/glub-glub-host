@@ -12,6 +12,7 @@ const CLAIM_ATTEMPTS = 2
 const LOCK_LOCATION = { path: LOCK_FILE, branch: LOCK_BRANCH }
 const CLAIM_RACE_MESSAGE = 'Outro jogador está abrindo o servidor'
 const RELEASE_MESSAGE = 'Servidor livre'
+const HOST_ACTIVE_MESSAGE = 'Alguém está jogando nesse mundo'
 
 /** `lock` is undefined when host.json exists but is unreadable; its sha still allows replacing it. */
 export interface StoredLock {
@@ -48,6 +49,12 @@ const encodeLock = (lock: HostLock): Buffer => Buffer.from(JSON.stringify(lock, 
 export async function readLock(client: GitHubClient): Promise<StoredLock | undefined> {
   const file = await readRepoFile(client, LOCK_LOCATION)
   return file && { lock: parseLock(file.content), sha: file.sha }
+}
+
+/** Group changes that rewrite the repository wait until nobody hosts or owes the world. */
+export async function assertNoActiveHost(client: GitHubClient): Promise<void> {
+  const lock = (await readLock(client))?.lock
+  if (lock && isLockHeld(lock, client.serverNow())) throw new Error(HOST_ACTIVE_MESSAGE)
 }
 
 export interface HostLeaseDeps {

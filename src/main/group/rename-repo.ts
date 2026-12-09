@@ -1,7 +1,7 @@
 import type { WorldRepo } from '../../shared/contract'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import type { RepoResponse } from '../github/repo-summary'
-import { assertNoActiveHost } from './create-group'
+import { assertNoActiveHost } from '../session/host-lease'
 
 export async function renameRepo(repo: WorldRepo, name: string, credentials: GitHubCredentials): Promise<WorldRepo> {
   const client = GitHubClient.forRepo(repo, credentials)

@@ -1,15 +1,11 @@
 import type { GitHubClient } from '../github/client'
 import { createBranch, deleteBranch, listBranches, readBranchHead } from '../github/git-data'
-import { backupsToPrune } from '../sync/backup-retention'
+import { backupName, backupsToPrune } from '../sync/backup-retention'
 import { WORLD_BRANCH } from './repo-layout'
 
 const BACKUP_BRANCH_PREFIX = 'backup-'
-const TIME_PAD_LENGTH = 2
 
-const pad = (value: number): string => String(value).padStart(TIME_PAD_LENGTH, '0')
-
-export const backupBranchName = (moment: Date): string =>
-  `${BACKUP_BRANCH_PREFIX}${moment.getFullYear()}-${pad(moment.getMonth() + 1)}-${pad(moment.getDate())}-${pad(moment.getHours())}${pad(moment.getMinutes())}`
+export const backupBranchName = (now: Date): string => BACKUP_BRANCH_PREFIX + backupName(now)
 
 /** Keeps the current world in a new backup branch and drops the oldest ones past `limit`. */
 export async function backUpWorldBranch(client: GitHubClient, limit: number, signal: AbortSignal): Promise<void> {

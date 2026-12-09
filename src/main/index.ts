@@ -1,5 +1,4 @@
 import { app, Menu, type BrowserWindow } from 'electron'
-import { rm } from 'node:fs/promises'
 import type { LocalProfile, WorldRepo } from '../shared/contract'
 import { IDLE_JOIN_STATE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
@@ -18,7 +17,7 @@ import { GroupBeacon } from './lan/group-beacon'
 import { killOrphanServer } from './session/minecraft/orphan-server'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
-import { syncPathsFor } from './sync/sync-paths'
+import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
 import { waitForRadminIp } from './setup/radmin'
 import { ensureRuntime } from './setup/server-jar'
 import { pathExists } from './storage/stored-file'
@@ -74,8 +73,12 @@ function startApp(): void {
     logout: () => loginFlow.logout(),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     isSessionActive: () => sessions.isActive,
-    resetSyncState: (repo) => rm(syncPathsFor(getServerDir(repo)).syncState, { force: true }),
-    moveLocalGroup: moveServerDir
+    resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
+    hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
+    moveLocalGroup: (from, to) => {
+      sessions.detach()
+      return moveServerDir(from, to)
+    }
   })
 
   const autoUpdate = new AutoUpdate({
@@ -90,7 +93,16 @@ function startApp(): void {
     sessions.attach(membershipOf(profile, credentials))
   }
 
-  registerIpc({ getWindow: () => mainWindow, profiles, loginFlow, groups, sessions, autoUpdate, worldLocation })
+  registerIpc({
+    getWindow: () => mainWindow,
+    profiles,
+    loginFlow,
+    groups,
+    sessions,
+    autoUpdate,
+    worldLocation,
+    hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo))
+  })
 
   app.on('second-instance', () => {
     if (!mainWindow) return

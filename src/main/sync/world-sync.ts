@@ -15,7 +15,7 @@ import {
   type RemoteBlob,
   type TreeChange
 } from '../github/git-data'
-import { WORLD_BRANCH } from '../group/repo-layout'
+import { WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
 import { pathExists, writeFileAtomic } from '../storage/stored-file'
 import { LEVEL_FILE } from '../world/world-files'
 import { HashCache } from './hash-cache'
@@ -34,6 +34,8 @@ const MAX_FILE_MEGABYTES = 100
 // GitHub's secondary limit allows 80 content writes per minute; this pace stays at 75.
 const BLOB_UPLOAD_INTERVAL_MS = 800
 const WORLD_CHANGED_MESSAGE = 'O mundo mudou no GitHub'
+const WORLD_MISSING_MESSAGE = 'Mundo não encontrado na pasta do Minecraft'
+const LEVEL_PATH = `${WORLD_FOLDER}/${LEVEL_FILE}`
 const SNAPSHOT_COMMIT_TITLE = 'Cópia automática'
 const FINAL_COMMIT_TITLE = 'Mundo salvo'
 
@@ -44,6 +46,16 @@ export class WorldChangedError extends Error {
     super(WORLD_CHANGED_MESSAGE)
   }
 }
+
+/** The local world lost its level.dat (deleted, moved or a new saves folder): sending it would erase the real one. */
+export class WorldMissingError extends Error {
+  constructor() {
+    super(WORLD_MISSING_MESSAGE)
+  }
+}
+
+/** Retrying never helps: the remote moved on, or there is no local world to send. */
+export const isUnsendableWorld = (error: unknown): boolean => error instanceof WorldChangedError || error instanceof WorldMissingError
 
 export interface SyncListener {
   onProgress(progress: TransferProgress): void
@@ -281,6 +293,11 @@ export class WorldSync {
   }
 
   private async push(files: LocalFiles, title: string, state: SyncState, signal: AbortSignal): Promise<string | undefined> {
+    if (!files.has(LEVEL_PATH)) {
+      // Nothing is left to send, so the group is no longer held waiting for it.
+      await this.saveState({ ...state, hasUnsentChanges: false })
+      throw new WorldMissingError()
+    }
     const cache = await this.loadCache()
     const { client, listener, playerName } = this.deps
     const message = `${title} por ${playerName}`

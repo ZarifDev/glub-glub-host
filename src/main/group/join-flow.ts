@@ -2,7 +2,7 @@ import type { Group, JoinRequest, JoinState, WorldRepo } from '../../shared/cont
 import { isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { claimAccess } from './collaborators'
-import { readGroupSettings } from './repo-layout'
+import { readGroupSettings } from './group-settings'
 
 const JOIN_POLL_INTERVAL_MS = 5_000
 

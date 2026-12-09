@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import type { JoinRequest, JoinState, UpdateState } from '../../../shared/contract'
+import type { JoinRequest } from '../../../shared/contract'
+import { IDLE_JOIN_STATE, NO_UPDATE_STATE } from '../../../shared/initial-states'
 import { LoadingScreen } from '../screens/loading/LoadingScreen'
 import { useProfile } from '../hooks/use-profile'
 import { useSubscription } from '../hooks/use-subscription'
@@ -9,14 +10,12 @@ import { Titlebar } from './Titlebar'
 import './app.css'
 
 const NO_JOIN_REQUESTS: JoinRequest[] = []
-const IDLE_JOIN_STATE: JoinState = { phase: 'idle' }
-const NO_UPDATE: UpdateState = { phase: 'none' }
 
 export function App() {
   const { profile, errorMessage, reload } = useProfile()
   const joinRequests = useSubscription(hostApi.onJoinRequests, NO_JOIN_REQUESTS)
   const joinState = useSubscription(hostApi.onJoinState, IDLE_JOIN_STATE)
-  const update = useSubscription(hostApi.onUpdate, NO_UPDATE)
+  const update = useSubscription(hostApi.onUpdate, NO_UPDATE_STATE)
 
   useEffect(() => {
     if (joinState.phase === 'accepted') reload()

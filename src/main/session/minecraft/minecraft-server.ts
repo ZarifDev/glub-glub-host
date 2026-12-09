@@ -1,8 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { rm } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import type { HoldSaves } from '../../sync/world-sync'
 import { clearServerPid, recordServerPid } from './orphan-server'
-import { serverArguments, type ServerLaunch } from './server-arguments'
+import { serverArguments, universeUserCache, type ServerLaunch } from './server-arguments'
 import { parseServerLine, type ServerFailure, type ServerLogEvent } from './server-log'
 
 const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
@@ -31,7 +32,7 @@ export class MinecraftServerProcess {
         console.error('Servidor não iniciou', error)
         resolve()
       })
-    }).then(() => clearServerPid().catch((error) => console.warn('PID do servidor não removido', error)))
+    }).then(() => this.cleanUp(launch))
     // A broken stdin means the server can no longer be told to save or stop.
     this.child.stdin.on('error', () => this.child.kill())
     createInterface({ input: this.child.stdout }).on('line', (line) => this.emit(parseServerLine(line)))
@@ -63,6 +64,11 @@ export class MinecraftServerProcess {
 
   kill(): void {
     this.child.kill()
+  }
+
+  private async cleanUp(launch: ServerLaunch): Promise<void> {
+    await clearServerPid().catch((error) => console.warn('PID do servidor não removido', error))
+    await rm(universeUserCache(launch), { force: true }).catch((error) => console.warn('Cache de nomes não removido', error))
   }
 
   private waitFor(kind: ServerLogEvent['kind'], timeoutMs: number): Promise<void> {

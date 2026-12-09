@@ -1,11 +1,12 @@
-import type { GitHubAccount, Group, LocalProfile, SessionPhase, SessionStatus } from '../../shared/contract'
+import type { GitHubAccount, Group, LocalProfile, SessionStatus } from '../../shared/contract'
 import { IDLE_SESSION_STATUS } from '../../shared/initial-states'
+import { isActivePhase } from '../../shared/session-phases'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { GitHubCredentials } from '../github/client'
 import type { PlaySession } from './play-session'
 
-const ACTIVE_PHASES: SessionPhase[] = ['checking', 'downloading', 'starting', 'hosting', 'saving', 'stopping']
 const NO_GROUP_MESSAGE = 'Entre em um grupo antes de jogar'
+export const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
 
 export interface Membership {
   profile: LocalProfile
@@ -37,12 +38,13 @@ export class SessionController {
 
   constructor(private readonly deps: SessionControllerDeps) {}
 
+  /** Also true while a session works in the background, such as resuming an unsent world. */
   get isActive(): boolean {
-    return ACTIVE_PHASES.includes(this.status.phase)
+    return isActivePhase(this.status.phase) || Boolean(this.session?.isBusy)
   }
 
   attach(membership: Membership | undefined): void {
-    if (this.isActive || this.session?.isBusy) return
+    if (this.isActive) return
     const key = membership && membershipKey(membership)
     if (key === this.sessionKey) return
     this.session?.close()
@@ -55,6 +57,16 @@ export class SessionController {
     })
     this.session = session
     session.open()
+  }
+
+  assertIdle(): void {
+    if (this.isActive) throw new Error(SESSION_ACTIVE_MESSAGE)
+  }
+
+  /** Closes the session so its group folder can move; the next profile change attaches a new one. */
+  detach(): void {
+    this.assertIdle()
+    this.attach(undefined)
   }
 
   /** Progress and failures arrive through the published status, so the call returns at once. */

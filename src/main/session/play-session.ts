@@ -6,7 +6,7 @@ import { describeError, RecoverableError, recoveryOf } from '../../shared/descri
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { readJsonIfExists } from '../storage/stored-file'
-import { WorldChangedError, WorldSync } from '../sync/world-sync'
+import { isUnsendableWorld, WorldSync } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
 import { HostLease } from './host-lease'
 import { serverMemoryMb } from './minecraft/memory-budget'
@@ -99,6 +99,7 @@ export class PlaySession {
   private preparing?: PreparingRun
   private hosting?: HostingRun
   private sending?: SendRun
+  private resuming?: Promise<void>
 
   constructor(private readonly deps: PlaySessionDeps) {
     const client = GitHubClient.forRepo(deps.repo, deps.credentials)
@@ -122,12 +123,18 @@ export class PlaySession {
   }
 
   get isBusy(): boolean {
+    return this.isWorking || Boolean(this.resuming)
+  }
+
+  private get isWorking(): boolean {
     return Boolean(this.preparing || this.hosting || this.sending)
   }
 
   open(): void {
     this.watch.start()
-    void this.resumeUnsentWorld()
+    this.resuming = this.resumeUnsentWorld().finally(() => {
+      this.resuming = undefined
+    })
   }
 
   close(): void {
@@ -136,7 +143,7 @@ export class PlaySession {
 
   async play(): Promise<void> {
     if (this.sending) return this.sending.wake.abort()
-    if (this.isBusy) return
+    if (this.isWorking) return
     this.watch.stop()
     this.publish('checking')
     const abort = new AbortController()
@@ -305,7 +312,7 @@ export class PlaySession {
       return { kind: 'sent' }
     } catch (error) {
       if (run.abort.signal.aborted) return { kind: 'ended', error: run.abort.signal.reason }
-      if (error instanceof WorldChangedError) {
+      if (isUnsendableWorld(error)) {
         await this.releaseLease()
         return { kind: 'ended', error }
       }
@@ -344,8 +351,8 @@ export class PlaySession {
 
   private async resumeUnsentWorld(): Promise<void> {
     try {
-      if (!(await this.worldSync.hasUnsentChanges()) || this.isBusy) return
-      if (!(await this.lease.adoptOwnLock()) || this.isBusy) return
+      if (!(await this.worldSync.hasUnsentChanges()) || this.isWorking) return
+      if (!(await this.lease.adoptOwnLock()) || this.isWorking) return
       this.lease.startHeartbeat(() => this.onLeaseLost())
       this.startSending()
     } catch (error) {
@@ -380,7 +387,7 @@ export class PlaySession {
   }
 
   private showRemote(view: RemoteHostView | undefined): void {
-    if (this.isBusy) return
+    if (this.isWorking) return
     if (view) this.enterRemote(view)
     else if (this.phase === 'remote-host') this.toIdle()
   }

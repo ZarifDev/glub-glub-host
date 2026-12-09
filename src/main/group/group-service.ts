@@ -1,27 +1,27 @@
 import type { CreateGroupRequest, Group, GroupInfo, GroupMember, JoinState, LocalProfile, WorldRepo } from '../../shared/contract'
-import { findActiveGroup, isSameRepo } from '../../shared/world-repo'
+import { findActiveGroup, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
+import { SESSION_ACTIVE_MESSAGE } from '../session/session-controller'
 import { addMember, listMembers, removeMember } from './collaborators'
-import { createGroup, listWorldRepos, updateGroupRadmin } from './create-group'
+import { createGroup, listWorldRepos } from './create-group'
+import { readGroupSettings, requireGroupSettings, updateGroupRadmin } from './group-settings'
 import { decodeInvite, encodeInvite } from './invite-code'
 import { JoinFlow } from './join-flow'
 import { renameRepo } from './rename-repo'
-import { readGroupSettings } from './repo-layout'
 import { deleteWorld, replaceWorld } from './replace-world'
 
 const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
 const NO_GROUP_MESSAGE = 'Sem grupo'
-const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo não encontrada'
-const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
 const WORLD_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode trocar o mundo'
 const UNKNOWN_GROUP_MESSAGE = 'Grupo não encontrado'
 const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
 const NAME_REQUIRED_MESSAGE = 'Digite um nome'
 const OWNER_STAYS_MESSAGE = 'O dono não sai do grupo'
+const UNSENT_WORLD_MESSAGE = 'Envie o mundo pendente antes'
 
 export interface GroupServiceDeps {
   profiles: ProfileStore
@@ -31,6 +31,8 @@ export interface GroupServiceDeps {
   publishJoinState(state: JoinState): void
   isSessionActive(): boolean
   resetSyncState(repo: WorldRepo): Promise<void>
+  hasUnsentWorld(repo: WorldRepo): Promise<boolean>
+  /** Closes the session on the group first, since it reads and writes that folder. */
   moveLocalGroup(from: WorldRepo, to: WorldRepo): Promise<void>
 }
 
@@ -52,7 +54,7 @@ export class GroupService {
     if (!account || !credentials) this.cancelJoin()
     if (!group || !account || !credentials) return this.deps.beacon.announce(undefined)
     const repo = { owner: group.owner, name: group.name }
-    const isOwner = account.login.toLowerCase() === group.owner.toLowerCase()
+    const isOwner = isOwnedBy(group, account.login)
     this.deps.beacon.announce({ repo, radminNetwork: group.radminNetwork, playerName, isOwner })
   }
 
@@ -126,6 +128,8 @@ export class GroupService {
 
   async leaveGroup(): Promise<void> {
     this.assertNoActiveSession()
+    const active = findActiveGroup(await this.deps.profiles.load())
+    if (active) await this.assertNoUnsentWorld(active)
     await this.deps.profiles.update((profile) => {
       const active = findActiveGroup(profile)
       const groups = active ? profile.groups.filter((group) => !isSameRepo(group, active)) : profile.groups
@@ -143,13 +147,14 @@ export class GroupService {
 
   async removeMember(login: string): Promise<void> {
     const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
-    if (login.toLowerCase() === group.owner.toLowerCase()) throw new Error(OWNER_STAYS_MESSAGE)
+    if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
     await removeMember(group, credentials, login)
   }
 
   async replaceWorld(folder: string): Promise<void> {
     this.assertNoActiveSession()
     const { credentials, profile, group } = await this.requireOwnedGroup(WORLD_OWNER_ONLY_MESSAGE)
+    await this.assertNoUnsentWorld(group)
     await replaceWorld(group, folder, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
   }
@@ -157,6 +162,7 @@ export class GroupService {
   async deleteWorld(): Promise<void> {
     this.assertNoActiveSession()
     const { credentials, profile, group } = await this.requireOwnedGroup(WORLD_OWNER_ONLY_MESSAGE)
+    await this.assertNoUnsentWorld(group)
     await deleteWorld(group, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
   }
@@ -168,8 +174,7 @@ export class GroupService {
 
   async getGroupInfo(): Promise<GroupInfo> {
     const { credentials, group } = await this.requireActiveGroup()
-    const settings = await readGroupSettings(GitHubClient.forRepo(group, credentials))
-    if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
+    const settings = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
     return { minecraftVersion: settings.minecraftVersion, owner: group.owner }
   }
 
@@ -210,12 +215,20 @@ export class GroupService {
 
   private async requireOwnedGroup(notOwnerMessage: string): Promise<SignedIn & { group: Group }> {
     const signedIn = await this.requireActiveGroup()
-    if (signedIn.profile.account.login.toLowerCase() !== signedIn.group.owner.toLowerCase()) throw new Error(notOwnerMessage)
+    if (!isOwnedBy(signedIn.group, signedIn.profile.account.login)) throw new Error(notOwnerMessage)
     return signedIn
   }
 
   private assertNoActiveSession(): void {
     if (this.deps.isSessionActive()) throw new Error(SESSION_ACTIVE_MESSAGE)
+  }
+
+  /**
+   * Local progress not yet sent would be overwritten by a new world, and a group left with it
+   * would stay locked for everyone, since its lock waits for that world.
+   */
+  private async assertNoUnsentWorld(repo: WorldRepo): Promise<void> {
+    if (await this.deps.hasUnsentWorld(repo)) throw new Error(UNSENT_WORLD_MESSAGE)
   }
 
   /** The local server folder follows the new name, so sync state and backups stay with the group. */

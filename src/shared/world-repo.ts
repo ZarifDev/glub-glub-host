@@ -3,5 +3,11 @@ import type { LocalProfile, WorldRepo } from './contract'
 export const isSameRepo = (repo: WorldRepo, other: WorldRepo): boolean =>
   repo.owner.toLowerCase() === other.owner.toLowerCase() && repo.name.toLowerCase() === other.name.toLowerCase()
 
+const GITHUB_URL = 'https://github.com'
+
+export const repoUrl = ({ owner, name }: WorldRepo): string => `${GITHUB_URL}/${owner}/${name}`
+
+export const isOwnedBy = (repo: WorldRepo, login: string): boolean => repo.owner.toLowerCase() === login.toLowerCase()
+
 export const findActiveGroup = ({ groups, activeGroup }: Pick<LocalProfile, 'groups' | 'activeGroup'>): LocalProfile['groups'][number] | undefined =>
   activeGroup && groups.find((group) => isSameRepo(group, activeGroup))

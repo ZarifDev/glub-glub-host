@@ -21,7 +21,6 @@ import type { WorldLocation } from '../world/world-location'
 
 const HTTPS_ONLY_MESSAGE = 'Só links https'
 const NO_GROUP_MESSAGE = 'Entre em um grupo primeiro'
-const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
 
 type ProfileSettings = Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>
 
@@ -33,6 +32,7 @@ export interface IpcDeps {
   sessions: SessionController
   autoUpdate: AutoUpdate
   worldLocation: WorldLocation
+  hasUnsentWorld(repo: WorldRepo): Promise<boolean>
 }
 
 async function openExternal(url: string): Promise<void> {
@@ -62,10 +62,10 @@ async function pickFolder(window: BrowserWindow | undefined): Promise<string | u
   return result.canceled ? undefined : result.filePaths[0]
 }
 
-async function pickMinecraftFolder({ getWindow, profiles, sessions }: IpcDeps): Promise<void> {
-  if (sessions.isActive) throw new Error(SESSION_ACTIVE_MESSAGE)
+async function pickMinecraftFolder({ getWindow, profiles, sessions, hasUnsentWorld }: IpcDeps): Promise<void> {
+  sessions.assertIdle()
   const picked = await pickFolder(getWindow())
-  if (picked) await changeSavesDir(profiles, savesDirOf(picked))
+  if (picked) await changeSavesDir(profiles, savesDirOf(picked), hasUnsentWorld)
 }
 
 export function registerIpc(deps: IpcDeps): void {

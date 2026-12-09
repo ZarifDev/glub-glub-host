@@ -1,8 +1,11 @@
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GitHubClient } from '../github/client'
 import { HashCache } from './hash-cache'
 import { inMemoryFile } from './local-files'
-import { pushFiles, WorldChangedError } from './world-sync'
+import { pushFiles, WorldChangedError, WorldMissingError, WorldSync } from './world-sync'
 
 const credentials = { token: 't', onUnauthorized: () => undefined }
 
@@ -29,5 +32,23 @@ describe('pushFiles', () => {
     })
     await expect(push).rejects.toBeInstanceOf(WorldChangedError)
     expect(requests.every((request) => request.startsWith('GET'))).toBe(true)
+  })
+})
+
+describe('WorldSync', () => {
+  it('refuses to send when the local world folder lost its level.dat', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const serverDir = await mkdtemp(join(tmpdir(), 'servidor-'))
+    const sync = new WorldSync({
+      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      serverDir,
+      playerName: 'ana',
+      listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },
+      resolveWorldDir: async () => join(serverDir, 'mundo-sumiu'),
+      readBackupLimit: async () => 1
+    })
+    await expect(sync.pushFinal(new AbortController().signal)).rejects.toBeInstanceOf(WorldMissingError)
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

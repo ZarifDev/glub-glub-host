@@ -1,6 +1,7 @@
 import { faPen, faTrash, faTrashCan } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { Group } from '../../../../shared/contract'
+import { repoUrl } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { Button } from '../button/Button'
@@ -9,8 +10,6 @@ import { ErrorMessage } from '../error-message/ErrorMessage'
 import { ListGroup } from '../list-group/ListGroup'
 import { ListRow } from '../list-row/ListRow'
 import { TextFieldRow } from '../text-field-row/TextFieldRow'
-
-const GITHUB_URL = 'https://github.com'
 
 interface ManageGroupSectionProps {
   group: Group
@@ -37,7 +36,7 @@ export function ManageGroupSection({ group, isBlocked, onChanged }: ManageGroupS
   // The app token cannot delete repositories, so the owner finishes on GitHub's settings page.
   const deleteGroup = () =>
     run(async () => {
-      await hostApi.openExternal(`${GITHUB_URL}/${group.owner}/${group.name}/settings`)
+      await hostApi.openExternal(`${repoUrl(group)}/settings`)
       await hostApi.leaveGroup()
       onChanged()
     })

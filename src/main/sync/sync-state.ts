@@ -1,4 +1,6 @@
+import { rm } from 'node:fs/promises'
 import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { syncPathsFor } from './sync-paths'
 
 export interface SyncState {
   baseCommit?: string
@@ -29,3 +31,9 @@ export async function loadSyncState(path: string): Promise<SyncState> {
 }
 
 export const saveSyncState = (path: string, state: SyncState): Promise<void> => writeJsonAtomic(path, state)
+
+export const hasUnsentWorld = async (serverDir: string): Promise<boolean> =>
+  (await loadSyncState(syncPathsFor(serverDir).syncState)).hasUnsentChanges
+
+/** After the world branch is rewritten the local link to it is meaningless; the next start pulls. */
+export const resetSyncState = (serverDir: string): Promise<void> => rm(syncPathsFor(serverDir).syncState, { force: true })

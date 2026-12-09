@@ -1,6 +1,8 @@
 import { faArrowUpRightFromSquare, faClockRotateLeft, faFolderOpen, faGear, faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { GitHubAccount, Group, GroupFolder, JoinRequest, LocalSettings, SessionPhase, UpdateState, WorldRepo } from '../../../../shared/contract'
+import { isActivePhase } from '../../../../shared/session-phases'
+import { isOwnedBy, repoUrl } from '../../../../shared/world-repo'
 import type { GroupStep } from '../../app/ScreenRouter'
 import { hostApi } from '../../app/glub-glub-host'
 import { AccountRow } from '../../components/account-row/AccountRow'
@@ -28,8 +30,6 @@ import { useSessionStatus } from '../../hooks/use-session-status'
 import { SettingsScreen } from '../settings/SettingsScreen'
 
 const TRANSFER_PHASES: SessionPhase[] = ['downloading', 'saving']
-const SESSION_ACTIVE_PHASES: SessionPhase[] = ['downloading', 'starting', 'hosting', 'saving', 'stopping', 'checking']
-const GITHUB_URL = 'https://github.com'
 
 interface MainScreenProps {
   group: Group
@@ -51,8 +51,8 @@ export function MainScreen(props: MainScreenProps) {
   const { checks, refresh } = useChecks(status.phase)
   const { isBusy, errorMessage, run } = useAsyncAction()
 
-  const isOwner = account.login === group.owner
-  const isSessionActive = SESSION_ACTIVE_PHASES.includes(status.phase)
+  const isOwner = isOwnedBy(group, account.login)
+  const isSessionActive = isActivePhase(status.phase)
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const play = () => run(() => hostApi.play())
@@ -112,7 +112,7 @@ export function MainScreen(props: MainScreenProps) {
           label="GitHub"
           value={`${group.owner}/${group.name}`}
           trailingIcon={faArrowUpRightFromSquare}
-          onClick={() => void hostApi.openExternal(`${GITHUB_URL}/${group.owner}/${group.name}`)}
+          onClick={() => void hostApi.openExternal(repoUrl(group))}
         />
         <ListRow label="Pasta do mundo" trailingIcon={faFolderOpen} onClick={() => void openFolder('world')} />
         <ListRow label="Backups" trailingIcon={faClockRotateLeft} onClick={() => void openFolder('backups')} />

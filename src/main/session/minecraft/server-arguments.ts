@@ -1,5 +1,8 @@
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { RuntimePaths } from '../../../shared/contract'
+
+// The server always writes its name cache into the universe folder, which here is the saves folder.
+const USER_CACHE_FILE = 'usercache.json'
 
 export interface ServerLaunch {
   runtime: RuntimePaths
@@ -19,3 +22,6 @@ export const serverArguments = ({ runtime, memoryMb, worldDir }: ServerLaunch): 
   '--world',
   basename(worldDir)
 ]
+
+/** A disposable cache: removed after each run so the saves folder holds only worlds. */
+export const universeUserCache = ({ worldDir }: ServerLaunch): string => join(dirname(worldDir), USER_CACHE_FILE)

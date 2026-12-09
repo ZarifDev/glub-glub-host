@@ -1,6 +1,6 @@
 import { pickFreeName } from '../storage/pick-free-name'
 
-const INVALID_CHARACTERS = /[<>:"/\|?*\x00-\x1f]/g
+const INVALID_CHARACTERS = /[<>:"/\\|?*\x00-\x1f]/g
 const TRAILING_DOTS_AND_SPACES = /[. ]+$/
 const RESERVED_WINDOWS_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i
 const FALLBACK_NAME = 'mundo'

@@ -4,6 +4,7 @@ import { pickWorldFolderName, sanitizeFolderName } from './world-folder-name'
 describe('sanitizeFolderName', () => {
   it('replaces characters Windows refuses and avoids reserved names', () => {
     expect(sanitizeFolderName('casa: da/vó?')).toBe('casa- da-vó-')
+    expect(sanitizeFolderName('a\\b')).toBe('a-b')
     expect(sanitizeFolderName('mundo. ')).toBe('mundo')
     expect(sanitizeFolderName('CON')).toBe('CON-mundo')
     expect(sanitizeFolderName('...')).toBe('mundo')
