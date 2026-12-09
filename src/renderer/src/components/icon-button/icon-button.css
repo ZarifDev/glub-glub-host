@@ -1,0 +1,19 @@
+.icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--size-action-min);
+  height: var(--size-action-min);
+  border-radius: var(--radius-md);
+  color: var(--accent);
+  font-size: var(--size-icon-md);
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.icon-button:hover {
+  background: var(--surface-hover);
+}
+
+.icon-button:active {
+  background: var(--surface-pressed);
+}

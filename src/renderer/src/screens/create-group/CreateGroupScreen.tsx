@@ -5,7 +5,7 @@ import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
-import { ListRow } from '../../components/list-row/ListRow'
+import { ActionRow } from '../../components/action-row/ActionRow'
 import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
@@ -74,24 +74,26 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
         </>
       }
     >
-      <ListGroup>
+      <ListGroup hasFields>
         <TextFieldRow label="Nome" value={groupName} isReadOnly={existingRepo !== undefined} onChange={setTypedName} />
       </ListGroup>
-      <ListGroup title="Radmin">
+      <ListGroup title="Radmin" hasFields>
         <TextFieldRow label="Rede" value={radminNetwork} onChange={setTypedNetwork} />
         <TextFieldRow label="Senha" value={radminPassword} isMonospaced onChange={setRadminPassword} />
       </ListGroup>
       <p className="create-group-hint">Crie essa rede no Radmin. Se o nome já existir, troque aqui.</p>
       <Button label="Abrir Radmin" variant="secondary" onClick={() => void hostApi.openRadmin()} />
       <ListGroup>
-        <ListRow
+        <ActionRow
           label="Avançado"
           icon={faSliders}
           trailingIcon={isAdvancedOpen ? faChevronUp : faChevronDown}
           onClick={() => setIsAdvancedOpen(!isAdvancedOpen)}
         />
-        {isAdvancedOpen && (
-          <>
+      </ListGroup>
+      {isAdvancedOpen && (
+        <>
+          <ListGroup hasFields>
             <SelectRow
               label="Versão"
               value={minecraftVersion ?? ''}
@@ -99,24 +101,26 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
               onChange={setChosenVersion}
             />
             <SelectRow
-              label="Repositório"
+              label="Mundo no GitHub"
               value={existingRepoValue}
               options={[
-                { value: NEW_REPO_VALUE, label: 'Novo' },
+                { value: NEW_REPO_VALUE, label: 'Novo mundo' },
                 ...(repos.value ?? []).map((repo) => ({ value: repoValue(repo), label: repoValue(repo) }))
               ]}
               onChange={setExistingRepoValue}
             />
-            <ListRow
+          </ListGroup>
+          <ListGroup>
+            <ActionRow
               label="Importar mundo"
-              value={worldFolder ? lastPathSegment(worldFolder) : 'Nenhum'}
+              detail={worldFolder ? lastPathSegment(worldFolder) : 'Nenhum'}
               icon={faFolderOpen}
               isDisabled={isBusy}
               onClick={() => void pickWorld()}
             />
-          </>
-        )}
-      </ListGroup>
+          </ListGroup>
+        </>
+      )}
     </Screen>
   )
 }

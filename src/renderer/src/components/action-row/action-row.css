@@ -1,0 +1,46 @@
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: var(--size-row);
+  padding: 0 var(--space-md);
+  background: var(--action-row-background, var(--surface-raised));
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.action-row:hover:not(:disabled) {
+  background-image: linear-gradient(var(--surface-hover), var(--surface-hover));
+}
+
+.action-row:active:not(:disabled) {
+  background-image: linear-gradient(var(--surface-pressed), var(--surface-pressed));
+}
+
+.action-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.action-row-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+  text-overflow: ellipsis;
+}
+
+.action-row-text {
+  flex: none;
+  color: var(--accent);
+}
+
+.action-row-trailing {
+  flex: none;
+  font-size: var(--size-icon-sm);
+}

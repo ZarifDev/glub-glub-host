@@ -1,14 +1,16 @@
 .list-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
 }
 
 .list-group-title {
   padding: 0 var(--space-md);
   color: var(--text-muted);
   font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-regular);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: var(--letter-spacing-caption);
 }
 
 .list-group-body {
@@ -18,4 +20,14 @@
   border-radius: var(--radius-md);
   overflow: hidden;
   backdrop-filter: var(--blur-material);
+}
+
+.list-group-body[data-fields] {
+  gap: var(--space-sm);
+  overflow: visible;
+  backdrop-filter: none;
+}
+
+.list-group-body[data-fields] > .info-row {
+  border-radius: var(--radius-md);
 }

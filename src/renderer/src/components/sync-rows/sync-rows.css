@@ -1,0 +1,7 @@
+.sync-rows-note {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface-info);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-message);
+  user-select: text;
+}

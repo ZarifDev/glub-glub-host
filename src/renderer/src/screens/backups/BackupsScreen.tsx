@@ -1,0 +1,73 @@
+import { faBoxArchive, faHardDrive } from '@fortawesome/free-solid-svg-icons'
+import { useState } from 'react'
+import type { BackupEntry } from '../../../../shared/contract'
+import { hostApi } from '../../app/glub-glub-host'
+import { ConfirmAction } from '../../components/confirm-action/ConfirmAction'
+import { ErrorMessage } from '../../components/error-message/ErrorMessage'
+import { InfoRow } from '../../components/info-row/InfoRow'
+import { ListGroup } from '../../components/list-group/ListGroup'
+import { LoadedContent } from '../../components/loaded-content/LoadedContent'
+import { Screen } from '../../components/screen/Screen'
+import { StatePanel } from '../../components/state-panel/StatePanel'
+import { formatMegabytes } from '../../format/format-bytes'
+import { formatMoment } from '../../format/format-moment'
+import { useAsyncAction } from '../../hooks/use-async-action'
+import { useLoadedValue } from '../../hooks/use-loaded-value'
+
+const loadBackups = () => hostApi.listBackups()
+
+const backupLabel = (backup: BackupEntry): string => (backup.createdAt ? formatMoment(backup.createdAt) : backup.name)
+const backupSize = (backup: BackupEntry): string => `${formatMegabytes(backup.bytes)} MB`
+
+export function BackupsScreen({ onBack }: { onBack: () => void }) {
+  const { value, errorMessage } = useLoadedValue(loadBackups)
+  const [deletedNames, setDeletedNames] = useState<string[]>([])
+  const deletion = useAsyncAction()
+
+  const remove = (name: string) =>
+    deletion.run(async () => {
+      await hostApi.deleteLocalBackup(name)
+      setDeletedNames((deleted) => [...deleted, name])
+    })
+
+  return (
+    <Screen title="Backups" onBack={onBack}>
+      <LoadedContent value={value} errorMessage={errorMessage}>
+        {(backups) => {
+          const local = backups.filter((backup) => backup.location === 'local' && !deletedNames.includes(backup.name))
+          const cloud = backups.filter((backup) => backup.location === 'github')
+          if (local.length + cloud.length === 0) return <StatePanel icon={faBoxArchive} tone="muted" title="Nenhum backup" />
+          return (
+            <>
+              {local.length > 0 && (
+                <ListGroup title="Neste PC">
+                  {local.map((backup) => (
+                    <ConfirmAction
+                      key={backup.name}
+                      label={backupLabel(backup)}
+                      detail={backupSize(backup)}
+                      icon={faHardDrive}
+                      iconTone="muted"
+                      warning="O backup é apagado deste PC e não dá para recuperar."
+                      confirmLabel="Apagar backup"
+                      isDisabled={deletion.isBusy}
+                      onConfirm={() => void remove(backup.name)}
+                    />
+                  ))}
+                </ListGroup>
+              )}
+              {cloud.length > 0 && (
+                <ListGroup title="Na nuvem">
+                  {cloud.map((backup) => (
+                    <InfoRow key={backup.name} label={backupLabel(backup)} value={backupSize(backup)} />
+                  ))}
+                </ListGroup>
+              )}
+            </>
+          )
+        }}
+      </LoadedContent>
+      <ErrorMessage message={deletion.errorMessage} />
+    </Screen>
+  )
+}

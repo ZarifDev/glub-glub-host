@@ -10,7 +10,7 @@ export function FieldRow({ label, children }: FieldRowProps) {
   return (
     <label className="field-row">
       <span className="field-row-label">{label}</span>
-      {children}
+      <span className="field-row-control">{children}</span>
     </label>
   )
 }

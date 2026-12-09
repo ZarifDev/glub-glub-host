@@ -3,7 +3,8 @@ import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 import { ErrorMessage } from '../error-message/ErrorMessage'
-import { ListRow } from '../list-row/ListRow'
+import { InfoRow } from '../info-row/InfoRow'
+import { ListGroup } from '../list-group/ListGroup'
 import { SelectRow } from '../select-row/SelectRow'
 
 const UNKNOWN_VERSION = '-'
@@ -37,27 +38,29 @@ export function VersionRow({ isOwner, isEditBlocked }: VersionRowProps) {
   const version = info?.minecraftVersion ?? UNKNOWN_VERSION
   if (!isOwner || !versions || !info || isEditBlocked) {
     return (
-      <>
-        <ListRow label="Versão" value={version} />
-        {info && <ListRow label="Contas" value={info.isOnlineMode ? 'Oficiais' : 'Por nick'} />}
-      </>
+      <ListGroup title="Servidor">
+        <InfoRow label="Versão" value={version} />
+        {info && <InfoRow label="Contas" value={info.isOnlineMode ? 'Oficiais' : 'Por nick'} />}
+      </ListGroup>
     )
   }
   return (
     <>
-      <SelectRow
-        label="Versão"
-        value={version}
-        options={versions.map((option) => ({ value: option, label: option }))}
-        onChange={(chosen) => void change(() => hostApi.setMinecraftVersion(chosen))}
-      />
-      <SelectRow
-        label="Contas"
-        value={String(info.isOnlineMode)}
-        options={ONLINE_MODE_OPTIONS}
-        onChange={(chosen) => void change(() => hostApi.setOnlineMode(chosen === 'true'))}
-      />
-      {!info.isOnlineMode && <ListRow label="Use o mesmo nick em todo PC" />}
+      <ListGroup title="Servidor" hasFields>
+        <SelectRow
+          label="Versão"
+          value={version}
+          options={versions.map((option) => ({ value: option, label: option }))}
+          onChange={(chosen) => void change(() => hostApi.setMinecraftVersion(chosen))}
+        />
+        <SelectRow
+          label="Contas"
+          value={String(info.isOnlineMode)}
+          options={ONLINE_MODE_OPTIONS}
+          onChange={(chosen) => void change(() => hostApi.setOnlineMode(chosen === 'true'))}
+        />
+        {!info.isOnlineMode && <InfoRow label="Use o mesmo nick em todo PC" />}
+      </ListGroup>
       <ErrorMessage message={errorMessage} />
     </>
   )

@@ -1,0 +1,38 @@
+.info-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: var(--size-row);
+  padding: 0 var(--space-md);
+  background: var(--surface-info);
+  cursor: default;
+  white-space: nowrap;
+}
+
+.info-row-label {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+
+.info-row-label[data-grows] {
+  flex: 1;
+  max-width: none;
+}
+
+.info-row[data-has-leading] .info-row-label {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.info-row-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  user-select: text;
+}

@@ -7,12 +7,13 @@ export type Tone = 'accent' | 'success' | 'warning' | 'danger' | 'muted'
 interface IconBadgeProps {
   icon: IconDefinition
   tone: Tone
+  size?: 'panel' | 'row'
   isSpinning?: boolean
 }
 
-export function IconBadge({ icon, tone, isSpinning }: IconBadgeProps) {
+export function IconBadge({ icon, tone, size = 'panel', isSpinning }: IconBadgeProps) {
   return (
-    <div className="icon-badge" data-tone={tone}>
+    <div className="icon-badge" data-tone={tone} data-size={size}>
       <FontAwesomeIcon icon={icon} spin={isSpinning} />
     </div>
   )

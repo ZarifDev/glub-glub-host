@@ -10,9 +10,9 @@ import { useAsyncAction } from '../../hooks/use-async-action'
 const waitReasonText = (reason: JoinWaitReason, owner: string): string => {
   switch (reason) {
     case 'github-unreachable':
-      return 'Sem conexão com o GitHub. Tentando de novo.'
+      return 'Sem internet. Tentando de novo.'
     case 'radmin-unavailable':
-      return 'Radmin fora do ar: o pedido não chega.'
+      return 'Radmin desligado. O pedido não chega.'
     case 'owner-offline':
       return `${owner} está offline. O pedido segue de pé.`
   }

@@ -1,6 +1,6 @@
 import { faCheck, faCopy } from '@fortawesome/free-solid-svg-icons'
 import { useCopy } from '../../hooks/use-copy'
-import { ListRow } from '../list-row/ListRow'
+import { ActionRow } from '../action-row/ActionRow'
 
 interface CopyRowProps {
   label: string
@@ -10,13 +10,14 @@ interface CopyRowProps {
 
 export function CopyRow({ label, value, shownValue }: CopyRowProps) {
   const { isCopied, errorMessage, copy } = useCopy()
-  const displayedValue = errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : (shownValue ?? value)
+  const detail = errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : (shownValue ?? value)
   return (
-    <ListRow
+    <ActionRow
       label={label}
-      value={displayedValue}
-      trailingIcon={isCopied ? faCheck : faCopy}
-      trailingTone={isCopied ? 'success' : 'muted'}
+      detail={detail}
+      icon={isCopied ? faCheck : faCopy}
+      tone={isCopied ? 'success' : 'accent'}
+      trailingIcon={faCopy}
       onClick={() => void copy(value)}
     />
   )

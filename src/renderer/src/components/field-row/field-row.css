@@ -1,30 +1,51 @@
 .field-row {
   display: flex;
-  align-items: center;
-  gap: var(--space-md);
+  flex-direction: column;
+  gap: var(--space-xs);
   width: 100%;
-  min-height: var(--size-row);
-  padding: 0 var(--space-md);
-  background: var(--surface-raised);
-  white-space: nowrap;
-  cursor: text;
 }
 
 .field-row-label {
-  flex: none;
-  width: var(--size-field-label);
+  padding: 0 var(--space-md);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.field-row-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--size-field);
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--surface-field);
+  cursor: text;
+  transition: box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.field-row-control:focus-within {
+  box-shadow: 0 0 0 var(--size-focus-ring) var(--accent);
 }
 
 .field-row input,
 .field-row select {
   flex: 1;
   min-width: 0;
-  height: var(--size-row);
-  text-align: right;
+  height: 100%;
   text-overflow: ellipsis;
 }
 
+.field-row input:focus-visible,
+.field-row select:focus-visible {
+  outline: none;
+}
+
+.field-row input[readonly] {
+  color: var(--text-muted);
+}
+
 .field-row select {
+  appearance: none;
   cursor: pointer;
 }
 
@@ -35,4 +56,11 @@
 
 .field-row input[data-mono] {
   font-family: var(--font-family-mono);
+}
+
+.field-row-caret {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--size-icon-sm);
+  pointer-events: none;
 }

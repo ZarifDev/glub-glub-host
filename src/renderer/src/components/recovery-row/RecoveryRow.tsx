@@ -1,7 +1,8 @@
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import type { RecoveryAction } from '../../../../shared/contract'
 import { useAsyncAction } from '../../hooks/use-async-action'
-import { ListRow } from '../list-row/ListRow'
+import { ActionRow } from '../action-row/ActionRow'
+import { InfoRow } from '../info-row/InfoRow'
 import { performRecovery, RECOVERY_ICONS, RECOVERY_LABELS } from './recovery-actions'
 
 interface RecoveryRowProps {
@@ -13,18 +14,15 @@ interface RecoveryRowProps {
 export function RecoveryRow({ message, recovery, onRetry }: RecoveryRowProps) {
   const { isBusy, errorMessage, run } = useAsyncAction()
   const visibleMessage = errorMessage ?? message
-  if (!recovery) return visibleMessage ? <ListRow label={visibleMessage} icon={faTriangleExclamation} iconTone="warning" /> : null
+  if (!recovery) return visibleMessage ? <InfoRow label={visibleMessage} /> : null
 
   const execute = () => run(() => performRecovery(recovery, onRetry))
-  if (!visibleMessage) {
-    return <ListRow label={RECOVERY_LABELS[recovery]} labelTone="accent" icon={RECOVERY_ICONS[recovery]} isBusy={isBusy} onClick={execute} />
-  }
   return (
-    <ListRow
-      label={visibleMessage}
-      action={RECOVERY_LABELS[recovery]}
-      icon={faTriangleExclamation}
-      iconTone={errorMessage ? 'danger' : 'warning'}
+    <ActionRow
+      label={visibleMessage ?? RECOVERY_LABELS[recovery]}
+      actionText={visibleMessage ? RECOVERY_LABELS[recovery] : undefined}
+      icon={visibleMessage ? faTriangleExclamation : RECOVERY_ICONS[recovery]}
+      tone={errorMessage ? 'danger' : visibleMessage ? 'warning' : 'accent'}
       isBusy={isBusy}
       onClick={execute}
     />

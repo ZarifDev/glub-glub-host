@@ -32,3 +32,10 @@
   background: var(--surface-track);
   color: var(--text-muted);
 }
+
+.icon-badge[data-size='row'] {
+  width: var(--size-icon-tile);
+  height: var(--size-icon-tile);
+  border-radius: var(--radius-sm);
+  font-size: var(--size-icon-sm);
+}

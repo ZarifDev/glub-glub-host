@@ -1,0 +1,30 @@
+.status-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.status-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-card-title {
+  overflow: hidden;
+  font-size: var(--font-size-headline);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.status-card-detail {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}

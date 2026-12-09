@@ -1,0 +1,4 @@
+.transfer-row {
+  padding: var(--space-md) 0;
+  background: var(--surface-info);
+}

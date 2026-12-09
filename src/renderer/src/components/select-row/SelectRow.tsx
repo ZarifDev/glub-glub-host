@@ -1,3 +1,5 @@
+import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { FieldRow } from '../field-row/FieldRow'
 
 export interface SelectOption {
@@ -22,6 +24,7 @@ export function SelectRow({ label, value, options, onChange }: SelectRowProps) {
           </option>
         ))}
       </select>
+      <FontAwesomeIcon className="field-row-caret" icon={faChevronDown} />
     </FieldRow>
   )
 }

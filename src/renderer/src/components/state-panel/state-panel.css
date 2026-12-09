@@ -37,8 +37,12 @@
 }
 
 .state-panel-actions {
-  --list-row-background: var(--accent-soft);
+  --action-row-background: var(--accent-soft);
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
+}
+
+.state-panel-actions > .button {
+  border-radius: 0;
 }

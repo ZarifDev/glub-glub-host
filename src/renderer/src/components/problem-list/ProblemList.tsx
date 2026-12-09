@@ -16,7 +16,7 @@ export function ProblemList({ checks, onRetry }: ProblemListProps) {
   const problems = checks.filter((check) => check.state === 'missing')
   if (problems.length === 0) return null
   return (
-    <ListGroup title="Pendências">
+    <ListGroup title="Atenção">
       {problems.map((check) => (
         <RecoveryRow key={check.id} message={check.detail ?? PROBLEM_TITLES[check.id]} recovery={check.recovery} onRetry={onRetry} />
       ))}

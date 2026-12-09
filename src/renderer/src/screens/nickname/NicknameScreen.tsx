@@ -32,7 +32,7 @@ export function NicknameScreen({ suggestedNickname, onSaved }: NicknameScreenPro
         </>
       }
     >
-      <ListGroup>
+      <ListGroup hasFields>
         <TextFieldRow label="Nick" value={nickname} onChange={setNickname} />
       </ListGroup>
     </Screen>

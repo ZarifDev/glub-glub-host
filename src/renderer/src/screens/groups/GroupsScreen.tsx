@@ -1,9 +1,9 @@
-import { faKey, faNetworkWired, faPlus, faUserGroup, faChevronRight } from '@fortawesome/free-solid-svg-icons'
+import { faKey, faNetworkWired, faPlus, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import type { NearbyGroup, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
-import { ListRow } from '../../components/list-row/ListRow'
+import { ActionRow } from '../../components/action-row/ActionRow'
 import { NearbyGroupList } from '../../components/nearby-group-list/NearbyGroupList'
 import { RecoveryRow } from '../../components/recovery-row/RecoveryRow'
 import { Screen } from '../../components/screen/Screen'
@@ -33,19 +33,19 @@ export function GroupsScreen({ onBack, onChooseCode, onChooseCreate }: GroupsScr
       onBack={onBack}
       footer={
         <ListGroup>
-          <ListRow label="Entrar com código" icon={faKey} trailingIcon={faChevronRight} onClick={onChooseCode} />
-          <ListRow label="Novo grupo" icon={faPlus} trailingIcon={faChevronRight} onClick={onChooseCreate} />
+          <ActionRow label="Entrar com código" icon={faKey} onClick={onChooseCode} />
+          <ActionRow label="Novo grupo" icon={faPlus} onClick={onChooseCreate} />
         </ListGroup>
       }
     >
       {nearbyGroups.length > 0 ? (
         <NearbyGroupList groups={nearbyGroups} isBusy={isBusy} onJoin={join} />
       ) : radmin ? (
-        <StatePanel icon={faNetworkWired} tone="warning" title="Radmin desligado">
+        <StatePanel icon={faNetworkWired} tone="warning" title="Radmin desligado" detail="Ligue o Radmin para ver os grupos da rede.">
           <RecoveryRow recovery={radmin.recovery} onRetry={refresh} />
         </StatePanel>
       ) : (
-        <StatePanel icon={faUserGroup} tone="muted" title="Nenhum grupo na rede" />
+        <StatePanel icon={faUserGroup} tone="muted" title="Nenhum grupo na rede" detail="Crie um grupo ou entre com um código." />
       )}
       <ErrorMessage message={errorMessage} />
     </Screen>

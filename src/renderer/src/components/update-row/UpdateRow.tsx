@@ -1,5 +1,5 @@
 import { faCircleUp } from '@fortawesome/free-solid-svg-icons'
-import { ListRow } from '../list-row/ListRow'
+import { ActionRow } from '../action-row/ActionRow'
 
 interface UpdateRowProps {
   isBlocked: boolean
@@ -8,11 +8,11 @@ interface UpdateRowProps {
 
 export function UpdateRow({ isBlocked, onInstall }: UpdateRowProps) {
   return (
-    <ListRow
-      label="Nova versão"
+    <ActionRow
+      label="Atualizar o app"
+      detail={isBlocked ? 'Depois de parar' : undefined}
       icon={faCircleUp}
-      value={isBlocked ? 'Depois de parar' : undefined}
-      action={isBlocked ? undefined : 'Atualizar'}
+      tone="success"
       isDisabled={isBlocked}
       onClick={onInstall}
     />
