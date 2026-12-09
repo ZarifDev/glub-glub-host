@@ -68,6 +68,9 @@ export function registerIpc({ getWindow, profiles, loginFlow, groups, sessions, 
     groups.answerJoinRequest(login, isAccepted)
   )
   ipcMain.handle(IpcChannel.leaveGroup, () => groups.leaveGroup())
+  ipcMain.handle(IpcChannel.updateRadmin, (_event, network: string, password: string) =>
+    groups.updateRadmin(network, password)
+  )
 
   ipcMain.handle(IpcChannel.runChecks, () => runChecks())
   ipcMain.handle(IpcChannel.play, () => sessions.play())

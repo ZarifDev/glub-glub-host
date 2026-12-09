@@ -99,6 +99,7 @@ function startApp(): void {
     beacon.start()
     await applyProfile(await profiles.load())
     autoUpdate.start()
+    await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
   }).catch((error) => console.error('Falha ao iniciar', error))
 }
 

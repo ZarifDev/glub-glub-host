@@ -8,7 +8,15 @@ import { isLockHeld, readLock } from '../session/host-lease'
 import { HashCache } from '../sync/hash-cache'
 import { inMemoryFile, listLocalFiles } from '../sync/local-files'
 import { pushFiles, type SyncListener } from '../sync/world-sync'
-import { encodeGroupSettings, LOCK_BRANCH, SETTINGS_FILE, SETTINGS_LOCATION, WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
+import {
+  encodeGroupSettings,
+  LOCK_BRANCH,
+  readGroupSettings,
+  SETTINGS_FILE,
+  SETTINGS_LOCATION,
+  WORLD_BRANCH,
+  WORLD_FOLDER
+} from './repo-layout'
 
 const REPOS_PER_PAGE = 100
 const FIRST_NAME_SUFFIX = 2
@@ -21,6 +29,7 @@ const PRIVATE_REQUIRED_MESSAGE = 'O repositório precisa ser privado'
 const ADMIN_REQUIRED_MESSAGE = 'Você precisa ser dono do repositório'
 const HOST_ACTIVE_MESSAGE = 'Alguém está jogando nesse mundo'
 const WORLD_EXISTS_MESSAGE = 'Esse repositório já tem um mundo'
+const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo não encontrada'
 
 const IMPORT_LISTENER: SyncListener = {
   onProgress: () => undefined,
@@ -90,6 +99,18 @@ async function assertNoWorld(client: GitHubClient, signal: AbortSignal): Promise
 async function writeSettings(client: GitHubClient, content: Buffer): Promise<void> {
   const current = await readRepoFile(client, SETTINGS_LOCATION)
   await writeRepoFile(client, { ...SETTINGS_LOCATION, content, sha: current?.sha, message: SETTINGS_COMMIT_MESSAGE })
+}
+
+export async function updateGroupRadmin(
+  repo: WorldRepo,
+  radmin: Pick<GroupSettings, 'radminNetwork' | 'radminPassword'>,
+  credentials: GitHubCredentials
+): Promise<void> {
+  const client = GitHubClient.forRepo(repo, credentials)
+  await assertNoActiveHost(client)
+  const current = await readGroupSettings(client)
+  if (!current) throw new Error(SETTINGS_MISSING_MESSAGE)
+  await writeSettings(client, encodeGroupSettings({ ...current, ...radmin }))
 }
 
 // Orphan branch holding only the settings blob: Git Data rejects an empty tree, and a world-free

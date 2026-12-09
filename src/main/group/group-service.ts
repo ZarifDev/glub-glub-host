@@ -1,15 +1,17 @@
 import type { CreateGroupRequest, Group, JoinState, LocalProfile, WorldRepo } from '../../shared/contract'
 import type { ProfileStore } from '../account/profile-store'
-import type { GitHubCredentials } from '../github/client'
 import type { GroupBeacon } from '../lan/group-beacon'
 import { addMember } from './collaborators'
-import { createGroup, listWorldRepos } from './create-group'
+import { GitHubClient, type GitHubCredentials } from '../github/client'
+import { createGroup, listWorldRepos, updateGroupRadmin } from './create-group'
+import { readGroupSettings } from './repo-layout'
 import { decodeInvite, encodeInvite } from './invite-code'
 import { JoinFlow } from './join-flow'
 
 const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
 const NO_GROUP_MESSAGE = 'Sem grupo'
 const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
+const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
 
 export interface GroupServiceDeps {
   profiles: ProfileStore
@@ -77,6 +79,28 @@ export class GroupService {
       await addMember(profile.group, credentials, login)
     }
     this.deps.beacon.answerJoinRequest(login, isAccepted)
+  }
+
+  async updateRadmin(radminNetwork: string, radminPassword: string): Promise<void> {
+    this.assertNoActiveSession()
+    const { credentials, profile } = await this.requireSignedIn()
+    const { group } = profile
+    if (!group) throw new Error(NO_GROUP_MESSAGE)
+    if (profile.account.login.toLowerCase() !== group.owner.toLowerCase()) throw new Error(OWNER_ONLY_MESSAGE)
+    await updateGroupRadmin(group, { radminNetwork, radminPassword }, credentials)
+    await this.saveGroup({ ...group, radminNetwork, radminPassword })
+  }
+
+  /** Members learn about a network the owner changed the next time the app opens. */
+  async refreshGroupSettings(): Promise<void> {
+    const credentials = await this.deps.loadCredentials()
+    const { group } = await this.deps.profiles.load()
+    if (!credentials || !group) return
+    const settings = await readGroupSettings(GitHubClient.forRepo(group, credentials))
+    if (!settings) return
+    const { radminNetwork, radminPassword } = settings
+    if (radminNetwork === group.radminNetwork && radminPassword === group.radminPassword) return
+    await this.saveGroup({ ...group, radminNetwork, radminPassword })
   }
 
   async leaveGroup(): Promise<void> {

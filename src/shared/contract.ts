@@ -136,6 +136,7 @@ export interface GlubGlubHostApi {
   cancelJoin(): Promise<void>
   answerJoinRequest(login: string, isAccepted: boolean): Promise<void>
   leaveGroup(): Promise<void>
+  updateRadmin(network: string, password: string): Promise<void>
   runChecks(): Promise<CheckItem[]>
   play(): Promise<void>
   stop(): Promise<void>

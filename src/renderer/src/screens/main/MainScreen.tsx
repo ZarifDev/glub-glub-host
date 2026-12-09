@@ -2,7 +2,6 @@ import { faArrowUpRightFromSquare, faClockRotateLeft, faFolderOpen } from '@fort
 import type { GitHubAccount, Group, GroupFolder, JoinRequest, SessionPhase, UpdateState } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { AccountRow } from '../../components/account-row/AccountRow'
-import { CopyRow } from '../../components/copy-row/CopyRow'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { JoinRequestCard } from '../../components/join-request-card/JoinRequestCard'
 import { LeaveGroupRow } from '../../components/leave-group-row/LeaveGroupRow'
@@ -10,6 +9,7 @@ import { ListGroup } from '../../components/list-group/ListGroup'
 import { ListRow } from '../../components/list-row/ListRow'
 import { PlayButton } from '../../components/play-button/PlayButton'
 import { ProblemList } from '../../components/problem-list/ProblemList'
+import { RadminSection } from '../../components/radmin-section/RadminSection'
 import { Screen } from '../../components/screen/Screen'
 import { StatusCard } from '../../components/status-card/StatusCard'
 import { TransferBar } from '../../components/transfer-bar/TransferBar'
@@ -20,7 +20,6 @@ import { useSessionStatus } from '../../hooks/use-session-status'
 
 const TRANSFER_PHASES: SessionPhase[] = ['downloading', 'saving']
 const SESSION_ACTIVE_PHASES: SessionPhase[] = ['downloading', 'starting', 'hosting', 'saving', 'stopping', 'checking']
-const HIDDEN_PASSWORD = '••••••'
 const GITHUB_URL = 'https://github.com'
 
 interface MainScreenProps {
@@ -71,10 +70,7 @@ export function MainScreen({ group, account, joinRequests, update, onProfileChan
             <ListRow label="Pasta do mundo" trailingIcon={faFolderOpen} onClick={() => void openFolder('world')} />
             <ListRow label="Backups" trailingIcon={faClockRotateLeft} onClick={() => void openFolder('backups')} />
           </ListGroup>
-          <ListGroup title="Radmin">
-            <CopyRow label="Rede" value={group.radminNetwork} />
-            <CopyRow label="Senha" value={group.radminPassword} shownValue={HIDDEN_PASSWORD} />
-          </ListGroup>
+          <RadminSection group={group} isOwner={isOwner} isEditBlocked={isSessionActive} onSaved={onProfileChanged} />
           <ListGroup>
             <AccountRow login={account.login} isDisabled={isSessionActive || isBusy} onSwitchAccount={() => void switchAccount()} />
             <LeaveGroupRow isDisabled={isSessionActive || isBusy} onLeave={() => void leaveGroup()} />

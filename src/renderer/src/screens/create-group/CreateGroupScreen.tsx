@@ -12,7 +12,8 @@ import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
 import { TransferBar } from '../../components/transfer-bar/TransferBar'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
-import { generateRadminPassword } from './generate-radmin-password'
+import './create-group-screen.css'
+import { generateNetworkSuffix, generateRadminPassword } from './generate-radmin-password'
 
 const NEW_REPO_VALUE = ''
 
@@ -27,6 +28,7 @@ const lastPathSegment = (path: string): string => path.split(/[\\/]/).filter(Boo
 export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps) {
   const [typedName, setTypedName] = useState('')
   const [typedNetwork, setTypedNetwork] = useState<string>()
+  const [networkSuffix] = useState(generateNetworkSuffix)
   const [radminPassword, setRadminPassword] = useState(generateRadminPassword)
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false)
   const [chosenVersion, setChosenVersion] = useState<string>()
@@ -38,7 +40,7 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
 
   const existingRepo = repos.value?.find((repo) => repoValue(repo) === existingRepoValue)
   const groupName = existingRepo?.name ?? typedName
-  const radminNetwork = typedNetwork ?? groupName
+  const radminNetwork = typedNetwork ?? (groupName.trim() === '' ? '' : `${groupName.trim()}-${networkSuffix}`)
   const minecraftVersion = chosenVersion ?? versions.value?.[0]
   const isComplete = groupName.trim() !== '' && radminNetwork.trim() !== '' && radminPassword !== '' && minecraftVersion !== undefined
 
@@ -75,6 +77,7 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
         <TextFieldRow label="Rede" value={radminNetwork} onChange={setTypedNetwork} />
         <TextFieldRow label="Senha" value={radminPassword} isMonospaced onChange={setRadminPassword} />
       </ListGroup>
+      <p className="create-group-hint">Crie essa rede no Radmin. Se o nome já existir, troque aqui.</p>
       <Button label="Abrir Radmin" variant="secondary" onClick={() => void hostApi.openRadmin()} />
       <ListGroup>
         <ListRow
