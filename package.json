@@ -1,6 +1,6 @@
 {
   "name": "glub-glub-host",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Servidor de Minecraft compartilhado via Radmin VPN",
   "author": "ZarifDev",
   "main": "out/main/index.js",
