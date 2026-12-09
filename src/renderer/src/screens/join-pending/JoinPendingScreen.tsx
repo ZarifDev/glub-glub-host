@@ -1,11 +1,22 @@
 import { faCircleXmark, faSpinner } from '@fortawesome/free-solid-svg-icons'
-import type { JoinState } from '../../../../shared/contract'
+import type { JoinState, JoinWaitReason } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { Screen } from '../../components/screen/Screen'
 import { StatePanel } from '../../components/state-panel/StatePanel'
 import { useAsyncAction } from '../../hooks/use-async-action'
+
+const waitReasonText = (reason: JoinWaitReason, owner: string): string => {
+  switch (reason) {
+    case 'github-unreachable':
+      return 'Sem conexão com o GitHub. Tentando de novo.'
+    case 'radmin-unavailable':
+      return 'Radmin fora do ar: o pedido não chega.'
+    case 'owner-offline':
+      return `${owner} está offline. O pedido segue de pé.`
+  }
+}
 
 export function JoinPendingScreen({ state }: { state: JoinState }) {
   const { isBusy, errorMessage, run } = useAsyncAction()
@@ -35,7 +46,7 @@ export function JoinPendingScreen({ state }: { state: JoinState }) {
           isSpinning
           tone="accent"
           title={`Aguardando ${owner}`}
-          detail={state.isOwnerOnline === false ? `${owner} está offline. O pedido segue de pé.` : undefined}
+          detail={state.waitReason && waitReasonText(state.waitReason, owner)}
         />
       )}
     </Screen>

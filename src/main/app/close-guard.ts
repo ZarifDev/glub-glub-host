@@ -3,10 +3,12 @@ import { createTray } from './tray'
 
 export interface CloseGuardDeps {
   isActive(): boolean
+  /** Automatic sync keeps working from the tray after the window closes. */
+  keepsRunningInBackground(): boolean
   stop(): Promise<void>
 }
 
-/** Closing while hosting only hides the window; quitting always stops the server and waits for the upload first. */
+/** Closing while hosting or syncing only hides the window; quitting always stops the server and waits for the upload first. */
 export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
   let tray: Tray | undefined
   let isQuitting = false
@@ -28,7 +30,7 @@ export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
   }
 
   window.on('close', (event) => {
-    if (isQuitting || !deps.isActive()) return
+    if (isQuitting || !(deps.isActive() || deps.keepsRunningInBackground())) return
     event.preventDefault()
     window.hide()
     showTray().catch((error) => console.error('Ícone da bandeja não criado', error))

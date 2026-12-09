@@ -20,7 +20,9 @@ import { ProblemList } from '../../components/problem-list/ProblemList'
 import { RadminSection } from '../../components/radmin-section/RadminSection'
 import { ReplaceWorldRow } from '../../components/replace-world-row/ReplaceWorldRow'
 import { Screen } from '../../components/screen/Screen'
+import { BackupsSection } from '../../components/backups-section/BackupsSection'
 import { StatusCard } from '../../components/status-card/StatusCard'
+import { SyncSection } from '../../components/sync-section/SyncSection'
 import { TransferBar } from '../../components/transfer-bar/TransferBar'
 import { UpdateRow } from '../../components/update-row/UpdateRow'
 import { VersionRow } from '../../components/version-row/VersionRow'
@@ -107,6 +109,7 @@ export function MainScreen(props: MainScreenProps) {
       />
       <ErrorMessage message={errorMessage} />
       <ProblemList checks={checks} onRetry={refresh} />
+      <SyncSection sessionPhase={status.phase} />
       <ListGroup title="Mundo">
         <ListRow
           label="GitHub"
@@ -116,10 +119,11 @@ export function MainScreen(props: MainScreenProps) {
         />
         <ListRow label="Pasta do mundo" trailingIcon={faFolderOpen} onClick={() => void openFolder('world')} />
         <ListRow label="Backups" trailingIcon={faClockRotateLeft} onClick={() => void openFolder('backups')} />
-        <VersionRow />
+        <VersionRow isOwner={isOwner} isEditBlocked={isSessionActive} />
         {isOwner && <ReplaceWorldRow isDisabled={isSessionActive || isBusy} onReplace={(folder) => void replaceWorld(folder)} />}
       </ListGroup>
-      <MembersSection canRemove={isOwner} isRemoveBlocked={isSessionActive} />
+      <BackupsSection />
+      <MembersSection isOwner={isOwner} isRemoveBlocked={isSessionActive} />
       <RadminSection group={group} isOwner={isOwner} isEditBlocked={isSessionActive} onSaved={onProfileChanged} />
       {isOwner && <ManageGroupSection group={group} isBlocked={isSessionActive} onChanged={onProfileChanged} />}
       <ListGroup>

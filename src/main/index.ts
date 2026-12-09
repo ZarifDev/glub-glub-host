@@ -8,6 +8,10 @@ import { TokenStore } from './account/token-store'
 import { getProfilePath, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { guardClose } from './app/close-guard'
+import { watchConnectivity } from './app/connectivity-watch'
+import { writeConsoleToFile } from './app/file-log'
+import { applyLoginItem, isLoginLaunch } from './app/login-item'
+import { syncAllGroupsOnce } from './app/login-sync'
 import { ensureFirewallRules } from './app/firewall'
 import { createMainWindow } from './app/main-window'
 import { GroupService } from './group/group-service'
@@ -18,12 +22,16 @@ import { killOrphanServer } from './session/minecraft/orphan-server'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
+import { syncPathsFor } from './sync/sync-paths'
 import { waitForRadminIp } from './setup/radmin'
 import { ensureRuntime } from './setup/server-jar'
 import { pathExists } from './storage/stored-file'
 import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
+import { isOwnedBy } from '../shared/world-repo'
+
+const MS_PER_MINUTE = 60_000
 
 async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
   const source = getServerDir(from)
@@ -32,8 +40,16 @@ async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
   await moveFolder(source, target)
 }
 
+interface LoginSyncRun {
+  abort: AbortController
+  done: Promise<void>
+}
+
 function startApp(): void {
   let mainWindow: BrowserWindow | undefined
+  let isWindowStarted = false
+  let loginSync: LoginSyncRun | undefined
+  let isBackgroundSyncOn = true
   const events = new RendererEvents(() => mainWindow)
 
   const profiles = new ProfileStore({ path: getProfilePath(), onChange: (profile) => void applyProfile(profile) })
@@ -41,18 +57,23 @@ function startApp(): void {
   const firewall = { hasRules: () => profiles.hasFirewallRules(), markRules: () => profiles.markFirewallRules() }
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
+  const readSettings = async () => (await profiles.load()).settings
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
-    createSession: ({ profile, group, account, credentials }, publishStatus) =>
+    publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),
+    createSession: ({ profile, group, account, credentials }, publishers) =>
       new PlaySession({
         repo: group,
         credentials,
         login: account.login,
         playerName: profile.playerName,
+        isGroupOwner: isOwnedBy(group, account.login),
         serverDir: getServerDir(group),
         resolveWorldDir: () => worldLocation.resolveWorldDir(group),
-        readBackupLimit: async () => (await profiles.load()).settings.backupLimit,
-        publishStatus,
+        readBackupLimit: async () => (await readSettings()).backupLimit,
+        readSyncIntervalMs: async () => (await readSettings()).syncIntervalMinutes * MS_PER_MINUTE,
+        isAutoSyncEnabled: async () => (await readSettings()).isAutoSyncEnabled,
+        ...publishers,
         waitForRadminIp,
         ensureRuntime,
         ensureFirewallRules: () => ensureFirewallRules(firewall),
@@ -75,6 +96,7 @@ function startApp(): void {
     isSessionActive: () => sessions.isActive,
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
+    backupsDirOf: (repo) => syncPathsFor(getServerDir(repo)).backups,
     moveLocalGroup: (from, to) => {
       sessions.detach()
       return moveServerDir(from, to)
@@ -87,6 +109,8 @@ function startApp(): void {
   })
 
   async function applyProfile(profile: LocalProfile): Promise<void> {
+    isBackgroundSyncOn = profile.settings.isAutoSyncEnabled
+    if (!isWindowStarted) return
     events.send(IpcChannel.profile, profile)
     const credentials = await loginFlow.loadCredentials()
     groups.applyProfile(profile, credentials)
@@ -104,7 +128,46 @@ function startApp(): void {
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo))
   })
 
+  /** The login launch stops first, so two syncs never touch the same world folder. */
+  async function startWindow(): Promise<void> {
+    if (isWindowStarted) return
+    isWindowStarted = true
+    loginSync?.abort.abort()
+    await loginSync?.done
+    Menu.setApplicationMenu(null)
+    const window = createMainWindow()
+    mainWindow = window
+    window.webContents.on('did-finish-load', () => events.replay())
+    guardClose(window, {
+      isActive: () => sessions.isActive,
+      keepsRunningInBackground: () => isBackgroundSyncOn,
+      stop: () => sessions.shutdown()
+    })
+    events.send(IpcChannel.joinState, IDLE_JOIN_STATE)
+    await killOrphanServer().catch((error) => console.warn('Servidor antigo não encerrado', error))
+    beacon.start()
+    const profile = await profiles.load()
+    applyLoginItem(profile.settings.opensAtLogin)
+    await applyProfile(profile)
+    watchConnectivity(() => sessions.wakeSync())
+    await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
+    autoUpdate.start()
+    await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
+  }
+
+  /** Windows sign-in: no window, tray or LAN beacon; one pass over every group, then the process exits. */
+  async function syncAtLoginThenQuit(): Promise<void> {
+    const abort = new AbortController()
+    const done = syncAllGroupsOnce({ profiles, loginFlow, worldLocation }, abort.signal).catch((error: unknown) => {
+      if (!abort.signal.aborted) console.warn('Sincronização no login interrompida', error)
+    })
+    loginSync = { abort, done }
+    await done
+    if (!isWindowStarted) app.quit()
+  }
+
   app.on('second-instance', () => {
+    if (!isWindowStarted) return void startWindow().catch((error) => console.error('Falha ao abrir a janela', error))
     if (!mainWindow) return
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.show()
@@ -118,20 +181,13 @@ function startApp(): void {
 
   app.on('window-all-closed', () => app.quit())
 
-  app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null)
-    const window = createMainWindow()
-    mainWindow = window
-    window.webContents.on('did-finish-load', () => events.replay())
-    guardClose(window, { isActive: () => sessions.isActive, stop: () => sessions.stop() })
-    events.send(IpcChannel.joinState, IDLE_JOIN_STATE)
-    await killOrphanServer().catch((error) => console.warn('Servidor antigo não encerrado', error))
-    beacon.start()
-    await applyProfile(await profiles.load())
-    await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
-    autoUpdate.start()
-    await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
-  }).catch((error) => console.error('Falha ao iniciar', error))
+  app
+    .whenReady()
+    .then(() => {
+      writeConsoleToFile()
+      return isLoginLaunch() ? syncAtLoginThenQuit() : startWindow()
+    })
+    .catch((error) => console.error('Falha ao iniciar', error))
 }
 
 if (app.requestSingleInstanceLock()) startApp()

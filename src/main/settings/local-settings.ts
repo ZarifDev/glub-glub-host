@@ -1,7 +1,8 @@
 import { relative } from 'node:path'
-import type { LocalProfile, WorldRepo } from '../../shared/contract'
-import { MAX_BACKUP_LIMIT, MIN_BACKUP_LIMIT } from '../../shared/initial-states'
+import type { LocalProfile, LocalSettings, WorldRepo } from '../../shared/contract'
+import { MAX_BACKUP_LIMIT, MAX_SYNC_INTERVAL_MINUTES, MIN_BACKUP_LIMIT, MIN_SYNC_INTERVAL_MINUTES } from '../../shared/initial-states'
 import type { ProfileStore } from '../account/profile-store'
+import { applyLoginItem } from '../app/login-item'
 
 const INVALID_LIMIT_MESSAGE = `Escolha de ${MIN_BACKUP_LIMIT} a ${MAX_BACKUP_LIMIT}`
 const UNSENT_WORLD_MESSAGE = 'Envie os mundos pendentes antes'
@@ -32,5 +33,25 @@ export async function changeSavesDir(
 
 export async function changeBackupLimit(profiles: ProfileStore, limit: number): Promise<void> {
   if (!Number.isInteger(limit) || limit < MIN_BACKUP_LIMIT || limit > MAX_BACKUP_LIMIT) throw new Error(INVALID_LIMIT_MESSAGE)
-  await profiles.update((profile) => ({ ...profile, settings: { ...profile.settings, backupLimit: limit } }))
+  await updateSettings(profiles, { backupLimit: limit })
+}
+
+const INVALID_INTERVAL_MESSAGE = `Escolha de ${MIN_SYNC_INTERVAL_MINUTES} a ${MAX_SYNC_INTERVAL_MINUTES} min`
+
+const updateSettings = (profiles: ProfileStore, change: Partial<LocalSettings>): Promise<LocalProfile> =>
+  profiles.update((profile) => ({ ...profile, settings: { ...profile.settings, ...change } }))
+
+export async function changeAutoSync(profiles: ProfileStore, isAutoSyncEnabled: boolean): Promise<void> {
+  await updateSettings(profiles, { isAutoSyncEnabled })
+}
+
+export async function changeOpensAtLogin(profiles: ProfileStore, opensAtLogin: boolean): Promise<void> {
+  await updateSettings(profiles, { opensAtLogin })
+  applyLoginItem(opensAtLogin)
+}
+
+export async function changeSyncInterval(profiles: ProfileStore, minutes: number): Promise<void> {
+  const isValid = Number.isInteger(minutes) && minutes >= MIN_SYNC_INTERVAL_MINUTES && minutes <= MAX_SYNC_INTERVAL_MINUTES
+  if (!isValid) throw new Error(INVALID_INTERVAL_MESSAGE)
+  await updateSettings(profiles, { syncIntervalMinutes: minutes })
 }

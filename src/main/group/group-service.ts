@@ -1,17 +1,32 @@
-import type { CreateGroupRequest, Group, GroupInfo, GroupMember, JoinState, LocalProfile, WorldRepo } from '../../shared/contract'
+import type {
+  BackupEntry,
+  CreateGroupRequest,
+  Group,
+  GroupInfo,
+  GroupMember,
+  GroupSettings,
+  JoinState,
+  LocalProfile,
+  MemberPermission,
+  PendingInvite,
+  WorldRepo
+} from '../../shared/contract'
 import { findActiveGroup, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
+import { forceReleaseLock } from '../session/host-lease'
 import { SESSION_ACTIVE_MESSAGE } from '../session/session-controller'
-import { addMember, listMembers, removeMember } from './collaborators'
+import { backUpWorldBranch } from './backup-branches'
+import { addMember, listInvites, listMembers, reinvite, removeMember } from './collaborators'
 import { createGroup, listWorldRepos } from './create-group'
-import { readGroupSettings, requireGroupSettings, updateGroupRadmin } from './group-settings'
+import { readGroupSettings, requireGroupSettings, updateGroupSettings } from './group-settings'
 import { decodeInvite, encodeInvite } from './invite-code'
 import { JoinFlow } from './join-flow'
 import { renameRepo } from './rename-repo'
 import { deleteWorld, replaceWorld } from './replace-world'
+import { deleteLocalBackup, listGitHubBackups, listLocalBackups } from './world-backups'
 
 const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
 const NO_GROUP_MESSAGE = 'Sem grupo'
@@ -22,16 +37,22 @@ const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
 const NAME_REQUIRED_MESSAGE = 'Digite um nome'
 const OWNER_STAYS_MESSAGE = 'O dono não sai do grupo'
 const UNSENT_WORLD_MESSAGE = 'Envie o mundo pendente antes'
+const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Digite o login do GitHub'
+const ORGANIZATION_ONLY_MESSAGE = 'O GitHub só muda permissão em grupos de organização'
 
 export interface GroupServiceDeps {
   profiles: ProfileStore
-  beacon: Pick<GroupBeacon, 'announce' | 'answerJoinRequest' | 'sendJoinRequest' | 'stopJoinRequest' | 'isOwnerOnline'>
+  beacon: Pick<
+    GroupBeacon,
+    'announce' | 'answerJoinRequest' | 'sendJoinRequest' | 'stopJoinRequest' | 'isOwnerOnline' | 'isListening' | 'onlineLogins'
+  >
   loadCredentials(): Promise<GitHubCredentials | undefined>
   logout(): Promise<void>
   publishJoinState(state: JoinState): void
   isSessionActive(): boolean
   resetSyncState(repo: WorldRepo): Promise<void>
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
+  backupsDirOf(repo: WorldRepo): string
   /** Closes the session on the group first, since it reads and writes that folder. */
   moveLocalGroup(from: WorldRepo, to: WorldRepo): Promise<void>
 }
@@ -55,7 +76,7 @@ export class GroupService {
     if (!group || !account || !credentials) return this.deps.beacon.announce(undefined)
     const repo = { owner: group.owner, name: group.name }
     const isOwner = isOwnedBy(group, account.login)
-    this.deps.beacon.announce({ repo, radminNetwork: group.radminNetwork, playerName, isOwner })
+    this.deps.beacon.announce({ repo, radminNetwork: group.radminNetwork, playerName, isOwner, login: account.login })
   }
 
   async listWorldRepos(): Promise<WorldRepo[]> {
@@ -100,7 +121,7 @@ export class GroupService {
   async updateRadmin(radminNetwork: string, radminPassword: string): Promise<void> {
     this.assertNoActiveSession()
     const { credentials, profile, group } = await this.requireOwnedGroup(OWNER_ONLY_MESSAGE)
-    await updateGroupRadmin(group, { radminNetwork, radminPassword }, credentials)
+    await updateGroupSettings(group, { radminNetwork, radminPassword }, credentials)
     await this.saveGroup({ ...group, radminNetwork, radminPassword })
   }
 
@@ -167,21 +188,94 @@ export class GroupService {
     await this.deps.resetSyncState(group)
   }
 
+  /** Online means the member's app announces the group on the Radmin network now; this app counts for itself. */
   async listMembers(): Promise<GroupMember[]> {
+    const { credentials, group, profile } = await this.requireActiveGroup()
+    const online = this.deps.beacon.onlineLogins(group)
+    online.add(profile.account.login.toLowerCase())
+    return (await listMembers(group, credentials)).map((member) => ({ ...member, isOnline: online.has(member.login.toLowerCase()) }))
+  }
+
+  async addMember(login: string): Promise<void> {
+    const trimmed = login.trim()
+    if (trimmed === '') throw new Error(LOGIN_REQUIRED_FOR_INVITE_MESSAGE)
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    await addMember(group, credentials, trimmed)
+  }
+
+  async listInvites(): Promise<PendingInvite[]> {
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    return listInvites(group, credentials)
+  }
+
+  async reinvite(login: string): Promise<void> {
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    await reinvite(group, credentials, login)
+  }
+
+  async setMemberPermission(login: string, permission: MemberPermission): Promise<void> {
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
+    const summary = await fetchRepoSummary(GitHubClient.forRepo(group, credentials))
+    if (!summary?.isOrganization) throw new Error(ORGANIZATION_ONLY_MESSAGE)
+    await addMember(group, credentials, login, permission)
+  }
+
+  setMinecraftVersion(minecraftVersion: string): Promise<void> {
+    return this.changeGroupSettings({ minecraftVersion })
+  }
+
+  setOnlineMode(isOnlineMode: boolean): Promise<void> {
+    return this.changeGroupSettings({ isOnlineMode })
+  }
+
+  async listBackups(): Promise<BackupEntry[]> {
     const { credentials, group } = await this.requireActiveGroup()
-    return listMembers(group, credentials)
+    const signal = new AbortController().signal
+    const [local, remote] = await Promise.all([
+      listLocalBackups(this.deps.backupsDirOf(group)),
+      listGitHubBackups(GitHubClient.forRepo(group, credentials), signal)
+    ])
+    return [...local, ...remote].sort((first, second) => (second.createdAt ?? '').localeCompare(first.createdAt ?? ''))
+  }
+
+  async deleteLocalBackup(name: string): Promise<void> {
+    const group = findActiveGroup(await this.deps.profiles.load())
+    if (!group) throw new Error(NO_GROUP_MESSAGE)
+    await deleteLocalBackup(this.deps.backupsDirOf(group), name)
+  }
+
+  /** For a lock left by a PC that is not coming back; the world on GitHub goes to a backup branch first. */
+  async forceReleaseLock(): Promise<void> {
+    this.assertNoActiveSession()
+    const { credentials, profile, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    const client = GitHubClient.forRepo(group, credentials)
+    await backUpWorldBranch(client, profile.settings.backupLimit, new AbortController().signal)
+    await forceReleaseLock(client)
   }
 
   async getGroupInfo(): Promise<GroupInfo> {
     const { credentials, group } = await this.requireActiveGroup()
-    const settings = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
-    return { minecraftVersion: settings.minecraftVersion, owner: group.owner }
+    const client = GitHubClient.forRepo(group, credentials)
+    const [settings, summary] = await Promise.all([requireGroupSettings(client), fetchRepoSummary(client)])
+    return {
+      minecraftVersion: settings.minecraftVersion,
+      isOnlineMode: settings.isOnlineMode ?? true,
+      owner: group.owner,
+      canChangePermissions: summary?.isOrganization === true
+    }
   }
 
   async logout(): Promise<void> {
     this.assertNoActiveSession()
     this.cancelJoin()
     await this.deps.logout()
+  }
+
+  private async changeGroupSettings(change: Partial<GroupSettings>): Promise<void> {
+    this.assertNoActiveSession()
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    await updateGroupSettings(group, change, credentials)
   }
 
   private async startJoin(repo: WorldRepo, inviteGroup?: Group): Promise<void> {
@@ -194,6 +288,7 @@ export class GroupService {
       sendJoinRequest: (target, request) => beacon.sendJoinRequest(target, request),
       stopJoinRequest: () => beacon.stopJoinRequest(),
       isOwnerOnline: (target) => beacon.isOwnerOnline(target),
+      isBeaconListening: () => beacon.isListening,
       publishJoinState: (state) => this.deps.publishJoinState(state),
       onJoined: (group) => this.saveGroup(group)
     })

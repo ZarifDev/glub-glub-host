@@ -1,13 +1,14 @@
-import type { GroupMember, WorldRepo } from '../../shared/contract'
+import type { GroupMember, MemberPermission, PendingInvite, WorldRepo } from '../../shared/contract'
 import { isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, hasStatus, type GitHubCredentials } from '../github/client'
 import { HttpStatus } from '../github/http-status'
 import { fetchRepoSummary, type RepoSummary } from '../github/repo-summary'
 
-const MEMBER_PERMISSION = 'push'
+const MEMBER_PERMISSION: MemberPermission = 'push'
 const INVITATIONS_PER_PAGE = 100
 const COLLABORATORS_PER_PAGE = 100
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode aceitar'
+const NO_INVITE_MESSAGE = 'Convite não encontrado'
 
 interface RepositoryInvitation {
   id: number
@@ -16,22 +17,60 @@ interface RepositoryInvitation {
 
 interface Collaborator {
   login: string
+  permissions?: { admin?: boolean }
 }
 
-export async function listMembers(repo: WorldRepo, credentials: GitHubCredentials): Promise<GroupMember[]> {
+interface SentInvitation {
+  id: number
+  invitee: { login: string } | null
+  created_at: string
+  expired?: boolean
+}
+
+export type MemberSummary = Omit<GroupMember, 'isOnline'>
+
+export async function listMembers(repo: WorldRepo, credentials: GitHubCredentials): Promise<MemberSummary[]> {
   const client = GitHubClient.forRepo(repo, credentials)
-  const members: GroupMember[] = []
+  const members: MemberSummary[] = []
   for (let page = 1; ; page++) {
     const batch = await client.requestJson<Collaborator[]>('GET', `/collaborators?per_page=${COLLABORATORS_PER_PAGE}&page=${page}`)
-    for (const { login } of batch) members.push({ login, isOwner: isOwnedBy(repo, login) })
+    for (const { login, permissions } of batch) {
+      members.push({ login, isOwner: isOwnedBy(repo, login), permission: permissions?.admin ? 'admin' : MEMBER_PERMISSION })
+    }
     if (batch.length < COLLABORATORS_PER_PAGE) return members
   }
 }
 
-export async function addMember(repo: WorldRepo, credentials: GitHubCredentials, login: string): Promise<void> {
+async function listSentInvitations(repo: WorldRepo, credentials: GitHubCredentials): Promise<SentInvitation[]> {
+  const path = `/invitations?per_page=${INVITATIONS_PER_PAGE}`
+  return GitHubClient.forRepo(repo, credentials).requestJson<SentInvitation[]>('GET', path)
+}
+
+export async function listInvites(repo: WorldRepo, credentials: GitHubCredentials): Promise<PendingInvite[]> {
+  return (await listSentInvitations(repo, credentials)).flatMap(({ invitee, created_at, expired }) =>
+    invitee ? [{ login: invitee.login, createdAt: created_at, isExpired: expired === true }] : []
+  )
+}
+
+/** GitHub invitations expire, and adding someone already invited does nothing, so the old one goes first. */
+export async function reinvite(repo: WorldRepo, credentials: GitHubCredentials, login: string): Promise<void> {
+  const invitation = (await listSentInvitations(repo, credentials)).find(
+    ({ invitee }) => invitee?.login.toLowerCase() === login.toLowerCase()
+  )
+  if (!invitation) throw new Error(NO_INVITE_MESSAGE)
+  await GitHubClient.forRepo(repo, credentials).requestJson('DELETE', `/invitations/${invitation.id}`)
+  await addMember(repo, credentials, login)
+}
+
+export async function addMember(
+  repo: WorldRepo,
+  credentials: GitHubCredentials,
+  login: string,
+  permission: MemberPermission = MEMBER_PERMISSION
+): Promise<void> {
   try {
     await GitHubClient.forRepo(repo, credentials).requestJson('PUT', `/collaborators/${encodeURIComponent(login)}`, {
-      body: { permission: MEMBER_PERMISSION }
+      body: { permission }
     })
   } catch (error) {
     if (hasStatus(error, HttpStatus.forbidden)) throw new Error(OWNER_ONLY_MESSAGE, { cause: error })

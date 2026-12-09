@@ -1,4 +1,4 @@
-import { faPen, faTrash, faTrashCan } from '@fortawesome/free-solid-svg-icons'
+import { faLockOpen, faPen, faTrash, faTrashCan } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { Group } from '../../../../shared/contract'
 import { repoUrl } from '../../../../shared/world-repo'
@@ -33,6 +33,7 @@ export function ManageGroupSection({ group, isBlocked, onChanged }: ManageGroupS
       onChanged()
     })
   const deleteWorld = () => run(() => hostApi.deleteWorld())
+  const forceReleaseLock = () => run(() => hostApi.forceReleaseLock())
   // The app token cannot delete repositories, so the owner finishes on GitHub's settings page.
   const deleteGroup = () =>
     run(async () => {
@@ -58,6 +59,13 @@ export function ManageGroupSection({ group, isBlocked, onChanged }: ManageGroupS
     <>
       <ListGroup title="Gerenciar">
         <ListRow label="Renomear" icon={faPen} isDisabled={isDisabled} onClick={startRenaming} />
+        <ConfirmRow
+          label="Liberar trava presa"
+          confirmLabel="Liberar? Faz backup antes"
+          icon={faLockOpen}
+          isDisabled={isDisabled}
+          onConfirm={() => void forceReleaseLock()}
+        />
         <ConfirmRow
           label="Apagar mundo"
           confirmLabel="Apagar? Fica um backup"

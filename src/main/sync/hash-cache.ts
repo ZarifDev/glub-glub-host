@@ -1,6 +1,6 @@
 import { gitBlobSha } from '../github/git-blob-sha'
 import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
-import type { LocalFile } from './local-files'
+import type { LocalFile, LocalFiles } from './local-files'
 
 export type FileStamp = Pick<LocalFile, 'size' | 'mtimeMs'>
 
@@ -48,8 +48,29 @@ export class HashCache {
     this.entries.set(repoPath, { size: stamp.size, mtimeMs: stamp.mtimeMs, sha })
   }
 
-  retainOnly(repoPaths: ReadonlySet<string>): void {
-    for (const path of this.entries.keys()) if (!repoPaths.has(path)) this.entries.delete(path)
+  retainWhere(isKept: (repoPath: string) => boolean): void {
+    for (const path of this.entries.keys()) if (!isKept(path)) this.entries.delete(path)
+  }
+
+  /** After a full sync the entries are exactly the synced files, so they double as the last synced state. */
+  syncedShas(): Map<string, { sha: string }> {
+    return new Map([...this.entries].map(([path, { sha }]) => [path, { sha }]))
+  }
+
+  /**
+   * Whether `files` still hold the synced contents. A touched file of the same size is hashed; when its
+   * content is unchanged the new stamp is kept, so it is not read again.
+   */
+  async isUnchanged(files: LocalFiles): Promise<boolean> {
+    if ([...this.entries.keys()].some((path) => !files.has(path))) return false
+    for (const [path, file] of files) {
+      const entry = this.entries.get(path)
+      if (!entry || entry.size !== file.size) return false
+      if (entry.mtimeMs === file.mtimeMs) continue
+      if (gitBlobSha(await file.read()) !== entry.sha) return false
+      this.remember(path, file, entry.sha)
+    }
+    return true
   }
 
   save(path: string): Promise<void> {

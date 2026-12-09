@@ -15,10 +15,12 @@ export function withServerProperty(properties: string, key: string, value: strin
   return `${properties}${separator}${line}\n`
 }
 
-export async function prepareServerFiles(serverDir: string): Promise<void> {
+/** online-mode comes from the group: player UUIDs, and so inventories, only match across hosts that agree on it. */
+export async function prepareServerFiles(serverDir: string, isOnlineMode: boolean): Promise<void> {
   await writeFile(join(serverDir, 'eula.txt'), 'eula=true\n')
   const propertiesPath = join(serverDir, 'server.properties')
   let properties = (await readFileIfExists(propertiesPath))?.toString('utf8') ?? ''
-  for (const [key, value] of Object.entries(FORCED_PROPERTIES)) properties = withServerProperty(properties, key, value)
+  const forced = { ...FORCED_PROPERTIES, 'online-mode': String(isOnlineMode) }
+  for (const [key, value] of Object.entries(forced)) properties = withServerProperty(properties, key, value)
   await writeFile(propertiesPath, properties)
 }

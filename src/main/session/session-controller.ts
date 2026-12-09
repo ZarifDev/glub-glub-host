@@ -1,5 +1,5 @@
-import type { GitHubAccount, Group, LocalProfile, SessionStatus } from '../../shared/contract'
-import { IDLE_SESSION_STATUS } from '../../shared/initial-states'
+import type { GitHubAccount, Group, LocalProfile, SessionStatus, SyncStatus } from '../../shared/contract'
+import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase } from '../../shared/session-phases'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { GitHubCredentials } from '../github/client'
@@ -15,9 +15,13 @@ export interface Membership {
   credentials: GitHubCredentials
 }
 
-export interface SessionControllerDeps {
+export interface SessionPublishers {
   publishStatus(status: SessionStatus): void
-  createSession(membership: Membership, publishStatus: (status: SessionStatus) => void): PlaySession
+  publishSyncStatus(status: SyncStatus): void
+}
+
+export interface SessionControllerDeps extends SessionPublishers {
+  createSession(membership: Membership, publishers: SessionPublishers): PlaySession
 }
 
 export function membershipOf(profile: LocalProfile, credentials: GitHubCredentials | undefined): Membership | undefined {
@@ -51,9 +55,15 @@ export class SessionController {
     this.session = undefined
     this.sessionKey = key
     this.publish(IDLE_SESSION_STATUS)
+    this.deps.publishSyncStatus(CHECKING_SYNC_STATUS)
     if (!membership) return
-    const session = this.deps.createSession(membership, (status) => {
-      if (session === this.session) this.publish(status)
+    const session = this.deps.createSession(membership, {
+      publishStatus: (status) => {
+        if (session === this.session) this.publish(status)
+      },
+      publishSyncStatus: (status) => {
+        if (session === this.session) this.deps.publishSyncStatus(status)
+      }
     })
     this.session = session
     session.open()
@@ -77,6 +87,18 @@ export class SessionController {
 
   async stop(): Promise<void> {
     await this.session?.stop()
+  }
+
+  async shutdown(): Promise<void> {
+    await this.session?.shutdown()
+  }
+
+  async cancelTransfer(): Promise<void> {
+    await this.session?.cancelTransfer()
+  }
+
+  wakeSync(): void {
+    this.session?.wakeSync()
   }
 
   killServer(): void {

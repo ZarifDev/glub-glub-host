@@ -6,7 +6,8 @@ import {
   faSpinner,
   faTriangleExclamation
 } from '@fortawesome/free-solid-svg-icons'
-import type { SessionStatus } from '../../../../shared/contract'
+import type { HostLock, SessionStatus } from '../../../../shared/contract'
+import { formatTime } from '../../format/format-moment'
 import type { Tone } from '../icon-badge/IconBadge'
 
 export interface SessionView {
@@ -20,6 +21,9 @@ export interface SessionView {
 
 const STOPPED_TITLE = 'Servidor parado'
 
+const sinceLabel = (host?: HostLock): string | undefined => (host?.startedAt ? `desde ${formatTime(host.startedAt)}` : undefined)
+const joinDetails = (...parts: (string | undefined)[]): string => parts.filter(Boolean).join(' · ')
+
 export function describeSession(status: SessionStatus): SessionView {
   const { phase, message, host } = status
   switch (phase) {
@@ -32,7 +36,7 @@ export function describeSession(status: SessionStatus): SessionView {
     case 'starting':
       return { icon: faSpinner, tone: 'accent', title: 'Abrindo o servidor…', detail: message, isSpinning: true }
     case 'hosting':
-      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: 'Cole em Multijogador', address: host?.radminIp }
+      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails('Cole em Multijogador', sinceLabel(host)), address: host?.radminIp }
     case 'remote-host':
       return describeRemoteHost(status)
     case 'saving':
@@ -45,10 +49,12 @@ export function describeSession(status: SessionStatus): SessionView {
 }
 
 function describeRemoteHost({ host, players, isHostReachable }: SessionStatus): SessionView {
-  const title = `Servidor de ${host?.playerName ?? 'outro jogador'}`
+  const hostName = host?.playerName ?? 'outro jogador'
+  if (host?.hasUnsentWorld) return { icon: faCloudArrowUp, tone: 'accent', title: `${hostName} está enviando o mundo`, detail: 'Espere terminar' }
+  const title = `Servidor de ${hostName}`
   const address = host?.radminIp
   if (isHostReachable === false) {
     return { icon: faTriangleExclamation, tone: 'warning', title: 'Sem resposta', detail: title, address }
   }
-  return { icon: faServer, tone: 'success', title, detail: `${players.length} online`, address }
+  return { icon: faServer, tone: 'success', title, detail: joinDetails(`${players.length} online`, sinceLabel(host)), address }
 }

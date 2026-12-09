@@ -1,29 +1,28 @@
 import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, TransferProgress, WorldRepo } from '../../shared/contract'
+import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { readJsonIfExists } from '../storage/stored-file'
 import { isUnsendableWorld, WorldSync } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
-import { HostLease } from './host-lease'
+import { AutoSync } from './auto-sync'
+import { createGroupLease, type HostLease } from './host-lease'
 import { serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
-import { MINECRAFT_PORT, prepareServerFiles } from './minecraft/server-files'
+import { prepareServerFiles } from './minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
 import { RemoteHostWatch, type RemoteHostView } from './remote-host-watch'
-import { isPortOpen } from './tcp-probe'
+import { retryDelay } from '../sync/retry-backoff'
 
-const PORT_PROBE_TIMEOUT_MS = 3_000
-const SNAPSHOT_INTERVAL_MS = 15 * 60_000
 const SERVER_STOP_TIMEOUT_MS = 60_000
-const FIRST_SEND_RETRY_DELAY_MS = 15_000
-const MAX_SEND_RETRY_DELAY_MS = 5 * 60_000
 const SEND_RETRY_VISIBLE_AFTER_MS = 3 * 60_000
 
-const SAVING_MESSAGE = 'Salvando o mundo…'
+const SAVING_MESSAGE = 'Enviando o mundo'
+const PULLING_MESSAGE = 'Baixando o mundo'
+const CHECKING_WORLD_MESSAGE = 'Comparando com o GitHub'
 const WAITING_FOR_GITHUB_MESSAGE = 'Aguardando o GitHub'
 const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo ausente'
 const LEASE_LOST_MESSAGE = 'Outro jogador assumiu o servidor'
@@ -37,19 +36,22 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const STOP_REQUESTED = new Error('Parado')
 
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
-
-const sendRetryDelay = (attempt: number): number =>
-  Math.min(FIRST_SEND_RETRY_DELAY_MS * 2 ** (attempt - 1), MAX_SEND_RETRY_DELAY_MS)
+const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
 
 export interface PlaySessionDeps {
   repo: WorldRepo
   credentials: GitHubCredentials
   login: string
   playerName: string
+  /** The owner's own server makes them op, so every host after keeps the same rules through ops.json. */
+  isGroupOwner: boolean
   serverDir: string
   resolveWorldDir(): Promise<string>
   readBackupLimit(): Promise<number>
+  readSyncIntervalMs(): Promise<number>
+  isAutoSyncEnabled(): Promise<boolean>
   publishStatus(status: SessionStatus): void
+  publishSyncStatus(status: SyncStatus): void
   waitForRadminIp(signal: AbortSignal): Promise<string>
   ensureRuntime(
     minecraftVersion: string,
@@ -93,21 +95,17 @@ export class PlaySession {
   private readonly lease: HostLease
   private readonly worldSync: WorldSync
   private readonly watch: RemoteHostWatch
+  private readonly autoSync: AutoSync
   private readonly players = new Set<string>()
   private phase: SessionPhase = 'idle'
   private remote?: RemoteHostView
   private preparing?: PreparingRun
   private hosting?: HostingRun
   private sending?: SendRun
-  private resuming?: Promise<void>
 
   constructor(private readonly deps: PlaySessionDeps) {
     const client = GitHubClient.forRepo(deps.repo, deps.credentials)
-    this.lease = new HostLease({
-      client,
-      login: deps.login,
-      isServing: (lock) => isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS)
-    })
+    this.lease = createGroupLease(client, deps.login)
     this.worldSync = new WorldSync({
       client,
       serverDir: deps.serverDir,
@@ -115,15 +113,25 @@ export class PlaySession {
       readBackupLimit: deps.readBackupLimit,
       playerName: deps.playerName,
       listener: {
-        onProgress: (progress) => this.showTransfer({ progress }),
+        onProgress: (progress) => (this.isWorking ? this.showTransfer({ progress }) : this.autoSync.showProgress(progress)),
         onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_GITHUB_MESSAGE })
       }
     })
     this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view) })
+    this.autoSync = new AutoSync({
+      worldSync: this.worldSync,
+      lease: this.lease,
+      playerName: deps.playerName,
+      isWorldOpen: async () => isWorldOpen(await deps.resolveWorldDir()),
+      isEnabled: deps.isAutoSyncEnabled,
+      readCheckIntervalMs: deps.readSyncIntervalMs,
+      publish: deps.publishSyncStatus
+    })
   }
 
+  /** Also true while the world syncs in the background. */
   get isBusy(): boolean {
-    return this.isWorking || Boolean(this.resuming)
+    return this.isWorking || this.autoSync.isTransferring
   }
 
   private get isWorking(): boolean {
@@ -132,13 +140,29 @@ export class PlaySession {
 
   open(): void {
     this.watch.start()
-    this.resuming = this.resumeUnsentWorld().finally(() => {
-      this.resuming = undefined
-    })
+    this.autoSync.start()
   }
 
   close(): void {
     this.watch.stop()
+    this.autoSync.stop()
+  }
+
+  wakeSync(): void {
+    this.autoSync.wake()
+  }
+
+  /** Quitting: the background pass lets go of the lock before the app exits. */
+  async shutdown(): Promise<void> {
+    await this.stop()
+    await this.autoSync.suspend()
+  }
+
+  /** A cancelled upload stays owed and resumes after a pause; a cancelled download is simply taken again later. */
+  async cancelTransfer(): Promise<void> {
+    if (this.preparing) return this.stop()
+    await this.autoSync.cancel()
+    this.sending?.abort.abort(new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
   }
 
   async play(): Promise<void> {
@@ -147,12 +171,15 @@ export class PlaySession {
     this.watch.stop()
     this.publish('checking')
     const abort = new AbortController()
-    const done = this.prepareAndHost(abort.signal)
+    const done = this.autoSync
+      .suspend()
+      .then(() => this.prepareAndHost(abort.signal))
       .catch((error: unknown) => this.afterFailedStart(error, abort.signal))
       .catch((error: unknown) => this.fail(error))
     this.preparing = { abort, done }
     await done
     this.preparing = undefined
+    if (!this.isWorking) this.autoSync.resume()
   }
 
   /** Resolves once the server is down and the first upload attempt is over; failed uploads keep retrying. */
@@ -187,7 +214,7 @@ export class PlaySession {
     if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true })
     this.lease.startHeartbeat(() => this.onLeaseLost())
     signal.throwIfAborted()
-    if ((await this.worldSync.planStart(signal)) === 'pull') await this.worldSync.pull(signal)
+    await this.bringWorldUpToDate(signal)
     const settings = await readJsonIfExists<GroupSettings>(join(this.deps.serverDir, SETTINGS_FILE))
     if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
     const runtime = await this.deps.ensureRuntime(
@@ -195,10 +222,23 @@ export class PlaySession {
       (progress, message) => this.publish('downloading', { progress, message }),
       signal
     )
-    await prepareServerFiles(this.deps.serverDir)
+    await prepareServerFiles(this.deps.serverDir, settings.isOnlineMode ?? true)
     await this.deps.ensureFirewallRules()
     signal.throwIfAborted()
     await this.startServer(runtime, false)
+  }
+
+  /** Same rules as the background sync, then singleplayer's player moves to playerdata so the server loads it. */
+  private async bringWorldUpToDate(signal: AbortSignal): Promise<void> {
+    this.publish('checking', { message: CHECKING_WORLD_MESSAGE })
+    const { facts } = await this.worldSync.inspect(signal)
+    if (facts.isRemoteMoved || !facts.hasLocalWorld) this.publish('downloading', { message: PULLING_MESSAGE })
+    const conflictCopy = await this.worldSync.reconcile(facts, signal)
+    if (conflictCopy) {
+      this.autoSync.noteConflictCopy(conflictCopy)
+      this.publish('downloading', { message: conflictCopyMessage(conflictCopy) })
+    }
+    await this.worldSync.detachSingleplayerPlayer()
   }
 
   /** Unsent progress is never dropped: it goes up before the lock is let go. */
@@ -225,7 +265,7 @@ export class PlaySession {
       abort: new AbortController(),
       isStopRequested: false,
       isLeaseLost: false,
-      snapshotTimer: setInterval(() => this.takeSnapshot(run), SNAPSHOT_INTERVAL_MS)
+      snapshotTimer: setInterval(() => this.takeSnapshot(run), await this.deps.readSyncIntervalMs())
     }
     run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
     this.hosting = run
@@ -235,6 +275,7 @@ export class PlaySession {
   private onServerEvent(event: ServerLogEvent): void {
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
+    if (event.kind === 'ready' && this.deps.isGroupOwner) this.hosting?.server.sendCommand(`op ${this.deps.playerName}`)
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
   }
@@ -300,7 +341,7 @@ export class PlaySession {
       if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
       const recovery = Date.now() - startedAt > SEND_RETRY_VISIBLE_AFTER_MS ? 'retry' : undefined
       this.publish('saving', { message: SAVING_MESSAGE, recovery })
-      await this.waitForRetry(run, sendRetryDelay(attempt))
+      await this.waitForRetry(run, retryDelay(attempt))
       if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
     }
   }
@@ -349,17 +390,6 @@ export class PlaySession {
     else this.fail(error)
   }
 
-  private async resumeUnsentWorld(): Promise<void> {
-    try {
-      if (!(await this.worldSync.hasUnsentChanges()) || this.isWorking) return
-      if (!(await this.lease.adoptOwnLock()) || this.isWorking) return
-      this.lease.startHeartbeat(() => this.onLeaseLost())
-      this.startSending()
-    } catch (error) {
-      console.warn('Envio pendente não retomado, nova tentativa ao jogar', error)
-    }
-  }
-
   /** The world stays local with its unsent changes; the next pull backs it up before replacing it. */
   private onLeaseLost(): void {
     const lost = new RecoverableError(LEASE_LOST_MESSAGE, 'retry')
@@ -396,19 +426,24 @@ export class PlaySession {
     this.remote = view
     const { hasUnsentWorld, playerName } = view.lock
     this.publish('remote-host', { message: hasUnsentWorld ? waitingForUploadMessage(playerName) : undefined })
-    this.watch.start()
+    this.watchInBackground()
   }
 
   private toIdle(): void {
     this.remote = undefined
     this.publish('idle')
-    this.watch.start()
+    this.watchInBackground()
   }
 
   private fail(error: unknown): void {
     this.remote = undefined
     this.publish('error', { message: describeError(error), recovery: recoveryOf(error) })
+    this.watchInBackground()
+  }
+
+  private watchInBackground(): void {
     this.watch.start()
+    if (!this.isWorking) this.autoSync.resume()
   }
 
   private publish(phase: SessionPhase, fields: StatusFields = {}): void {

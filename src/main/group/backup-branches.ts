@@ -3,7 +3,7 @@ import { createBranch, deleteBranch, listBranches, readBranchHead } from '../git
 import { backupName, backupsToPrune } from '../sync/backup-retention'
 import { WORLD_BRANCH } from './repo-layout'
 
-const BACKUP_BRANCH_PREFIX = 'backup-'
+export const BACKUP_BRANCH_PREFIX = 'backup-'
 
 export const backupBranchName = (now: Date): string => BACKUP_BRANCH_PREFIX + backupName(now)
 

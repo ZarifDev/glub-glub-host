@@ -28,13 +28,9 @@ export async function writeGroupSettings(client: GitHubClient, content: Buffer):
   await writeRepoFile(client, { ...SETTINGS_LOCATION, content, sha: current?.sha, message: SETTINGS_COMMIT_MESSAGE })
 }
 
-export async function updateGroupRadmin(
-  repo: WorldRepo,
-  radmin: Pick<GroupSettings, 'radminNetwork' | 'radminPassword'>,
-  credentials: GitHubCredentials
-): Promise<void> {
+export async function updateGroupSettings(repo: WorldRepo, change: Partial<GroupSettings>, credentials: GitHubCredentials): Promise<void> {
   const client = GitHubClient.forRepo(repo, credentials)
   await assertNoActiveHost(client)
   const current = await requireGroupSettings(client)
-  await writeGroupSettings(client, encodeGroupSettings({ ...current, ...radmin }))
+  await writeGroupSettings(client, encodeGroupSettings({ ...current, ...change }))
 }

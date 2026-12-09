@@ -24,6 +24,13 @@ export interface RequestOptions {
   /** Defaults to GET only: a repeated write after a lost response could apply twice. */
   isRetryable?: boolean
   onRateLimitWait?(waitMs: number): void
+  /** For GETs polled again and again: a 304 answer does not count against the rate limit. */
+  isConditional?: boolean
+}
+
+interface ConditionalEntry {
+  etag: string
+  text: string
 }
 
 class GitHubError extends Error {
@@ -71,6 +78,7 @@ async function readApiMessage(response: Response): Promise<string> {
 /** Paths are relative to the base path: the API root for account calls, `/repos/{owner}/{name}` for repository calls. */
 export class GitHubClient {
   private clockOffsetMs = 0
+  private readonly conditional = new Map<string, ConditionalEntry>()
 
   constructor(
     private readonly credentials: GitHubCredentials,
@@ -88,8 +96,11 @@ export class GitHubClient {
 
   /** Resolves to undefined for empty bodies such as 204 No Content. */
   async requestJson<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-    const response = await this.send(method, path, JSON_MEDIA_TYPE, options)
-    const text = await response.text()
+    const cached = options.isConditional ? this.conditional.get(path) : undefined
+    const response = await this.send(method, path, JSON_MEDIA_TYPE, options, cached?.etag)
+    const text = response.status === HttpStatus.notModified && cached ? cached.text : await response.text()
+    const etag = response.headers.get('etag')
+    if (options.isConditional && etag) this.conditional.set(path, { etag, text })
     return (text ? JSON.parse(text) : undefined) as T
   }
 
@@ -98,7 +109,7 @@ export class GitHubClient {
     return Buffer.from(await response.arrayBuffer())
   }
 
-  private async send(method: string, path: string, accept: string, options: RequestOptions): Promise<Response> {
+  private async send(method: string, path: string, accept: string, options: RequestOptions, etag?: string): Promise<Response> {
     const { body, signal } = options
     const isRetryable = options.isRetryable ?? method === 'GET'
     const init: RequestInit = {
@@ -108,6 +119,7 @@ export class GitHubClient {
         Accept: accept,
         Authorization: `Bearer ${this.credentials.token}`,
         'X-GitHub-Api-Version': API_VERSION,
+        ...(etag === undefined ? {} : { 'If-None-Match': etag }),
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
       },
       body: body === undefined ? undefined : JSON.stringify(body)
@@ -124,7 +136,7 @@ export class GitHubClient {
         continue
       }
       this.syncClock(response)
-      if (response.ok) return response
+      if (response.ok || response.status === HttpStatus.notModified) return response
       if (response.status === HttpStatus.unauthorized) this.credentials.onUnauthorized()
       // A rate-limited request was never applied, so waiting it out is safe for any method.
       const rateLimitWait = rateLimitDelay(response)

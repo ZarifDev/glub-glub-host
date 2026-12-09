@@ -1,4 +1,4 @@
-import type { Group, JoinRequest, JoinState, WorldRepo } from '../../shared/contract'
+import type { Group, JoinRequest, JoinState, JoinWaitReason, WorldRepo } from '../../shared/contract'
 import { isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { claimAccess } from './collaborators'
@@ -12,6 +12,7 @@ export interface JoinFlowDeps {
   sendJoinRequest(repo: WorldRepo, request: JoinRequest): void
   stopJoinRequest(): void
   isOwnerOnline(repo: WorldRepo): boolean
+  isBeaconListening(): boolean
   publishJoinState(state: JoinState): void
   onJoined(group: Group): Promise<void>
 }
@@ -22,6 +23,7 @@ interface JoinRun {
   inviteGroup?: Group
   timer: NodeJS.Timeout
   isChecking: boolean
+  hasGitHubFailed: boolean
 }
 
 /** Waits for as long as it takes the owner to add the account; there is no give-up timer. */
@@ -32,7 +34,7 @@ export class JoinFlow {
 
   start(repo: WorldRepo, inviteGroup?: Group): void {
     this.stopRun()
-    const run: JoinRun = { repo, inviteGroup, isChecking: false, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
+    const run: JoinRun = { repo, inviteGroup, isChecking: false, hasGitHubFailed: false, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
     this.run = run
     this.publishWaiting(run)
     this.deps.sendJoinRequest(repo, this.deps.request)
@@ -56,10 +58,12 @@ export class JoinFlow {
     try {
       this.publishWaiting(run)
       const group = await this.findJoinedGroup(run)
+      run.hasGitHubFailed = false
       if (group && this.run === run) await this.join(run, group)
     } catch (error) {
       // Network or GitHub hiccups only cost one tick; the request stays open.
       console.warn('Pedido de entrada: nova tentativa', error)
+      run.hasGitHubFailed = true
     } finally {
       run.isChecking = false
     }
@@ -82,7 +86,13 @@ export class JoinFlow {
   }
 
   private publishWaiting(run: JoinRun): void {
-    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, isOwnerOnline: this.deps.isOwnerOnline(run.repo) })
+    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, waitReason: this.findWaitReason(run) })
+  }
+
+  private findWaitReason(run: JoinRun): JoinWaitReason | undefined {
+    if (run.hasGitHubFailed) return 'github-unreachable'
+    if (!this.deps.isBeaconListening()) return 'radmin-unavailable'
+    return this.deps.isOwnerOnline(run.repo) ? undefined : 'owner-offline'
   }
 
   private stopRun(): void {

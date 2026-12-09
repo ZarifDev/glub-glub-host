@@ -23,7 +23,7 @@ export const isWriteConflict = (error: unknown): boolean =>
 
 export async function readRepoFile(client: GitHubClient, { path, branch }: RepoFileLocation): Promise<RepoFile | undefined> {
   try {
-    const file = await client.requestJson<{ sha: string; content: string }>('GET', `/contents/${path}?ref=${branch}`)
+    const file = await client.requestJson<{ sha: string; content: string }>('GET', `/contents/${path}?ref=${branch}`, { isConditional: true })
     return { content: Buffer.from(file.content, 'base64'), sha: file.sha }
   } catch (error) {
     if (hasStatus(error, HttpStatus.notFound)) return undefined

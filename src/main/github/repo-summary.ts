@@ -6,12 +6,13 @@ export interface RepoSummary extends WorldRepo {
   isPrivate: boolean
   isAdmin: boolean
   canPush: boolean
+  isOrganization: boolean
 }
 
 export interface RepoResponse {
   name: string
   private: boolean
-  owner: { login: string }
+  owner: { login: string; type?: string }
   permissions?: { admin?: boolean; push?: boolean }
 }
 
@@ -21,7 +22,8 @@ export function toRepoSummary(repo: RepoResponse): RepoSummary {
     name: repo.name,
     isPrivate: repo.private,
     isAdmin: repo.permissions?.admin === true,
-    canPush: repo.permissions?.push === true
+    canPush: repo.permissions?.push === true,
+    isOrganization: repo.owner.type === 'Organization'
   }
 }
 

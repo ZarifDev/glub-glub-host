@@ -1,5 +1,5 @@
 import type { HostLock } from '../../shared/contract'
-import type { HostLease } from './host-lease'
+import { NO_SERVER_ADDRESS, type HostLease } from './host-lease'
 import { MINECRAFT_PORT } from './minecraft/server-files'
 import { fetchOnlinePlayers } from './minecraft/server-list-ping'
 
@@ -54,6 +54,7 @@ export class RemoteHostWatch {
   private async findView(): Promise<RemoteHostView | undefined> {
     const lock = await this.deps.lease.findRemoteHost()
     if (!lock) return undefined
+    if (lock.radminIp === NO_SERVER_ADDRESS) return { lock, players: [], isReachable: true }
     if (lock.login !== this.pingedLogin) {
       this.pingedLogin = lock.login
       this.failedPings = 0

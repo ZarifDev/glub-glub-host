@@ -6,6 +6,8 @@ import { SESSION_LOCK_FILE } from '../world/world-files'
 const APP_STATE_FOLDER = '.glub-glub-host'
 const IGNORED_ROOT_ENTRIES = new Set([APP_STATE_FOLDER, 'server.jar', 'eula.txt', 'logs', 'libraries', 'versions', 'cache', 'crash-reports'])
 const IGNORED_FILE_NAMES = new Set([SESSION_LOCK_FILE])
+// Minecraft saves through temporary files (level1234.dat, <uuid>-1234.dat, *.tmp) and renames them over the real one.
+const TEMPORARY_FILE_PATTERN = /^level\d+\.dat$|-\d+\.dat$|\.tmp$|\.dat_new$/
 
 export interface SyncPaths {
   syncState: string
@@ -17,7 +19,7 @@ export interface SyncPaths {
 export function isIgnoredPath(repoPath: string): boolean {
   const segments = repoPath.split('/')
   const fileName = segments[segments.length - 1]
-  return IGNORED_ROOT_ENTRIES.has(segments[0]) || IGNORED_FILE_NAMES.has(fileName) || fileName.endsWith(PARTIAL_FILE_SUFFIX)
+  return IGNORED_ROOT_ENTRIES.has(segments[0]) || IGNORED_FILE_NAMES.has(fileName) || fileName.endsWith(PARTIAL_FILE_SUFFIX) || TEMPORARY_FILE_PATTERN.test(fileName)
 }
 
 export function syncPathsFor(serverDir: string): SyncPaths {

@@ -14,6 +14,8 @@ export interface GroupSettings {
   minecraftVersion: string
   radminNetwork: string
   radminPassword: string
+  /** Same on every host, or player UUIDs (inventories) change between hosts. Missing means true. */
+  isOnlineMode?: boolean
 }
 
 export interface HostLock {
@@ -22,6 +24,8 @@ export interface HostLock {
   radminIp: string
   heartbeatAt: string
   hasUnsentWorld: boolean
+  /** Missing on locks written by older versions. */
+  startedAt?: string
 }
 
 export interface GitHubAccount {
@@ -51,10 +55,13 @@ export interface JoinRequest {
 
 export type JoinPhase = 'idle' | 'waiting' | 'accepted' | 'declined'
 
+/** Why a waiting request has no answer yet, most blocking first. */
+export type JoinWaitReason = 'github-unreachable' | 'radmin-unavailable' | 'owner-offline'
+
 export interface JoinState {
   phase: JoinPhase
   repo?: WorldRepo
-  isOwnerOnline?: boolean
+  waitReason?: JoinWaitReason
 }
 
 export type UpdatePhase = 'none' | 'downloading' | 'ready'
@@ -101,9 +108,40 @@ export interface SessionStatus {
   recovery?: RecoveryAction
 }
 
+export type SyncPhase =
+  | 'checking'
+  | 'up-to-date'
+  | 'downloading'
+  | 'uploading'
+  | 'waiting-world-closed'
+  | 'waiting-host'
+  | 'retrying'
+  | 'conflict-saved'
+  | 'disabled'
+
+export interface LastUpload {
+  at: string
+  by: string
+}
+
+export interface SyncStatus {
+  phase: SyncPhase
+  progress?: TransferProgress
+  message?: string
+  retryAt?: string
+  /** Folder in saves holding the local version kept aside after a conflict. */
+  conflictCopy?: string
+  lastUpload?: LastUpload
+  worldBytes?: number
+}
+
 export interface LocalSettings {
   savesDir?: string
   backupLimit: number
+  isAutoSyncEnabled: boolean
+  opensAtLogin: boolean
+  /** Snapshot pace while hosting and remote check pace while stopped. */
+  syncIntervalMinutes: number
 }
 
 export interface LocalProfile {
@@ -115,14 +153,36 @@ export interface LocalProfile {
   settings: LocalSettings
 }
 
+export type MemberPermission = 'push' | 'admin'
+
 export interface GroupMember {
   login: string
   isOwner: boolean
+  permission: MemberPermission
+  isOnline: boolean
+}
+
+export interface PendingInvite {
+  login: string
+  createdAt: string
+  isExpired: boolean
 }
 
 export interface GroupInfo {
   minecraftVersion: string
+  isOnlineMode: boolean
   owner: string
+  /** GitHub only sets collaborator permissions on organization repositories. */
+  canChangePermissions: boolean
+}
+
+export type BackupLocation = 'local' | 'github'
+
+export interface BackupEntry {
+  name: string
+  location: BackupLocation
+  createdAt?: string
+  bytes: number
 }
 
 export interface RuntimePaths {
@@ -163,6 +223,22 @@ export interface GlubGlubHostApi {
   listMembers(): Promise<GroupMember[]>
   getGroupInfo(): Promise<GroupInfo>
   updateRadmin(network: string, password: string): Promise<void>
+  addMember(login: string): Promise<void>
+  listInvites(): Promise<PendingInvite[]>
+  reinvite(login: string): Promise<void>
+  setMemberPermission(login: string, permission: MemberPermission): Promise<void>
+  setMinecraftVersion(version: string): Promise<void>
+  setOnlineMode(isOnlineMode: boolean): Promise<void>
+  listBackups(): Promise<BackupEntry[]>
+  deleteLocalBackup(name: string): Promise<void>
+  forceReleaseLock(): Promise<void>
+  cancelTransfer(): Promise<void>
+  setAutoSync(isEnabled: boolean): Promise<void>
+  setOpensAtLogin(opensAtLogin: boolean): Promise<void>
+  setSyncInterval(minutes: number): Promise<void>
+  getAppVersion(): Promise<string>
+  checkForUpdate(): Promise<boolean>
+  openLogsFolder(): Promise<void>
   runChecks(): Promise<CheckItem[]>
   play(): Promise<void>
   stop(): Promise<void>
@@ -177,6 +253,7 @@ export interface GlubGlubHostApi {
   copyText(text: string): Promise<void>
   onProfile(listener: (profile: LocalProfile) => void): () => void
   onStatus(listener: (status: SessionStatus) => void): () => void
+  onSyncStatus(listener: (status: SyncStatus) => void): () => void
   onNearbyGroups(listener: (groups: NearbyGroup[]) => void): () => void
   onJoinState(listener: (state: JoinState) => void): () => void
   onJoinRequests(listener: (requests: JoinRequest[]) => void): () => void

@@ -32,6 +32,13 @@ export class AutoUpdate {
     autoUpdater.quitAndInstall()
   }
 
+  /** True when a newer version exists; it downloads by itself and shows as ready. A dev build never updates. */
+  async checkNow(): Promise<boolean> {
+    if (!app.isPackaged || this.state.phase === 'ready') return this.state.phase === 'ready'
+    const result = await autoUpdater.checkForUpdates()
+    return result?.isUpdateAvailable === true
+  }
+
   private check(): void {
     if (this.state.phase === 'ready') return
     autoUpdater.checkForUpdates().catch((error) => console.error('Falha ao buscar atualização', error))

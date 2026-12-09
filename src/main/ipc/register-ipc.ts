@@ -1,16 +1,17 @@
-import { clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
+import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, LocalProfile, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, LocalProfile, MemberPermission, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
 import type { ProfileStore } from '../account/profile-store'
 import { getServerDir } from '../app/app-paths'
 import type { AutoUpdate } from '../app/auto-update'
+import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
 import type { SessionController } from '../session/session-controller'
-import { changeBackupLimit, changeSavesDir } from '../settings/local-settings'
+import { changeAutoSync, changeBackupLimit, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
 import { runChecks } from '../setup/checks'
 import { openRadmin } from '../setup/radmin'
 import { listMinecraftVersions } from '../setup/version-manifest'
@@ -47,13 +48,16 @@ async function resolveGroupFolder(worldLocation: WorldLocation, group: WorldRepo
   return (await pathExists(worldDir)) ? worldDir : dirname(worldDir)
 }
 
-async function openGroupFolder(deps: Pick<IpcDeps, 'profiles' | 'worldLocation'>, folder: GroupFolder): Promise<void> {
-  const group = findActiveGroup(await deps.profiles.load())
-  if (!group) throw new Error(NO_GROUP_MESSAGE)
-  const path = await resolveGroupFolder(deps.worldLocation, group, folder)
+async function openFolder(path: string): Promise<void> {
   await mkdir(path, { recursive: true })
   const failure = await shell.openPath(path)
   if (failure) throw new Error(failure)
+}
+
+async function openGroupFolder(deps: Pick<IpcDeps, 'profiles' | 'worldLocation'>, folder: GroupFolder): Promise<void> {
+  const group = findActiveGroup(await deps.profiles.load())
+  if (!group) throw new Error(NO_GROUP_MESSAGE)
+  await openFolder(await resolveGroupFolder(deps.worldLocation, group, folder))
 }
 
 async function pickFolder(window: BrowserWindow | undefined): Promise<string | undefined> {
@@ -102,10 +106,26 @@ export function registerIpc(deps: IpcDeps): void {
     groups.updateRadmin(network, password)
   )
 
+  ipcMain.handle(IpcChannel.addMember, (_event, login: string) => groups.addMember(login))
+  ipcMain.handle(IpcChannel.listInvites, () => groups.listInvites())
+  ipcMain.handle(IpcChannel.reinvite, (_event, login: string) => groups.reinvite(login))
+  ipcMain.handle(IpcChannel.setMemberPermission, (_event, login: string, permission: MemberPermission) =>
+    groups.setMemberPermission(login, permission)
+  )
+  ipcMain.handle(IpcChannel.setMinecraftVersion, (_event, version: string) => groups.setMinecraftVersion(version))
+  ipcMain.handle(IpcChannel.setOnlineMode, (_event, isOnlineMode: boolean) => groups.setOnlineMode(isOnlineMode))
+  ipcMain.handle(IpcChannel.listBackups, () => groups.listBackups())
+  ipcMain.handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
+  ipcMain.handle(IpcChannel.forceReleaseLock, () => groups.forceReleaseLock())
+
   ipcMain.handle(IpcChannel.runChecks, () => runChecks())
   ipcMain.handle(IpcChannel.play, () => sessions.play())
   ipcMain.handle(IpcChannel.stop, () => sessions.stop())
+  ipcMain.handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())
   ipcMain.handle(IpcChannel.installUpdate, () => autoUpdate.install())
+  ipcMain.handle(IpcChannel.checkForUpdate, () => autoUpdate.checkNow())
+  ipcMain.handle(IpcChannel.getAppVersion, () => app.getVersion())
+  ipcMain.handle(IpcChannel.openLogsFolder, () => openFolder(getLogsDir()))
 
   ipcMain.handle(IpcChannel.openRadmin, () => openRadmin())
   ipcMain.handle(IpcChannel.openExternal, (_event, url: string) => openExternal(url))
@@ -113,6 +133,12 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.openGroupFolder, (_event, folder: GroupFolder) => openGroupFolder(deps, folder))
   ipcMain.handle(IpcChannel.pickMinecraftFolder, () => pickMinecraftFolder(deps))
   ipcMain.handle(IpcChannel.setBackupLimit, (_event, limit: number) => changeBackupLimit(profiles, limit))
+  ipcMain.handle(IpcChannel.setAutoSync, async (_event, isEnabled: boolean) => {
+    await changeAutoSync(profiles, isEnabled)
+    sessions.wakeSync()
+  })
+  ipcMain.handle(IpcChannel.setOpensAtLogin, (_event, opensAtLogin: boolean) => changeOpensAtLogin(profiles, opensAtLogin))
+  ipcMain.handle(IpcChannel.setSyncInterval, (_event, minutes: number) => changeSyncInterval(profiles, minutes))
   ipcMain.handle(IpcChannel.readClipboard, () => clipboard.readText())
   ipcMain.handle(IpcChannel.copyText, (_event, text: string) => clipboard.writeText(text))
 }

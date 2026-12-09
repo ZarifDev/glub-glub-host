@@ -4,8 +4,14 @@ import { isAmbiguousFailure, type GitHubClient } from '../github/client'
 import { deleteRepoFile, isWriteConflict, readRepoFile, writeRepoFile } from '../github/repo-file'
 import { LOCK_BRANCH, LOCK_FILE } from '../group/repo-layout'
 import { SerialQueue } from '../storage/serial-queue'
+import { MINECRAFT_PORT } from './minecraft/server-files'
+import { isPortOpen } from './tcp-probe'
 
 export const LOCK_STALE_AFTER_MS = 20 * 60_000
+const PORT_PROBE_TIMEOUT_MS = 3_000
+/** Locks taken only to upload a world carry no address: nobody serves there. */
+export const NO_SERVER_ADDRESS = ''
+const FORCED_RELEASE_MESSAGE = 'Trava liberada pelo dono'
 const HEARTBEAT_INTERVAL_MS = 5 * 60_000
 const LOCK_WRITE_ATTEMPTS = 3
 const CLAIM_ATTEMPTS = 2
@@ -64,6 +70,12 @@ export interface HostLeaseDeps {
   isServing(lock: HostLock): Promise<boolean>
 }
 
+/** For a lock stuck on a PC that is not coming back; the caller backs the world up first. */
+export async function forceReleaseLock(client: GitHubClient): Promise<void> {
+  const current = await readLock(client)
+  if (current) await deleteRepoFile(client, { ...LOCK_LOCATION, sha: current.sha, message: FORCED_RELEASE_MESSAGE })
+}
+
 /** host.json on the lock branch. Every read and write goes through one queue, so heartbeats never race a release. */
 export class HostLease {
   private readonly queue = new SerialQueue()
@@ -95,7 +107,7 @@ export class HostLease {
         const current = await readLock(this.deps.client)
         const other = current?.lock && !isOwnLock(current.lock, this.deps.login) ? current.lock : undefined
         if (other && (await this.isHeldByOther(other))) return { kind: 'taken', lock: other }
-        const lock = this.buildLock(fields)
+        const lock: HostLock = { ...this.buildLock(fields), startedAt: this.deps.client.serverNow().toISOString() }
         const sha = await this.writeLock(lock, current?.sha)
         if (sha) {
           this.held = { lock, sha }
@@ -108,13 +120,14 @@ export class HostLease {
     })
   }
 
-  /** Takes back our own lock left by a session that ended before uploading its world. */
-  adoptOwnLock(): Promise<boolean> {
+  /** An upload lock of ours left by an app that died mid-upload; a fresh one may belong to this account on another PC. */
+  releaseLeftoverUploadLock(): Promise<void> {
     return this.queue.run(async () => {
       const current = await readLock(this.deps.client)
-      if (!current?.lock || !isOwnLock(current.lock, this.deps.login)) return false
-      this.held = { lock: current.lock, sha: current.sha }
-      return true
+      const lock = current?.lock
+      if (!current || !lock || !isOwnLock(lock, this.deps.login) || lock.radminIp !== NO_SERVER_ADDRESS) return
+      if (!isLockStale(lock, this.deps.client.serverNow())) return
+      await deleteRepoFile(this.deps.client, { ...LOCK_LOCATION, sha: current.sha, message: RELEASE_MESSAGE })
     })
   }
 
@@ -199,3 +212,11 @@ export class HostLease {
     }
   }
 }
+
+/** A stale heartbeat may only mean the host lost internet while still serving over Radmin, so the port is probed. */
+export const createGroupLease = (client: GitHubClient, login: string): HostLease =>
+  new HostLease({
+    client,
+    login,
+    isServing: async (lock) => lock.radminIp !== NO_SERVER_ADDRESS && (await isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS))
+  })

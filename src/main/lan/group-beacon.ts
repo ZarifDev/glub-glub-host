@@ -57,6 +57,17 @@ export class GroupBeacon {
     this.repeatActive()
   }
 
+  /** False while the port is not bound, e.g. before the Radmin adapter is up: nothing is heard or sent. */
+  get isListening(): boolean {
+    return this.isBound
+  }
+
+  /** Lowercase logins of members whose app announces this group on the Radmin network right now. */
+  onlineLogins(repo: WorldRepo): Set<string> {
+    const announcers = this.announcements.values().filter((group) => isSameRepo(group.repo, repo))
+    return new Set(announcers.flatMap((group) => (group.login ? [group.login.toLowerCase()] : [])))
+  }
+
   isOwnerOnline(repo: WorldRepo): boolean {
     return summarizeNearbyGroups(this.announcements.values()).some((group) => group.isOwnerOnline && isSameRepo(group.repo, repo))
   }
@@ -115,8 +126,8 @@ export class GroupBeacon {
   private repeatActive(): void {
     const group = this.announced
     if (group) {
-      const { repo, radminNetwork, playerName, isOwner } = group
-      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner })
+      const { repo, radminNetwork, playerName, isOwner, login } = group
+      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner, login })
     }
     if (this.pendingRequest) {
       const { repo, request } = this.pendingRequest
@@ -139,8 +150,8 @@ export class GroupBeacon {
     const message = parseBeaconMessage(packet)
     if (!message || message.senderId === this.senderId) return
     if (message.kind === 'announce') {
-      const { radminNetwork, playerName, isOwner } = message
-      this.announcements.set(message.senderId, { repo: messageRepo(message), radminNetwork, playerName, isOwner })
+      const { radminNetwork, playerName, isOwner, login } = message
+      this.announcements.set(message.senderId, { repo: messageRepo(message), radminNetwork, playerName, isOwner, login })
     }
     if (message.kind === 'join-request') this.receiveJoinRequest(message)
     if (message.kind === 'join-answer') this.receiveJoinAnswer(message)

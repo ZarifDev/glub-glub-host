@@ -4,9 +4,24 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { gitBlobSha } from '../github/git-blob-sha'
 import { HashCache } from './hash-cache'
-import { diskFile } from './local-files'
+import { diskFile, type LocalFile } from './local-files'
+
+const fileWith = (text: string, mtimeMs: number): LocalFile => {
+  const content = Buffer.from(text)
+  return { size: content.length, mtimeMs, read: async () => content }
+}
 
 describe('HashCache', () => {
+  it('tells a singleplayer edit from a touch that kept the content', async () => {
+    const cache = new HashCache()
+    cache.remember('world/level.dat', fileWith('mundo', 1), gitBlobSha(Buffer.from('mundo')))
+    expect(await cache.isUnchanged(new Map([['world/level.dat', fileWith('mundo', 2)]]))).toBe(true)
+    expect(await cache.isUnchanged(new Map([['world/level.dat', fileWith('MUNDO', 3)]]))).toBe(false)
+    expect(await cache.isUnchanged(new Map())).toBe(false)
+    const added = new Map([['world/level.dat', fileWith('mundo', 2)], ['world/stats/a.json', fileWith('{}', 2)]])
+    expect(await cache.isUnchanged(added)).toBe(false)
+  })
+
   it('does not read a file whose size and mtime are unchanged', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'hash-cache-')), 'r.0.0.mca')
     await writeFile(path, 'antes')

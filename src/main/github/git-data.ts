@@ -29,7 +29,7 @@ interface TreeResponse {
 /** Undefined while the branch does not exist; GitHub answers 409 for a repository without commits. */
 export async function readBranchHead(client: GitHubClient, branch: string, signal: AbortSignal): Promise<string | undefined> {
   try {
-    const ref = await client.requestJson<{ object: { sha: string } }>('GET', `/git/ref/heads/${branch}`, { signal })
+    const ref = await client.requestJson<{ object: { sha: string } }>('GET', `/git/ref/heads/${branch}`, { signal, isConditional: true })
     return ref.object.sha
   } catch (error) {
     if (hasStatus(error, HttpStatus.notFound, HttpStatus.conflict)) return undefined
@@ -45,6 +45,14 @@ export async function readCommitTree(client: GitHubClient, commitSha: string, si
     if (entry.type === 'blob') blobs.set(entry.path, { sha: entry.sha, size: entry.size ?? 0 })
   }
   return { treeSha: tree.sha, blobs }
+}
+
+interface CommitResponse {
+  author: { name: string; date: string }
+}
+
+export async function readCommitAuthor(client: GitHubClient, commitSha: string, signal: AbortSignal): Promise<{ name: string; date: string }> {
+  return (await client.requestJson<CommitResponse>('GET', `/git/commits/${commitSha}`, { signal })).author
 }
 
 export function downloadBlob(client: GitHubClient, sha: string, signal: AbortSignal): Promise<Buffer> {

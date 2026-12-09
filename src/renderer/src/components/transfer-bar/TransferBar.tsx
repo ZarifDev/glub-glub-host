@@ -1,5 +1,6 @@
 import type { TransferProgress } from '../../../../shared/contract'
 import { formatTransferred } from '../../format/format-bytes'
+import { formatRemaining } from '../../format/format-remaining'
 import { formatSpeed } from '../../format/format-speed'
 import { useTransferSpeed } from '../../hooks/use-transfer-speed'
 import './transfer-bar.css'
@@ -20,7 +21,11 @@ export function TransferBar({ progress }: { progress?: TransferProgress }) {
       {hasTotal && (
         <p className="transfer-bar-caption">
           <span>{formatTransferred(progress.doneBytes, progress.totalBytes)}</span>
-          {speed !== undefined && <span>{formatSpeed(speed)}</span>}
+          {speed !== undefined && speed > 0 && (
+            <span>
+              {formatSpeed(speed)} · {formatRemaining((progress.totalBytes - progress.doneBytes) / speed)}
+            </span>
+          )}
         </p>
       )}
     </div>

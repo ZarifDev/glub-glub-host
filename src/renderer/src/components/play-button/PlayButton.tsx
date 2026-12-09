@@ -19,7 +19,7 @@ export function PlayButton({ status, isPlayBlocked, isActionBusy, onPlay, onStop
   const { isCopied, copy } = useCopy()
   const isBusy = isActionBusy || BUSY_PHASES.includes(status.phase)
 
-  if (status.phase === 'remote-host' && status.host) {
+  if (status.phase === 'remote-host' && status.host?.radminIp) {
     const address = status.host.radminIp
     return <Button label={isCopied ? 'Copiado' : 'Copiar endereço'} icon={faCopy} onClick={() => void copy(address)} />
   }

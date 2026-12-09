@@ -5,6 +5,7 @@ export interface AnnouncedGroup {
   radminNetwork: string
   playerName: string
   isOwner: boolean
+  login?: string
 }
 
 const groupKey = ({ owner, name }: WorldRepo): string => `${owner}/${name}`.toLowerCase()
