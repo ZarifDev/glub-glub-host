@@ -1,9 +1,11 @@
 import { totalmem } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
+import type { GroupSettings, HostLock, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
+import type { HostRoute } from '../network/host-route'
+import type { ServerAddress } from '../network/server-address'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { readJsonIfExists } from '../storage/stored-file'
 import { isUnsendableWorld, WorldSync } from '../sync/world-sync'
@@ -34,6 +36,8 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
   'out-of-memory': 'Memória insuficiente para o servidor'
 }
 const STOP_REQUESTED = new Error('Parado')
+/** The host's own Minecraft reaches its server here on any network. */
+const OWN_SERVER_ADDRESS = 'localhost'
 
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
@@ -52,7 +56,9 @@ export interface PlaySessionDeps {
   isAutoSyncEnabled(): Promise<boolean>
   publishStatus(status: SessionStatus): void
   publishSyncStatus(status: SyncStatus): void
-  waitForRadminIp(signal: AbortSignal): Promise<string>
+  findServerAddress(signal: AbortSignal): Promise<ServerAddress>
+  openRouteToHost(lock: HostLock): HostRoute | undefined
+  isNetworkPeerOnline(ip: string): boolean
   ensureRuntime(
     minecraftVersion: string,
     onProgress: (progress: TransferProgress, message: string) => void,
@@ -105,7 +111,7 @@ export class PlaySession {
 
   constructor(private readonly deps: PlaySessionDeps) {
     const client = GitHubClient.forRepo(deps.repo, deps.credentials)
-    this.lease = createGroupLease(client, deps.login)
+    this.lease = createGroupLease(client, deps.login, deps.isNetworkPeerOnline)
     this.worldSync = new WorldSync({
       client,
       serverDir: deps.serverDir,
@@ -117,7 +123,7 @@ export class PlaySession {
         onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_GITHUB_MESSAGE })
       }
     })
-    this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view) })
+    this.watch = new RemoteHostWatch({ lease: this.lease, openRouteToHost: deps.openRouteToHost, onChange: (view) => this.showRemote(view) })
     this.autoSync = new AutoSync({
       worldSync: this.worldSync,
       lease: this.lease,
@@ -208,9 +214,9 @@ export class PlaySession {
   private async prepareAndHost(signal: AbortSignal): Promise<void> {
     await this.deps.killOrphanServer()
     if (await isWorldOpen(await this.deps.resolveWorldDir())) throw new Error(WORLD_OPEN_MESSAGE)
-    const radminIp = await this.deps.waitForRadminIp(signal)
+    const { ip, network } = await this.deps.findServerAddress(signal)
     const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
-    const claim = await this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld })
+    const claim = await this.lease.claim({ playerName: this.deps.playerName, serverIp: ip, network, hasUnsentWorld })
     if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true })
     this.lease.startHeartbeat(() => this.onLeaseLost())
     signal.throwIfAborted()
@@ -455,7 +461,8 @@ export class PlaySession {
       ...fields,
       host: remote?.lock ?? ownHost,
       players: remote ? remote.players : [...this.players],
-      isHostReachable: remote?.isReachable
+      isHostReachable: remote?.isReachable,
+      serverAddress: remote ? remote.joinAddress : ownHost && OWN_SERVER_ADDRESS
     })
   }
 }

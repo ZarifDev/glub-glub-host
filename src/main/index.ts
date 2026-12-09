@@ -5,7 +5,7 @@ import { IpcChannel } from '../shared/ipc-channels'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
-import { getProfilePath, getServerDir, getTokenPath } from './app/app-paths'
+import { getEasyTierCorePath, getProfilePath, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
@@ -18,18 +18,21 @@ import { GroupService } from './group/group-service'
 import { registerIpc } from './ipc/register-ipc'
 import { RendererEvents } from './ipc/renderer-events'
 import { GroupBeacon } from './lan/group-beacon'
+import { killOrphanNetwork } from './network/core-process'
+import { openRouteToHost } from './network/host-route'
+import { findOwnServerAddress } from './network/server-address'
+import { networkMembershipOf, VirtualNetwork, type NetworkMembership } from './network/virtual-network'
 import { killOrphanServer } from './session/minecraft/orphan-server'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
 import { syncPathsFor } from './sync/sync-paths'
-import { waitForRadminIp } from './setup/radmin'
 import { ensureRuntime } from './setup/server-jar'
 import { pathExists } from './storage/stored-file'
 import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
-import { isOwnedBy } from '../shared/world-repo'
+import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
 
 const MS_PER_MINUTE = 60_000
 
@@ -54,7 +57,15 @@ function startApp(): void {
 
   const profiles = new ProfileStore({ path: getProfilePath(), onChange: (profile) => void applyProfile(profile) })
   const loginFlow = new LoginFlow({ profiles, tokens: new TokenStore(getTokenPath()) })
-  const firewall = { hasRules: () => profiles.hasFirewallRules(), markRules: () => profiles.markFirewallRules() }
+  const firewall = {
+    rulesVersion: () => profiles.firewallRulesVersion(),
+    markRules: (version: number) => profiles.markFirewallRules(version),
+    networkCorePath: getEasyTierCorePath()
+  }
+  let firewallRules: Promise<void> | undefined
+  const ensureFirewall = (): Promise<void> => (firewallRules ??= ensureFirewallRules(firewall))
+  const network = new VirtualNetwork()
+  let latestNetworkMembership: NetworkMembership | undefined
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
   const readSettings = async () => (await profiles.load()).settings
@@ -74,9 +85,11 @@ function startApp(): void {
         readSyncIntervalMs: async () => (await readSettings()).syncIntervalMinutes * MS_PER_MINUTE,
         isAutoSyncEnabled: async () => (await readSettings()).isAutoSyncEnabled,
         ...publishers,
-        waitForRadminIp,
+        findServerAddress: (signal) => findOwnServerAddress(group, network, signal),
+        openRouteToHost: (lock) => openRouteToHost(lock, group.network ? network : undefined),
+        isNetworkPeerOnline: (ip) => network.isPeerOnline(ip),
         ensureRuntime,
-        ensureFirewallRules: () => ensureFirewallRules(firewall),
+        ensureFirewallRules: ensureFirewall,
         killOrphanServer
       })
   })
@@ -90,6 +103,7 @@ function startApp(): void {
   const groups = new GroupService({
     profiles,
     beacon,
+    network,
     loadCredentials: () => loginFlow.loadCredentials(),
     logout: () => loginFlow.logout(),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
@@ -115,6 +129,18 @@ function startApp(): void {
     const credentials = await loginFlow.loadCredentials()
     groups.applyProfile(profile, credentials)
     sessions.attach(membershipOf(profile, credentials))
+    joinGroupNetwork(profile).catch((error) => console.warn('Rede do grupo não iniciada', error))
+  }
+
+  /**
+   * The firewall prompt comes first, so Windows does not ask on its own when the core starts listening.
+   * A profile change while the prompt is open wins over the one that waited for it.
+   */
+  async function joinGroupNetwork(profile: LocalProfile): Promise<void> {
+    const membership = networkMembershipOf(profile)
+    latestNetworkMembership = membership
+    if (membership) await ensureFirewall()
+    if (latestNetworkMembership === membership) network.join(membership)
   }
 
   registerIpc({
@@ -125,6 +151,10 @@ function startApp(): void {
     sessions,
     autoUpdate,
     worldLocation,
+    checks: {
+      readActiveGroup: async () => findActiveGroup(await profiles.load()),
+      readOwnNetworkIp: () => network.ownIp
+    },
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo))
   })
 
@@ -145,6 +175,7 @@ function startApp(): void {
     })
     events.send(IpcChannel.joinState, IDLE_JOIN_STATE)
     await killOrphanServer().catch((error) => console.warn('Servidor antigo não encerrado', error))
+    await killOrphanNetwork().catch((error) => console.warn('Rede antiga não encerrada', error))
     beacon.start()
     const profile = await profiles.load()
     applyLoginItem(profile.settings.opensAtLogin)
@@ -155,7 +186,7 @@ function startApp(): void {
     await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
   }
 
-  /** Windows sign-in: no window, tray or LAN beacon; one pass over every group, then the process exits. */
+  /** Windows sign-in: no window, tray, LAN beacon or network; one pass over every group, then the process exits. */
   async function syncAtLoginThenQuit(): Promise<void> {
     const abort = new AbortController()
     const done = syncAllGroupsOnce({ profiles, loginFlow, worldLocation }, abort.signal).catch((error: unknown) => {
@@ -176,6 +207,7 @@ function startApp(): void {
 
   app.on('will-quit', () => {
     beacon.close()
+    network.close()
     sessions.killServer()
   })
 

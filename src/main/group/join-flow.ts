@@ -1,4 +1,4 @@
-import type { Group, JoinRequest, JoinState, JoinWaitReason, WorldRepo } from '../../shared/contract'
+import type { Group, JoinRequest, JoinState, WorldRepo } from '../../shared/contract'
 import { isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { claimAccess } from './collaborators'
@@ -11,8 +11,6 @@ export interface JoinFlowDeps {
   request: JoinRequest
   sendJoinRequest(repo: WorldRepo, request: JoinRequest): void
   stopJoinRequest(): void
-  isOwnerOnline(repo: WorldRepo): boolean
-  isBeaconListening(): boolean
   publishJoinState(state: JoinState): void
   onJoined(group: Group): Promise<void>
 }
@@ -74,9 +72,9 @@ export class JoinFlow {
     if (!summary) return undefined
     const repo = { owner: summary.owner, name: summary.name }
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, this.deps.credentials))
-    const network = settings ?? run.inviteGroup
-    if (!network) return undefined
-    return { ...repo, radminNetwork: network.radminNetwork, radminPassword: network.radminPassword }
+    const source = settings ?? run.inviteGroup
+    if (!source) return undefined
+    return { ...repo, radminNetwork: source.radminNetwork, radminPassword: source.radminPassword, network: settings?.network }
   }
 
   private async join(run: JoinRun, group: Group): Promise<void> {
@@ -86,13 +84,9 @@ export class JoinFlow {
   }
 
   private publishWaiting(run: JoinRun): void {
-    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, waitReason: this.findWaitReason(run) })
-  }
-
-  private findWaitReason(run: JoinRun): JoinWaitReason | undefined {
-    if (run.hasGitHubFailed) return 'github-unreachable'
-    if (!this.deps.isBeaconListening()) return 'radmin-unavailable'
-    return this.deps.isOwnerOnline(run.repo) ? undefined : 'owner-offline'
+    // The owner may not hear the request (it only travels over Radmin), so they add the login in the app.
+    const waitReason = run.hasGitHubFailed ? 'github-unreachable' : undefined
+    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, waitReason })
   }
 
   private stopRun(): void {

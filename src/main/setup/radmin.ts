@@ -29,7 +29,7 @@ async function findRadminExecutable(): Promise<string | undefined> {
   return undefined
 }
 
-export async function isRadminInstalled(): Promise<boolean> {
+async function isRadminInstalled(): Promise<boolean> {
   return (await findRadminExecutable()) !== undefined
 }
 

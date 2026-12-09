@@ -26,9 +26,11 @@ export interface StoredLock {
   sha: string
 }
 
-export type LockFields = Pick<HostLock, 'playerName' | 'radminIp' | 'hasUnsentWorld'>
+export type LockFields = Pick<HostLock, 'playerName' | 'hasUnsentWorld' | 'network'> & { serverIp: string }
 
 export type ClaimResult = { kind: 'claimed' } | { kind: 'taken'; lock: HostLock }
+
+export const serverIpOf = (lock: HostLock): string => lock.serverIp ?? lock.radminIp
 
 const isOwnLock = (lock: HostLock, login: string): boolean => lock.login.toLowerCase() === login.toLowerCase()
 
@@ -66,7 +68,7 @@ export async function assertNoActiveHost(client: GitHubClient): Promise<void> {
 export interface HostLeaseDeps {
   client: GitHubClient
   login: string
-  /** A stale heartbeat may only mean the host lost internet while still serving over Radmin. */
+  /** A stale heartbeat may only mean the host lost GitHub while still serving over its network. */
   isServing(lock: HostLock): Promise<boolean>
 }
 
@@ -125,7 +127,7 @@ export class HostLease {
     return this.queue.run(async () => {
       const current = await readLock(this.deps.client)
       const lock = current?.lock
-      if (!current || !lock || !isOwnLock(lock, this.deps.login) || lock.radminIp !== NO_SERVER_ADDRESS) return
+      if (!current || !lock || !isOwnLock(lock, this.deps.login) || serverIpOf(lock) !== NO_SERVER_ADDRESS) return
       if (!isLockStale(lock, this.deps.client.serverNow())) return
       await deleteRepoFile(this.deps.client, { ...LOCK_LOCATION, sha: current.sha, message: RELEASE_MESSAGE })
     })
@@ -174,12 +176,12 @@ export class HostLease {
   }
 
   private buildLock(fields: LockFields): HostLock {
-    return { ...fields, login: this.deps.login, heartbeatAt: this.deps.client.serverNow().toISOString() }
+    return { ...fields, radminIp: fields.serverIp, login: this.deps.login, heartbeatAt: this.deps.client.serverNow().toISOString() }
   }
 
   private async rewrite(change: Partial<LockFields>): Promise<boolean> {
     for (let attempt = 1; attempt <= CLAIM_ATTEMPTS && this.held; attempt++) {
-      const lock = this.buildLock({ ...this.held.lock, ...change })
+      const lock = this.buildLock({ ...this.held.lock, serverIp: serverIpOf(this.held.lock), ...change })
       const sha = await this.writeLock(lock, this.held.sha)
       if (sha) {
         this.held = { lock, sha }
@@ -213,10 +215,14 @@ export class HostLease {
   }
 }
 
-/** A stale heartbeat may only mean the host lost internet while still serving over Radmin, so the port is probed. */
-export const createGroupLease = (client: GitHubClient, login: string): HostLease =>
-  new HostLease({
-    client,
-    login,
-    isServing: async (lock) => lock.radminIp !== NO_SERVER_ADDRESS && (await isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS))
-  })
+async function isServing(lock: HostLock, isNetworkPeerOnline: (ip: string) => boolean): Promise<boolean> {
+  const ip = serverIpOf(lock)
+  if (ip === NO_SERVER_ADDRESS) return false
+  // Without a TUN device the virtual IP cannot be probed; the host's node still in the network stands in for its server.
+  if (lock.network === 'easytier') return isNetworkPeerOnline(ip)
+  return isPortOpen(ip, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS)
+}
+
+/** A stale heartbeat may only mean the host lost GitHub while still serving, so the host is looked for on its network. */
+export const createGroupLease = (client: GitHubClient, login: string, isNetworkPeerOnline: (ip: string) => boolean): HostLease =>
+  new HostLease({ client, login, isServing: (lock) => isServing(lock, isNetworkPeerOnline) })

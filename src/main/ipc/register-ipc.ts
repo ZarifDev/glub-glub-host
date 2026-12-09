@@ -12,7 +12,7 @@ import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
 import type { SessionController } from '../session/session-controller'
 import { changeAutoSync, changeBackupLimit, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
-import { runChecks } from '../setup/checks'
+import { runChecks, type CheckDeps } from '../setup/checks'
 import { openRadmin } from '../setup/radmin'
 import { listMinecraftVersions } from '../setup/version-manifest'
 import { pathExists } from '../storage/stored-file'
@@ -33,6 +33,7 @@ export interface IpcDeps {
   sessions: SessionController
   autoUpdate: AutoUpdate
   worldLocation: WorldLocation
+  checks: CheckDeps
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
 }
 
@@ -118,7 +119,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
   ipcMain.handle(IpcChannel.forceReleaseLock, () => groups.forceReleaseLock())
 
-  ipcMain.handle(IpcChannel.runChecks, () => runChecks())
+  ipcMain.handle(IpcChannel.runChecks, () => runChecks(deps.checks))
   ipcMain.handle(IpcChannel.play, () => sessions.play())
   ipcMain.handle(IpcChannel.stop, () => sessions.stop())
   ipcMain.handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())

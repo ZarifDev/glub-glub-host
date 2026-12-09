@@ -43,7 +43,8 @@ function passOnce(group: Group, account: Account, deps: LoginSyncDeps, signal: A
   return runSyncPass(
     {
       worldSync,
-      lease: createGroupLease(client, account.login),
+      // The app's network never runs at Windows sign-in, so no host is seen on it.
+      lease: createGroupLease(client, account.login, () => false),
       playerName: account.profile.playerName,
       isWorldOpen: async () => isWorldOpen(await resolveWorldDir()),
       onAction: () => undefined

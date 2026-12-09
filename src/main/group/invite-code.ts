@@ -4,8 +4,8 @@ const INVITE_PREFIX = 'ggh1.'
 const INVALID_MESSAGE = 'Código de convite inválido'
 const missingFieldMessage = (label: string): string => `Convite sem ${label}`
 
-/** The world folder is chosen per PC, so it never travels in an invite. */
-type InvitedGroup = Omit<Group, 'worldFolder'>
+/** The world folder is chosen per PC and the EasyTier network is read from the repository after the owner adds the login. */
+type InvitedGroup = Pick<Group, 'owner' | 'name' | 'radminNetwork' | 'radminPassword'>
 
 const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',
