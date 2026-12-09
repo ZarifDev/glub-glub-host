@@ -1,10 +1,11 @@
 import { join } from 'node:path'
 import { PARTIAL_FILE_SUFFIX } from '../storage/stored-file'
+import { SESSION_LOCK_FILE } from '../world/world-files'
 
 /** App-private state lives inside the server folder but never travels to the repository. */
 const APP_STATE_FOLDER = '.glub-glub-host'
 const IGNORED_ROOT_ENTRIES = new Set([APP_STATE_FOLDER, 'server.jar', 'eula.txt', 'logs', 'libraries', 'versions', 'cache', 'crash-reports'])
-const IGNORED_FILE_NAMES = new Set(['session.lock'])
+const IGNORED_FILE_NAMES = new Set([SESSION_LOCK_FILE])
 
 export interface SyncPaths {
   syncState: string

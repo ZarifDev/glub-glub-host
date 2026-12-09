@@ -7,6 +7,7 @@ import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { readJsonIfExists } from '../storage/stored-file'
 import { WorldChangedError, WorldSync } from '../sync/world-sync'
+import { isWorldOpen } from '../world/world-lock'
 import { HostLease } from './host-lease'
 import { serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
@@ -28,6 +29,7 @@ const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo ausente'
 const LEASE_LOST_MESSAGE = 'Outro jogador assumiu o servidor'
 const UNSENT_KEPT_MESSAGE = 'Mundo guardado, envio pendente'
 const CRASH_MESSAGE = 'O servidor fechou sozinho'
+const WORLD_OPEN_MESSAGE = 'Feche o mundo no Minecraft antes'
 const FAILURE_MESSAGES: Record<ServerFailure, string> = {
   'port-in-use': 'A porta do servidor está em uso',
   'out-of-memory': 'Memória insuficiente para o servidor'
@@ -45,6 +47,8 @@ export interface PlaySessionDeps {
   login: string
   playerName: string
   serverDir: string
+  resolveWorldDir(): Promise<string>
+  readBackupLimit(): Promise<number>
   publishStatus(status: SessionStatus): void
   waitForRadminIp(signal: AbortSignal): Promise<string>
   ensureRuntime(
@@ -106,6 +110,8 @@ export class PlaySession {
     this.worldSync = new WorldSync({
       client,
       serverDir: deps.serverDir,
+      resolveWorldDir: deps.resolveWorldDir,
+      readBackupLimit: deps.readBackupLimit,
       playerName: deps.playerName,
       listener: {
         onProgress: (progress) => this.showTransfer({ progress }),
@@ -166,6 +172,8 @@ export class PlaySession {
   }
 
   private async prepareAndHost(signal: AbortSignal): Promise<void> {
+    await this.deps.killOrphanServer()
+    if (await isWorldOpen(await this.deps.resolveWorldDir())) throw new Error(WORLD_OPEN_MESSAGE)
     const radminIp = await this.deps.waitForRadminIp(signal)
     const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
     const claim = await this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld })
@@ -197,10 +205,10 @@ export class PlaySession {
   }
 
   private async startServer(runtime: RuntimePaths, isPortRetry: boolean): Promise<void> {
-    await this.deps.killOrphanServer()
+    const worldDir = await this.deps.resolveWorldDir()
     await this.worldSync.markServerStarted()
     const server = new MinecraftServerProcess(
-      { runtime, memoryMb: serverMemoryMb(totalmem()), serverDir: this.deps.serverDir },
+      { runtime, memoryMb: serverMemoryMb(totalmem()), serverDir: this.deps.serverDir, worldDir },
       (event) => this.onServerEvent(event)
     )
     const run: HostingRun = {

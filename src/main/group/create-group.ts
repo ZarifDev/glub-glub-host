@@ -7,6 +7,7 @@ import { fetchRepoSummary, toRepoSummary, type RepoResponse } from '../github/re
 import { isLockHeld, readLock } from '../session/host-lease'
 import { HashCache } from '../sync/hash-cache'
 import { inMemoryFile, listLocalFiles } from '../sync/local-files'
+import { pickFreeName } from '../storage/pick-free-name'
 import { pushFiles, type SyncListener } from '../sync/world-sync'
 import {
   encodeGroupSettings,
@@ -19,7 +20,6 @@ import {
 } from './repo-layout'
 
 const REPOS_PER_PAGE = 100
-const FIRST_NAME_SUFFIX = 2
 const NEW_REPO_DESCRIPTION = 'Mundo do Glub Glub Host'
 const SETTINGS_COMMIT_MESSAGE = 'Configuração do grupo'
 const LOCK_COMMIT_MESSAGE = 'Trava do servidor'
@@ -34,17 +34,6 @@ const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo não encontrada'
 const IMPORT_LISTENER: SyncListener = {
   onProgress: () => undefined,
   onRateLimitWait: () => console.info('Importação aguardando o GitHub')
-}
-
-const repoNameCandidate = (name: string, attempt: number): string =>
-  attempt < FIRST_NAME_SUFFIX ? name : `${name}-${attempt}`
-
-/** The first of name, name-2, name-3… that is still free. */
-export async function pickFreeRepoName(name: string, isTaken: (candidate: string) => Promise<boolean>): Promise<string> {
-  for (let attempt = 1; ; attempt++) {
-    const candidate = repoNameCandidate(name, attempt)
-    if (!(await isTaken(candidate))) return candidate
-  }
 }
 
 export async function listWorldRepos(credentials: GitHubCredentials): Promise<WorldRepo[]> {
@@ -63,7 +52,7 @@ export async function listWorldRepos(credentials: GitHubCredentials): Promise<Wo
 }
 
 async function createWorldRepo(name: string, login: string, credentials: GitHubCredentials): Promise<WorldRepo> {
-  const freeName = await pickFreeRepoName(name, async (candidate) =>
+  const freeName = await pickFreeName(name, async (candidate) =>
     (await fetchRepoSummary(GitHubClient.forRepo({ owner: login, name: candidate }, credentials))) !== undefined
   )
   const repo = await new GitHubClient(credentials).requestJson<RepoResponse>('POST', '/user/repos', {

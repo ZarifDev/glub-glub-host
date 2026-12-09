@@ -11,6 +11,7 @@ import { SelectRow } from '../../components/select-row/SelectRow'
 import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
 import { TransferBar } from '../../components/transfer-bar/TransferBar'
 import { useAsyncAction } from '../../hooks/use-async-action'
+import { lastPathSegment } from '../../format/last-path-segment'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 import './create-group-screen.css'
 import { generateNetworkSuffix, generateRadminPassword } from './generate-radmin-password'
@@ -23,7 +24,6 @@ interface CreateGroupScreenProps {
 }
 
 const repoValue = (repo: WorldRepo): string => `${repo.owner}/${repo.name}`
-const lastPathSegment = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 
 export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps) {
   const [typedName, setTypedName] = useState('')
@@ -44,7 +44,11 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
   const minecraftVersion = chosenVersion ?? versions.value?.[0]
   const isComplete = groupName.trim() !== '' && radminNetwork.trim() !== '' && radminPassword !== '' && minecraftVersion !== undefined
 
-  const pickWorld = () => run(async () => setWorldFolder((await hostApi.pickWorldFolder()) ?? worldFolder))
+  const pickWorld = () =>
+    run(async () => {
+      const picked = await hostApi.pickWorldFolder()
+      if (picked) setWorldFolder(picked)
+    })
   const create = () =>
     run(async () => {
       const inviteCode = await hostApi.createGroup({

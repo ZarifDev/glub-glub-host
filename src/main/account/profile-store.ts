@@ -1,6 +1,6 @@
 import { rename } from 'node:fs/promises'
-import type { Group, LocalProfile } from '../../shared/contract'
-import { EMPTY_PROFILE } from '../../shared/initial-states'
+import type { Group, LocalProfile, LocalSettings } from '../../shared/contract'
+import { DEFAULT_SETTINGS, EMPTY_PROFILE } from '../../shared/initial-states'
 import { SerialQueue } from '../storage/serial-queue'
 import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
 import { migrateLegacyGroup } from './legacy-profile'
@@ -10,7 +10,8 @@ const UNREADABLE_BACKUP_SUFFIX = '.bak'
 
 type StoredGroup = Omit<Group, 'radminPassword'> & { encryptedRadminPassword: string }
 
-interface StoredProfile extends Omit<LocalProfile, 'groups'> {
+interface StoredProfile extends Omit<LocalProfile, 'groups' | 'settings'> {
+  settings?: Partial<LocalSettings>
   groups?: StoredGroup[]
   group?: StoredGroup
   hasFirewallRules?: boolean
@@ -34,9 +35,14 @@ function toStored({ groups, ...rest }: LocalProfile, hasFirewallRules: boolean):
 }
 
 function fromStored(stored: StoredProfile): LocalProfile {
-  const { groups: _groups, group: _group, hasFirewallRules: _hasFirewallRules, activeGroup: _activeGroup, ...rest } = stored
+  const { groups: _groups, group: _group, hasFirewallRules: _hasFirewallRules, activeGroup: _activeGroup, settings, ...rest } = stored
   const migrated = migrateLegacyGroup(stored)
-  return { ...rest, groups: migrated.groups.map(fromStoredGroup), activeGroup: migrated.activeGroup }
+  return {
+    ...rest,
+    groups: migrated.groups.map(fromStoredGroup),
+    activeGroup: migrated.activeGroup,
+    settings: { ...DEFAULT_SETTINGS, ...settings }
+  }
 }
 
 export class ProfileStore {

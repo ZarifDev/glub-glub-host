@@ -1,5 +1,6 @@
 import { faCircle, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import type { NearbyGroup, WorldRepo } from '../../../../shared/contract'
+import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { IconBadge } from '../icon-badge/IconBadge'
 import { ListGroup } from '../list-group/ListGroup'
 import { ListRow } from '../list-row/ListRow'
@@ -35,7 +36,7 @@ export function NearbyGroupList({ groups, isBusy, onJoin }: NearbyGroupListProps
 
 function FeaturedGroup({ group, isBusy, onJoin }: { group: NearbyGroup; isBusy: boolean; onJoin: (repo: WorldRepo) => void }) {
   return (
-    <button className="featured-group" disabled={isBusy} onClick={() => onJoin(group.repo)}>
+    <button className="featured-group" type="button" disabled={isBusy} onMouseDown={skipMouseFocus} onClick={() => onJoin(group.repo)}>
       {isBusy ? <Spinner className="tone-accent" /> : <IconBadge icon={faUserGroup} tone={group.isOwnerOnline ? 'success' : 'muted'} />}
       <span className="featured-group-name">{group.repo.name}</span>
       <span className="featured-group-owner">{describeOwner(group)}</span>

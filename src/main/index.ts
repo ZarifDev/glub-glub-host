@@ -1,6 +1,6 @@
 import { app, Menu, type BrowserWindow } from 'electron'
 import { rm } from 'node:fs/promises'
-import type { LocalProfile } from '../shared/contract'
+import type { LocalProfile, WorldRepo } from '../shared/contract'
 import { IDLE_JOIN_STATE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
 import { LoginFlow } from './account/login-flow'
@@ -21,6 +21,17 @@ import { membershipOf, SessionController } from './session/session-controller'
 import { syncPathsFor } from './sync/sync-paths'
 import { waitForRadminIp } from './setup/radmin'
 import { ensureRuntime } from './setup/server-jar'
+import { pathExists } from './storage/stored-file'
+import { moveFolder } from './world/move-folder'
+import { detectSavesDir, diskEnvironment } from './world/saves-dir'
+import { WorldLocation } from './world/world-location'
+
+async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
+  const source = getServerDir(from)
+  const target = getServerDir(to)
+  if (source === target || !(await pathExists(source))) return
+  await moveFolder(source, target)
+}
 
 function startApp(): void {
   let mainWindow: BrowserWindow | undefined
@@ -29,6 +40,7 @@ function startApp(): void {
   const profiles = new ProfileStore({ path: getProfilePath(), onChange: (profile) => void applyProfile(profile) })
   const loginFlow = new LoginFlow({ profiles, tokens: new TokenStore(getTokenPath()) })
   const firewall = { hasRules: () => profiles.hasFirewallRules(), markRules: () => profiles.markFirewallRules() }
+  const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
@@ -39,6 +51,8 @@ function startApp(): void {
         login: account.login,
         playerName: profile.playerName,
         serverDir: getServerDir(group),
+        resolveWorldDir: () => worldLocation.resolveWorldDir(group),
+        readBackupLimit: async () => (await profiles.load()).settings.backupLimit,
         publishStatus,
         waitForRadminIp,
         ensureRuntime,
@@ -60,7 +74,8 @@ function startApp(): void {
     logout: () => loginFlow.logout(),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     isSessionActive: () => sessions.isActive,
-    resetSyncState: (repo) => rm(syncPathsFor(getServerDir(repo)).syncState, { force: true })
+    resetSyncState: (repo) => rm(syncPathsFor(getServerDir(repo)).syncState, { force: true }),
+    moveLocalGroup: moveServerDir
   })
 
   const autoUpdate = new AutoUpdate({
@@ -75,7 +90,7 @@ function startApp(): void {
     sessions.attach(membershipOf(profile, credentials))
   }
 
-  registerIpc({ getWindow: () => mainWindow, profiles, loginFlow, groups, sessions, autoUpdate })
+  registerIpc({ getWindow: () => mainWindow, profiles, loginFlow, groups, sessions, autoUpdate, worldLocation })
 
   app.on('second-instance', () => {
     if (!mainWindow) return
@@ -101,6 +116,7 @@ function startApp(): void {
     await killOrphanServer().catch((error) => console.warn('Servidor antigo não encerrado', error))
     beacon.start()
     await applyProfile(await profiles.load())
+    await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
     autoUpdate.start()
     await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
   }).catch((error) => console.error('Falha ao iniciar', error))

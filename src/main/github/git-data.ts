@@ -2,6 +2,7 @@ import { GitHubClient, hasStatus, isAmbiguousFailure } from './client'
 import { HttpStatus } from './http-status'
 
 const BLOB_MODE = '100644'
+const HEADS_REF_PREFIX = 'refs/heads/'
 const TOO_LARGE_MESSAGE = 'Repositório grande demais para sincronizar'
 
 export interface RemoteBlob {
@@ -93,7 +94,7 @@ export async function createOrphanCommit(
 }
 
 export async function createBranch(client: GitHubClient, branch: string, commitSha: string, signal: AbortSignal): Promise<void> {
-  await client.requestJson('POST', '/git/refs', { body: { ref: `refs/heads/${branch}`, sha: commitSha }, signal })
+  await client.requestJson('POST', '/git/refs', { body: { ref: HEADS_REF_PREFIX + branch, sha: commitSha }, signal })
 }
 
 /** World commits are parentless, so moving the branch is always a forced update. */
@@ -104,4 +105,13 @@ export async function moveBranch(client: GitHubClient, branch: string, commitSha
     if (isAmbiguousFailure(error) && (await readBranchHead(client, branch, signal)) === commitSha) return
     throw error
   }
+}
+
+export async function deleteBranch(client: GitHubClient, branch: string, signal: AbortSignal): Promise<void> {
+  await client.requestJson('DELETE', `/git/refs/heads/${branch}`, { signal })
+}
+
+export async function listBranches(client: GitHubClient, prefix: string, signal: AbortSignal): Promise<string[]> {
+  const refs = await client.requestJson<{ ref: string }[]>('GET', `/git/matching-refs/heads/${prefix}`, { signal })
+  return refs.map(({ ref }) => ref.slice(HEADS_REF_PREFIX.length))
 }

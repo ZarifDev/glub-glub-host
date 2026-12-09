@@ -1,6 +1,7 @@
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { ReactNode } from 'react'
+import { skipMouseFocus } from '../button/skip-mouse-focus'
 import type { Tone } from '../icon-badge/IconBadge'
 import { Spinner } from '../spinner/Spinner'
 import './list-row.css'
@@ -39,7 +40,7 @@ export function ListRow(props: ListRowProps) {
   )
   if (!onClick) return <div className="list-row">{content}</div>
   return (
-    <button className="list-row" disabled={isDisabled || isBusy} onClick={onClick}>
+    <button className="list-row" type="button" disabled={isDisabled || isBusy} onMouseDown={skipMouseFocus} onClick={onClick}>
       {content}
     </button>
   )

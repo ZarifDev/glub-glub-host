@@ -1,6 +1,7 @@
 import { faCubes } from '@fortawesome/free-solid-svg-icons'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
+import { skipMouseFocus } from '../../components/button/skip-mouse-focus'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { IconBadge } from '../../components/icon-badge/IconBadge'
 import { Screen } from '../../components/screen/Screen'
@@ -33,7 +34,7 @@ export function WelcomeScreen({ playerName, onAccepted }: WelcomeScreenProps) {
           <Button label="Entrar com GitHub" isSubmit isBusy={isBusy} />
           <p className="welcome-consent">
             Ao continuar, você aceita o EULA do Minecraft
-            <button className="welcome-consent-link" type="button" onClick={() => void readEula()}>
+            <button className="welcome-consent-link" type="button" onMouseDown={skipMouseFocus} onClick={() => void readEula()}>
               Ler
             </button>
           </p>

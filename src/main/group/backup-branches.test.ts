@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backupBranchName } from './replace-world'
+import { backupBranchName } from './backup-branches'
 
 describe('backupBranchName', () => {
   it('uses the local date and time with zero padding', () => {

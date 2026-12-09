@@ -40,9 +40,11 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, onProfi
   if (group && !groupStep) {
     return (
       <MainScreen
+        key={groupKey}
         group={group}
         groups={profile.groups}
         account={account}
+        settings={profile.settings}
         joinRequests={joinRequests}
         update={update}
         onChooseGroupStep={setGroupStep}

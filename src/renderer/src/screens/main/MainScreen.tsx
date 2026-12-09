@@ -1,16 +1,17 @@
-import { faArrowUpRightFromSquare, faClockRotateLeft, faFolderOpen } from '@fortawesome/free-solid-svg-icons'
+import { faArrowUpRightFromSquare, faClockRotateLeft, faFolderOpen, faGear, faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
-import type { GitHubAccount, Group, GroupFolder, JoinRequest, SessionPhase, UpdateState, WorldRepo } from '../../../../shared/contract'
+import type { GitHubAccount, Group, GroupFolder, JoinRequest, LocalSettings, SessionPhase, UpdateState, WorldRepo } from '../../../../shared/contract'
 import type { GroupStep } from '../../app/ScreenRouter'
 import { hostApi } from '../../app/glub-glub-host'
 import { AccountRow } from '../../components/account-row/AccountRow'
+import { ConfirmRow } from '../../components/confirm-row/ConfirmRow'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { GroupSwitcherList } from '../../components/group-switcher/GroupSwitcherList'
 import { GroupSwitcherTitle } from '../../components/group-switcher/GroupSwitcherTitle'
 import { JoinRequestCard } from '../../components/join-request-card/JoinRequestCard'
-import { LeaveGroupRow } from '../../components/leave-group-row/LeaveGroupRow'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { ListRow } from '../../components/list-row/ListRow'
+import { ManageGroupSection } from '../../components/manage-group-section/ManageGroupSection'
 import { MembersSection } from '../../components/members-section/MembersSection'
 import { PlayButton } from '../../components/play-button/PlayButton'
 import { ProblemList } from '../../components/problem-list/ProblemList'
@@ -24,6 +25,7 @@ import { VersionRow } from '../../components/version-row/VersionRow'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useChecks } from '../../hooks/use-checks'
 import { useSessionStatus } from '../../hooks/use-session-status'
+import { SettingsScreen } from '../settings/SettingsScreen'
 
 const TRANSFER_PHASES: SessionPhase[] = ['downloading', 'saving']
 const SESSION_ACTIVE_PHASES: SessionPhase[] = ['downloading', 'starting', 'hosting', 'saving', 'stopping', 'checking']
@@ -33,14 +35,18 @@ interface MainScreenProps {
   group: Group
   groups: Group[]
   account: GitHubAccount
+  settings: LocalSettings
   joinRequests: JoinRequest[]
   update: UpdateState
   onChooseGroupStep: (step: GroupStep) => void
   onProfileChanged: () => void
 }
 
-export function MainScreen({ group, groups, account, joinRequests, update, onChooseGroupStep, onProfileChanged }: MainScreenProps) {
+/** Keyed by group in the router, so every per-group section starts fresh after a switch. */
+export function MainScreen(props: MainScreenProps) {
+  const { group, groups, account, settings, joinRequests, update, onChooseGroupStep, onProfileChanged } = props
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false)
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const status = useSessionStatus()
   const { checks, refresh } = useChecks(status.phase)
   const { isBusy, errorMessage, run } = useAsyncAction()
@@ -71,8 +77,9 @@ export function MainScreen({ group, groups, account, joinRequests, update, onCho
       onProfileChanged()
     })
 
-  const groupKey = `${group.owner}/${group.name}`
-
+  if (isSettingsOpen) {
+    return <SettingsScreen settings={settings} isSessionActive={isSessionActive} onBack={() => setIsSettingsOpen(false)} />
+  }
   return (
     <Screen
       title={<GroupSwitcherTitle name={group.name} isOpen={isSwitcherOpen} onToggle={() => setIsSwitcherOpen(!isSwitcherOpen)} />}
@@ -109,14 +116,24 @@ export function MainScreen({ group, groups, account, joinRequests, update, onCho
         />
         <ListRow label="Pasta do mundo" trailingIcon={faFolderOpen} onClick={() => void openFolder('world')} />
         <ListRow label="Backups" trailingIcon={faClockRotateLeft} onClick={() => void openFolder('backups')} />
-        <VersionRow key={groupKey} />
+        <VersionRow />
         {isOwner && <ReplaceWorldRow isDisabled={isSessionActive || isBusy} onReplace={(folder) => void replaceWorld(folder)} />}
       </ListGroup>
-      <MembersSection key={groupKey} />
-      <RadminSection key={groupKey} group={group} isOwner={isOwner} isEditBlocked={isSessionActive} onSaved={onProfileChanged} />
+      <MembersSection canRemove={isOwner} isRemoveBlocked={isSessionActive} />
+      <RadminSection group={group} isOwner={isOwner} isEditBlocked={isSessionActive} onSaved={onProfileChanged} />
+      {isOwner && <ManageGroupSection group={group} isBlocked={isSessionActive} onChanged={onProfileChanged} />}
       <ListGroup>
+        <ListRow label="Ajustes" icon={faGear} onClick={() => setIsSettingsOpen(true)} />
         <AccountRow login={account.login} isDisabled={isSessionActive || isBusy} onSwitchAccount={() => void switchAccount()} />
-        <LeaveGroupRow isDisabled={isSessionActive || isBusy} onLeave={() => void leaveGroup()} />
+        {!isOwner && (
+          <ConfirmRow
+            label="Sair do grupo"
+            confirmLabel="Confirmar saída"
+            icon={faRightFromBracket}
+            isDisabled={isSessionActive || isBusy}
+            onConfirm={() => void leaveGroup()}
+          />
+        )}
       </ListGroup>
     </Screen>
   )

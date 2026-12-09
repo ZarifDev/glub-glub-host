@@ -6,6 +6,8 @@ export interface WorldRepo {
 export interface Group extends WorldRepo {
   radminNetwork: string
   radminPassword: string
+  /** Folder name inside the saves folder, chosen the first time the world is needed on this PC. */
+  worldFolder?: string
 }
 
 export interface GroupSettings {
@@ -64,7 +66,7 @@ export interface UpdateState {
 
 export type CheckId = 'radmin' | 'internet'
 export type CheckState = 'ok' | 'missing'
-export type RecoveryAction = 'retry' | 'open-radmin' | 'install-radmin' | 'login'
+export type RecoveryAction = 'retry' | 'open-radmin' | 'install-radmin' | 'login' | 'choose-minecraft-folder'
 
 export interface CheckItem {
   id: CheckId
@@ -99,12 +101,18 @@ export interface SessionStatus {
   recovery?: RecoveryAction
 }
 
+export interface LocalSettings {
+  savesDir?: string
+  backupLimit: number
+}
+
 export interface LocalProfile {
   playerName: string
   hasAcceptedEula: boolean
   account?: GitHubAccount
   groups: Group[]
   activeGroup?: WorldRepo
+  settings: LocalSettings
 }
 
 export interface GroupMember {
@@ -148,7 +156,10 @@ export interface GlubGlubHostApi {
   answerJoinRequest(login: string, isAccepted: boolean): Promise<void>
   switchGroup(repo: WorldRepo): Promise<void>
   leaveGroup(): Promise<void>
+  renameGroup(name: string): Promise<void>
+  removeMember(login: string): Promise<void>
   replaceWorld(folder: string): Promise<void>
+  deleteWorld(): Promise<void>
   listMembers(): Promise<GroupMember[]>
   getGroupInfo(): Promise<GroupInfo>
   updateRadmin(network: string, password: string): Promise<void>
@@ -159,6 +170,8 @@ export interface GlubGlubHostApi {
   openRadmin(): Promise<void>
   openExternal(url: string): Promise<void>
   pickWorldFolder(): Promise<string | undefined>
+  pickMinecraftFolder(): Promise<void>
+  setBackupLimit(limit: number): Promise<void>
   openGroupFolder(folder: GroupFolder): Promise<void>
   readClipboard(): Promise<string>
   copyText(text: string): Promise<void>

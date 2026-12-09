@@ -16,14 +16,16 @@ import {
   type TreeChange
 } from '../github/git-data'
 import { WORLD_BRANCH } from '../group/repo-layout'
-import { writeFileAtomic } from '../storage/stored-file'
+import { pathExists, writeFileAtomic } from '../storage/stored-file'
+import { LEVEL_FILE } from '../world/world-files'
 import { HashCache } from './hash-cache'
-import { listLocalFiles, type LocalFiles } from './local-files'
+import type { LocalFiles } from './local-files'
 import { stageFiles } from './staging'
 import { isIgnoredPath, syncPathsFor, type SyncPaths } from './sync-paths'
 import { loadSyncState, planHostStart, saveSyncState, type HostStart, type SyncState } from './sync-state'
 import { findChanged, findRemoved } from './tree-diff'
 import { backupWorld } from './world-backup'
+import { listLayoutFiles, localPathOf, type WorldLayout } from './world-layout'
 
 const TRANSFER_CONCURRENCY = 6
 const BYTES_PER_MEGABYTE = 1024 * 1024
@@ -177,14 +179,14 @@ export async function pushFiles(request: PushRequest): Promise<string | undefine
 
 async function pullFiles(
   client: GitHubClient,
-  serverDir: string,
+  layout: WorldLayout,
   cache: HashCache,
   listener: SyncListener,
   signal: AbortSignal
 ): Promise<string | undefined> {
   const remote = await readRemoteWorld(client, signal)
   const remoteBlobs = new Map([...remote.blobs].filter(([path]) => !isIgnoredPath(path)))
-  const local = await listLocalFiles(serverDir)
+  const local = await listLayoutFiles(layout)
   const localShas = new Map<string, { sha: string }>()
   for (const [path, file] of local) {
     if (remoteBlobs.has(path)) localShas.set(path, { sha: (await cache.resolve(path, file)).sha })
@@ -198,14 +200,14 @@ async function pullFiles(
     changed,
     async (path, taskSignal) => {
       const blob = remoteBlobs.get(path)!
-      const target = join(serverDir, ...path.split('/'))
+      const target = localPathOf(layout, path)
       await writeFileAtomic(target, await downloadBlob(client, blob.sha, taskSignal))
       cache.remember(path, await stat(target), blob.sha)
       addDone(blob.size)
     },
     signal
   )
-  await Promise.all(findRemoved(remoteBlobs, local).map((path) => rm(join(serverDir, path), { force: true })))
+  await Promise.all(findRemoved(remoteBlobs, local).map((path) => rm(localPathOf(layout, path), { force: true })))
   cache.retainOnly(new Set(remoteBlobs.keys()))
   return remote.head
 }
@@ -215,9 +217,11 @@ export interface WorldSyncDeps {
   serverDir: string
   playerName: string
   listener: SyncListener
+  resolveWorldDir(): Promise<string>
+  readBackupLimit(): Promise<number>
 }
 
-/** The server folder's link to the world branch, recorded in the sync state so no path can push an older world. */
+/** The local world's link to the world branch, recorded in the sync state so no path can push an older world. */
 export class WorldSync {
   private readonly paths: SyncPaths
   private cache?: HashCache
@@ -231,13 +235,14 @@ export class WorldSync {
   }
 
   async planStart(signal: AbortSignal): Promise<HostStart> {
-    return planHostStart(await this.readState(), await readBranchHead(this.deps.client, WORLD_BRANCH, signal))
+    const hasLocalWorld = await pathExists(join(await this.deps.resolveWorldDir(), LEVEL_FILE))
+    return planHostStart(await this.readState(), await readBranchHead(this.deps.client, WORLD_BRANCH, signal), hasLocalWorld)
   }
 
   async pull(signal: AbortSignal): Promise<void> {
     if (await this.hasUnsentChanges()) await this.backup()
     const cache = await this.loadCache()
-    const head = await pullFiles(this.deps.client, this.deps.serverDir, cache, this.deps.listener, signal)
+    const head = await pullFiles(this.deps.client, await this.layout(), cache, this.deps.listener, signal)
     await cache.save(this.paths.hashCache)
     await this.saveState({ baseCommit: head, hasUnsentChanges: false })
   }
@@ -251,8 +256,9 @@ export class WorldSync {
     const state = await this.readState()
     const cache = await this.loadCache()
     const remote = await readExpectedWorld(this.deps.client, state.baseCommit, signal)
+    const layout = await this.layout()
     const files = await holdSaves(async () => {
-      const live = await listLocalFiles(this.deps.serverDir)
+      const live = await listLayoutFiles(layout)
       const staged = await stageFiles(findPushCandidates(live, cache, remote.blobs), this.paths.staging)
       return new Map([...live, ...staged])
     })
@@ -262,13 +268,13 @@ export class WorldSync {
 
   async pushFinal(signal: AbortSignal): Promise<void> {
     const state = await this.readState()
-    const commit = await this.push(await listLocalFiles(this.deps.serverDir), FINAL_COMMIT_TITLE, state, signal)
+    const commit = await this.push(await listLayoutFiles(await this.layout()), FINAL_COMMIT_TITLE, state, signal)
     await this.saveState({ baseCommit: commit, hasUnsentChanges: false })
   }
 
   async backup(): Promise<void> {
     try {
-      await backupWorld(this.deps.serverDir, this.paths.backups, new Date())
+      await backupWorld(await this.deps.resolveWorldDir(), this.paths.backups, new Date(), await this.deps.readBackupLimit())
     } catch (error) {
       console.warn('Backup local não feito', error)
     }
@@ -281,6 +287,10 @@ export class WorldSync {
     const commit = await pushFiles({ client, files, cache, baseCommit: state.baseCommit, message, listener, signal })
     await cache.save(this.paths.hashCache)
     return commit
+  }
+
+  private async layout(): Promise<WorldLayout> {
+    return { serverDir: this.deps.serverDir, worldDir: await this.deps.resolveWorldDir() }
   }
 
   private async loadCache(): Promise<HashCache> {

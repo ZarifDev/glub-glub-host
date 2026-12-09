@@ -1,6 +1,7 @@
 import { faChevronLeft } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { FormEvent, ReactNode } from 'react'
+import { skipMouseFocus } from '../button/skip-mouse-focus'
 import './screen.css'
 
 interface ScreenProps {
@@ -20,7 +21,7 @@ export function Screen({ title, onBack, onSubmit, footer, children }: ScreenProp
     <form className="screen" noValidate onSubmit={submit}>
       <header className="screen-header">
         {onBack && (
-          <button className="screen-back" type="button" aria-label="Voltar" onClick={onBack}>
+          <button className="screen-back" type="button" aria-label="Voltar" onMouseDown={skipMouseFocus} onClick={onBack}>
             <FontAwesomeIcon icon={faChevronLeft} />
           </button>
         )}

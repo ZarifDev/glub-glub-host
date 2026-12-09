@@ -1,19 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import type { RuntimePaths } from '../../../shared/contract'
 import type { HoldSaves } from '../../sync/world-sync'
 import { clearServerPid, recordServerPid } from './orphan-server'
+import { serverArguments, type ServerLaunch } from './server-arguments'
 import { parseServerLine, type ServerFailure, type ServerLogEvent } from './server-log'
 
 const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
 const NO_ANSWER_MESSAGE = 'O servidor não respondeu'
 const CLOSED_MESSAGE = 'O servidor fechou'
-
-export interface ServerLaunch {
-  runtime: RuntimePaths
-  memoryMb: number
-  serverDir: string
-}
 
 type EventListener = (event: ServerLogEvent) => void
 
@@ -25,7 +19,7 @@ export class MinecraftServerProcess {
 
   constructor(launch: ServerLaunch, onEvent: EventListener) {
     this.listeners.add(onEvent)
-    this.child = spawn(launch.runtime.javaExecutable, [`-Xmx${launch.memoryMb}M`, '-jar', launch.runtime.serverJar, 'nogui'], {
+    this.child = spawn(launch.runtime.javaExecutable, serverArguments(launch), {
       cwd: launch.serverDir,
       windowsHide: true
     })

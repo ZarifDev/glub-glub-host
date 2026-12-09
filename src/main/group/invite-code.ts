@@ -3,13 +3,16 @@ import type { Group } from '../../shared/contract'
 const INVITE_PREFIX = 'ggh1.'
 const INVALID_MESSAGE = 'Código de convite inválido'
 
-const FIELD_LABELS: Record<keyof Group, string> = {
+/** The world folder is chosen per PC, so it never travels in an invite. */
+type InvitedGroup = Omit<Group, 'worldFolder'>
+
+const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',
   name: 'repositório',
   radminNetwork: 'rede do Radmin',
   radminPassword: 'senha do Radmin'
 }
-const OPTIONAL_FIELDS = new Set<keyof Group>(['radminPassword'])
+const OPTIONAL_FIELDS = new Set<keyof InvitedGroup>(['radminPassword'])
 
 export function encodeInvite({ owner, name, radminNetwork, radminPassword }: Group): string {
   const json = JSON.stringify({ owner, name, radminNetwork, radminPassword })
@@ -28,9 +31,9 @@ function parsePayload(payload: string): Record<string, unknown> {
 }
 
 /** Keeps only the group fields, trimmed; throws naming the first missing one. */
-function readGroup(payload: Record<string, unknown>): Group {
-  const group = {} as Group
-  for (const field of Object.keys(FIELD_LABELS) as (keyof Group)[]) {
+function readGroup(payload: Record<string, unknown>): InvitedGroup {
+  const group = {} as InvitedGroup
+  for (const field of Object.keys(FIELD_LABELS) as (keyof InvitedGroup)[]) {
     const value = payload[field]
     const isMissing = typeof value !== 'string' || (value.trim() === '' && !OPTIONAL_FIELDS.has(field))
     if (isMissing) throw new Error(`Convite sem ${FIELD_LABELS[field]}`)

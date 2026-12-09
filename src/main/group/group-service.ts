@@ -2,13 +2,15 @@ import type { CreateGroupRequest, Group, GroupInfo, GroupMember, JoinState, Loca
 import { findActiveGroup, isSameRepo } from '../../shared/world-repo'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
-import { addMember, listMembers } from './collaborators'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
+import { fetchRepoSummary } from '../github/repo-summary'
+import { addMember, listMembers, removeMember } from './collaborators'
 import { createGroup, listWorldRepos, updateGroupRadmin } from './create-group'
-import { readGroupSettings } from './repo-layout'
-import { replaceWorld } from './replace-world'
 import { decodeInvite, encodeInvite } from './invite-code'
 import { JoinFlow } from './join-flow'
+import { renameRepo } from './rename-repo'
+import { readGroupSettings } from './repo-layout'
+import { deleteWorld, replaceWorld } from './replace-world'
 
 const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
 const NO_GROUP_MESSAGE = 'Sem grupo'
@@ -17,6 +19,9 @@ const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
 const WORLD_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode trocar o mundo'
 const UNKNOWN_GROUP_MESSAGE = 'Grupo não encontrado'
+const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
+const NAME_REQUIRED_MESSAGE = 'Digite um nome'
+const OWNER_STAYS_MESSAGE = 'O dono não sai do grupo'
 
 export interface GroupServiceDeps {
   profiles: ProfileStore
@@ -26,6 +31,7 @@ export interface GroupServiceDeps {
   publishJoinState(state: JoinState): void
   isSessionActive(): boolean
   resetSyncState(repo: WorldRepo): Promise<void>
+  moveLocalGroup(from: WorldRepo, to: WorldRepo): Promise<void>
 }
 
 interface SignedIn {
@@ -96,16 +102,19 @@ export class GroupService {
     await this.saveGroup({ ...group, radminNetwork, radminPassword })
   }
 
-  /** Members learn about a network the owner changed the next time the app opens. */
+  /** Members learn about a network or name the owner changed the next time the app opens. */
   async refreshGroupSettings(): Promise<void> {
     const credentials = await this.deps.loadCredentials()
     const group = findActiveGroup(await this.deps.profiles.load())
     if (!credentials || !group) return
-    const settings = await readGroupSettings(GitHubClient.forRepo(group, credentials))
-    if (!settings) return
-    const { radminNetwork, radminPassword } = settings
-    if (radminNetwork === group.radminNetwork && radminPassword === group.radminPassword) return
-    await this.saveGroup({ ...group, radminNetwork, radminPassword })
+    // GitHub redirects requests for a renamed repository, so the old name still reaches it.
+    const client = GitHubClient.forRepo(group, credentials)
+    const settings = await readGroupSettings(client)
+    if (settings && (settings.radminNetwork !== group.radminNetwork || settings.radminPassword !== group.radminPassword)) {
+      await this.saveGroup({ ...group, radminNetwork: settings.radminNetwork, radminPassword: settings.radminPassword })
+    }
+    const summary = await fetchRepoSummary(client)
+    if (summary && !this.deps.isSessionActive()) await this.applyRename(group, summary)
   }
 
   async switchGroup(repo: WorldRepo): Promise<void> {
@@ -124,10 +133,31 @@ export class GroupService {
     })
   }
 
+  async renameGroup(name: string): Promise<void> {
+    this.assertNoActiveSession()
+    const trimmed = name.trim()
+    if (trimmed === '') throw new Error(NAME_REQUIRED_MESSAGE)
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    await this.applyRename(group, await renameRepo(group, trimmed, credentials))
+  }
+
+  async removeMember(login: string): Promise<void> {
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    if (login.toLowerCase() === group.owner.toLowerCase()) throw new Error(OWNER_STAYS_MESSAGE)
+    await removeMember(group, credentials, login)
+  }
+
   async replaceWorld(folder: string): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, group } = await this.requireOwnedGroup(WORLD_OWNER_ONLY_MESSAGE)
-    await replaceWorld(group, folder, credentials)
+    const { credentials, profile, group } = await this.requireOwnedGroup(WORLD_OWNER_ONLY_MESSAGE)
+    await replaceWorld(group, folder, credentials, profile.settings.backupLimit)
+    await this.deps.resetSyncState(group)
+  }
+
+  async deleteWorld(): Promise<void> {
+    this.assertNoActiveSession()
+    const { credentials, profile, group } = await this.requireOwnedGroup(WORLD_OWNER_ONLY_MESSAGE)
+    await deleteWorld(group, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
   }
 
@@ -188,10 +218,23 @@ export class GroupService {
     if (this.deps.isSessionActive()) throw new Error(SESSION_ACTIVE_MESSAGE)
   }
 
+  /** The local server folder follows the new name, so sync state and backups stay with the group. */
+  private async applyRename(group: Group, renamed: WorldRepo): Promise<void> {
+    if (group.owner === renamed.owner && group.name === renamed.name) return
+    await this.deps.moveLocalGroup(group, renamed)
+    const repo = { owner: renamed.owner, name: renamed.name }
+    await this.deps.profiles.update((profile) => ({
+      ...profile,
+      groups: profile.groups.map((known) => (isSameRepo(known, group) ? { ...known, ...repo } : known)),
+      activeGroup: profile.activeGroup && isSameRepo(profile.activeGroup, group) ? repo : profile.activeGroup
+    }))
+  }
+
   private async saveGroup(group: Group): Promise<void> {
     await this.deps.profiles.update((profile) => {
       const isKnown = profile.groups.some((known) => isSameRepo(known, group))
-      const groups = isKnown ? profile.groups.map((known) => (isSameRepo(known, group) ? group : known)) : [...profile.groups, group]
+      const merge = (known: Group): Group => (isSameRepo(known, group) ? { ...known, ...group } : known)
+      const groups = isKnown ? profile.groups.map(merge) : [...profile.groups, group]
       return { ...profile, groups, activeGroup: { owner: group.owner, name: group.name } }
     })
   }

@@ -6,9 +6,10 @@ import { loadSyncState, planHostStart } from './sync-state'
 
 describe('planHostStart', () => {
   it('resumes only unsent progress built on the current remote world', () => {
-    expect(planHostStart({ baseCommit: 'a', hasUnsentChanges: true }, 'a')).toBe('resume')
-    expect(planHostStart({ baseCommit: 'a', hasUnsentChanges: true }, 'b')).toBe('pull')
-    expect(planHostStart({ baseCommit: 'a', hasUnsentChanges: false }, 'a')).toBe('pull')
+    expect(planHostStart({ baseCommit: 'a', hasUnsentChanges: true }, 'a', true)).toBe('resume')
+    expect(planHostStart({ baseCommit: 'a', hasUnsentChanges: true }, 'b', true)).toBe('pull')
+    expect(planHostStart({ baseCommit: 'a', hasUnsentChanges: false }, 'a', true)).toBe('pull')
+    expect(planHostStart({ baseCommit: 'a', hasUnsentChanges: true }, 'a', false)).toBe('pull')
   })
 })
 

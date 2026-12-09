@@ -59,3 +59,7 @@ export async function claimAccess(repo: WorldRepo, credentials: GitHubCredential
   const summary = (await fetchRepoSummary(client)) ?? ((await acceptPendingInvitation(repo, credentials)) ? await fetchRepoSummary(client) : undefined)
   return summary?.canPush ? summary : undefined
 }
+
+export async function removeMember(repo: WorldRepo, credentials: GitHubCredentials, login: string): Promise<void> {
+  await GitHubClient.forRepo(repo, credentials).requestJson('DELETE', `/collaborators/${encodeURIComponent(login)}`)
+}

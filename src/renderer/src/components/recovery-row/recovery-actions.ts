@@ -1,5 +1,5 @@
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
-import { faArrowUpRightFromSquare, faDownload, faRightToBracket, faRotateRight } from '@fortawesome/free-solid-svg-icons'
+import { faArrowUpRightFromSquare, faDownload, faFolderOpen, faRightToBracket, faRotateRight } from '@fortawesome/free-solid-svg-icons'
 import type { RecoveryAction } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 
@@ -9,14 +9,16 @@ export const RECOVERY_LABELS: Record<RecoveryAction, string> = {
   retry: 'Tentar de novo',
   'open-radmin': 'Abrir Radmin',
   'install-radmin': 'Instalar Radmin',
-  login: 'Entrar de novo'
+  login: 'Entrar de novo',
+  'choose-minecraft-folder': 'Escolher pasta'
 }
 
 export const RECOVERY_ICONS: Record<RecoveryAction, IconDefinition> = {
   retry: faRotateRight,
   'open-radmin': faArrowUpRightFromSquare,
   'install-radmin': faDownload,
-  login: faRightToBracket
+  login: faRightToBracket,
+  'choose-minecraft-folder': faFolderOpen
 }
 
 export async function performRecovery(recovery: RecoveryAction, retry: () => Promise<void> | void): Promise<void> {
@@ -29,5 +31,7 @@ export async function performRecovery(recovery: RecoveryAction, retry: () => Pro
       return hostApi.openExternal(RADMIN_DOWNLOAD_URL)
     case 'login':
       return hostApi.logout()
+    case 'choose-minecraft-folder':
+      return hostApi.pickMinecraftFolder()
   }
 }
