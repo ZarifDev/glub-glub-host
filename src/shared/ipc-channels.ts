@@ -20,6 +20,7 @@ export const IpcChannel = {
   openRadmin: 'radmin:open',
   openExternal: 'shell:open-external',
   pickWorldFolder: 'world:pick-folder',
+  openGroupFolder: 'world:open-folder',
   readClipboard: 'clipboard:read',
   copyText: 'clipboard:copy',
   profile: 'profile:changed',

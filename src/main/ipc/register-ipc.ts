@@ -1,5 +1,6 @@
 import { clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
-import type { CreateGroupRequest, LocalProfile, WorldRepo } from '../../shared/contract'
+import { mkdir } from 'node:fs/promises'
+import type { CreateGroupRequest, GroupFolder, LocalProfile, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import type { LoginFlow } from '../account/login-flow'
 import type { ProfileStore } from '../account/profile-store'
@@ -8,9 +9,11 @@ import type { GroupService } from '../group/group-service'
 import type { SessionController } from '../session/session-controller'
 import { runChecks } from '../setup/checks'
 import { openRadmin } from '../setup/radmin'
+import { resolveGroupFolder } from '../sync/group-folder'
 import { listMinecraftVersions } from '../setup/version-manifest'
 
 const HTTPS_ONLY_MESSAGE = 'Só links https'
+const NO_GROUP_MESSAGE = 'Entre em um grupo primeiro'
 
 type ProfileSettings = Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>
 
@@ -26,6 +29,15 @@ export interface IpcDeps {
 async function openExternal(url: string): Promise<void> {
   if (new URL(url).protocol !== 'https:') throw new Error(HTTPS_ONLY_MESSAGE)
   await shell.openExternal(url)
+}
+
+async function openGroupFolder(profiles: ProfileStore, folder: GroupFolder): Promise<void> {
+  const { group } = await profiles.load()
+  if (!group) throw new Error(NO_GROUP_MESSAGE)
+  const path = resolveGroupFolder(group, folder)
+  await mkdir(path, { recursive: true })
+  const failure = await shell.openPath(path)
+  if (failure) throw new Error(failure)
 }
 
 async function pickFolder(window: BrowserWindow | undefined): Promise<string | undefined> {
@@ -65,6 +77,7 @@ export function registerIpc({ getWindow, profiles, loginFlow, groups, sessions, 
   ipcMain.handle(IpcChannel.openRadmin, () => openRadmin())
   ipcMain.handle(IpcChannel.openExternal, (_event, url: string) => openExternal(url))
   ipcMain.handle(IpcChannel.pickWorldFolder, () => pickFolder(getWindow()))
+  ipcMain.handle(IpcChannel.openGroupFolder, (_event, folder: GroupFolder) => openGroupFolder(profiles, folder))
   ipcMain.handle(IpcChannel.readClipboard, () => clipboard.readText())
   ipcMain.handle(IpcChannel.copyText, (_event, text: string) => clipboard.writeText(text))
 }

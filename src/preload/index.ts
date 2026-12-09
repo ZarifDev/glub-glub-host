@@ -34,6 +34,7 @@ const api: GlubGlubHostApi = {
   openRadmin: () => invoke(IpcChannel.openRadmin),
   openExternal: (url) => invoke(IpcChannel.openExternal, url),
   pickWorldFolder: () => invoke(IpcChannel.pickWorldFolder),
+  openGroupFolder: (folder) => invoke(IpcChannel.openGroupFolder, folder),
   readClipboard: () => invoke(IpcChannel.readClipboard),
   copyText: (text) => invoke(IpcChannel.copyText, text),
   onProfile: subscribe(IpcChannel.profile),

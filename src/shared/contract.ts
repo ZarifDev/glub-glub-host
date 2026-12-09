@@ -119,6 +119,8 @@ export interface CreateGroupRequest {
   importWorldFrom?: string
 }
 
+export type GroupFolder = 'world' | 'backups'
+
 export interface GlubGlubHostApi {
   getProfile(): Promise<LocalProfile>
   saveProfile(profile: Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>): Promise<void>
@@ -141,6 +143,7 @@ export interface GlubGlubHostApi {
   openRadmin(): Promise<void>
   openExternal(url: string): Promise<void>
   pickWorldFolder(): Promise<string | undefined>
+  openGroupFolder(folder: GroupFolder): Promise<void>
   readClipboard(): Promise<string>
   copyText(text: string): Promise<void>
   onProfile(listener: (profile: LocalProfile) => void): () => void
