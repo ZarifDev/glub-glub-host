@@ -1,0 +1,69 @@
+# Contexto do Glub Glub Host
+
+Leia antes de mexer. As regras de código, design, commits e testes estão no `CLAUDE.md`.
+
+## O que é
+
+App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Jogar** baixa o mundo, sobe o servidor no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
+
+- Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
+- Última versão publicada: **0.1.19**. Falta testar com outra pessoa.
+
+## Como funciona
+
+| Parte | Como |
+|---|---|
+| Grupo | 1 grupo = 1 mundo = 1 repositório GitHub **sempre privado** |
+| Login | OAuth Device Flow, conta de cada um; token cifrado com `safeStorage` |
+| Membros | O dono adiciona pelo login do GitHub |
+| Branch `main` | `world/` + arquivos do servidor + `glub-glub-host.json` (versão, rede, `online-mode`). Um commit sem pai a cada envio, sem histórico |
+| Branch `lock` | `host.json`, a trava: só um hospeda por vez. Hora vem do GitHub; velha após 20 min |
+| Branches `backup-*` | Cópias antes de trocar ou apagar o mundo |
+| Mundo local | `<saves do Minecraft>/<nome do grupo>`; servidor roda com `--universe` e `--world` |
+| Rede | Radmin VPN, instalado por cada um. O app entra na rede (o dono cria) por macro de UI Automation: `main/setup/radmin-macro.ps1`, que acha os elementos por classe e posição. EasyTier removido: o nó público saiu do ar |
+| Mods | Lista em `glub-glub-host.json`. Download do Modrinth; o que não está lá vai para a release `mods` do repositório do grupo. Forge ou Fabric |
+| Pasta com mods | `servers\<dono>\<grupo>\.glub-glub-host\game`: mods, config e `saves` do grupo, usada por um perfil no launcher oficial |
+| Sync | Automática; só sobem arquivos alterados. Conflito vira "Nome (cópia data)" em `saves` |
+
+Dados locais em `%APPDATA%\glub-glub-host`: `profile.json`, `logs\main.log` (erros do app), `runtime\`, `servers\<dono>\<grupo>\`.
+
+## Onde está cada coisa (`src/`)
+
+- `shared/contract.ts`: contrato entre main e renderer. Método novo passa por `contract.ts`, `ipc-channels.ts`, `preload/index.ts` e `main/ipc/register-ipc.ts`.
+- `main/session/`: fluxo Jogar/Parar (`play-session.ts`), trava (`host-lease.ts`), sync em segundo plano (`auto-sync.ts`, `sync-pass.ts`).
+- `main/sync/`: baixar e enviar (`world-sync.ts`), decisão (`sync-decision.ts`), backups.
+- `main/group/`: criar grupo, importar e trocar mundo, membros. `main/github/`: API.
+- `main/mods/`: publicar, instalar, loader e perfil do launcher.
+- `main/setup/`: Java, `server.jar`, Radmin. `main/world/`: pasta `saves`, `level.dat`.
+- `renderer/src/`: `screens/`, `components/` (CSS junto), `styles/tokens.css`.
+
+## Invariantes: não quebrar
+
+- Nunca sobrescrever um mundo novo com um velho: todo envio confere se `main` ainda é o `baseCommit`.
+- Nunca enviar sem `level.dat`: apagaria o mundo real.
+- Nunca descartar mudança local sem backup ou cópia.
+- `main` contém sempre `glub-glub-host.json`.
+- Mods nunca entram no `main`.
+- O token só vai para os arquivos do próprio grupo, nunca para outro endereço da lista de mods.
+
+## Bugs abertos, por prioridade
+
+1. **Criar grupo não mostra progresso** (`IMPORT_LISTENER.onProgress` é vazio).
+2. **Trocar de conta mantém os grupos da conta anterior** (a confirmar): o log mostra 404 repetidos depois da troca.
+
+## Nunca testado na prática
+
+- Mods: instalação, instalador do Forge, perfil no launcher e servidor com mods. Alvo: Linggango 6.6.9 (1.20.1, Forge 47.4.20, 418 mods).
+- Radmin entre 2 PCs em redes diferentes com esta versão.
+- Presença online dos membros.
+- Auditoria de segurança: adiada.
+
+## Verificar e publicar
+
+```
+npm test
+npm run typecheck
+npm run build
+```
+
+Publicar: subir `version` no `package.json`, commitar, enviar `main` e a tag `vX.Y.Z`. O GitHub Actions monta o instalador em uns 5 a 10 min; conferir se a release tem `.exe` e `latest.yml`. Os apps instalados se atualizam sozinhos.
