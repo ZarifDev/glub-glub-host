@@ -1,8 +1,8 @@
 import { rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { LastUpload, TransferProgress } from '../../shared/contract'
+import type { LastUpload } from '../../shared/contract'
 import type { GitHubClient } from '../github/client'
+import { downloadSnapshot, type SnapshotFiles } from '../github/snapshot-download'
 import {
   createBranch,
   createOrphanCommit,
@@ -12,19 +12,20 @@ import {
   readBranchHead,
   readCommitAuthor,
   readCommitTree,
-  uploadBlob,
   type RemoteBlob,
   type TreeChange
 } from '../github/git-data'
-import { WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
+import { LOCK_BRANCH, WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
 import { runConcurrently } from '../storage/run-concurrently'
-import { pathExists, writeFileAtomic } from '../storage/stored-file'
+import { writeFileAtomic } from '../storage/stored-file'
 import { moveSingleplayerPlayer } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
 import { saveConflictCopy } from './conflict-copy'
 import { HashCache } from './hash-cache'
 import type { LocalFiles } from './local-files'
 import { stageFiles } from './staging'
+import { totalSize, trackProgress, type SyncListener } from './transfer-progress'
+import { findPushCandidates, uploadChangedFiles, type UploadRequest } from './upload-files'
 import { isIgnoredPath, syncPathsFor, type SyncPaths } from './sync-paths'
 import { decideSync, type SyncFacts } from './sync-decision'
 import { loadSyncState, saveSyncState, type SyncState } from './sync-state'
@@ -35,8 +36,9 @@ import { isWorldPath, listLayoutFiles, localPathOf, type WorldLayout } from './w
 const BYTES_PER_MEGABYTE = 1024 * 1024
 // GitHub refuses blobs above 100 MB.
 const MAX_FILE_MEGABYTES = 100
-// GitHub's secondary limit allows 80 content writes per minute; this pace stays at 75.
-const BLOB_UPLOAD_INTERVAL_MS = 800
+// Below this the per-file requests cost less than building the archive; above the size cap the archive carries too much.
+const MIN_SNAPSHOT_FILES = 24
+const MAX_SNAPSHOT_BYTES = 300 * BYTES_PER_MEGABYTE
 // GitHub can answer reads with the previous head for a moment after a write.
 const STALE_HEAD_REREADS = 3
 const STALE_HEAD_REREAD_DELAY_MS = 1_000
@@ -64,11 +66,6 @@ export class WorldMissingError extends Error {
 /** Retrying never helps: the remote moved on, or there is no local world to send. */
 export const isUnsendableWorld = (error: unknown): boolean => error instanceof WorldChangedError || error instanceof WorldMissingError
 
-export interface SyncListener {
-  onProgress(progress: TransferProgress): void
-  onRateLimitWait(): void
-}
-
 /** Pauses the server's own saves while `task` copies files, and resumes them even if it fails. */
 export type HoldSaves = <T>(task: () => Promise<T>) => Promise<T>
 
@@ -78,36 +75,12 @@ interface RemoteWorld {
   blobs: Map<string, RemoteBlob>
 }
 
-export interface PushRequest {
-  client: GitHubClient
-  files: LocalFiles
-  cache: HashCache
+export type { SyncListener }
+
+export interface PushRequest extends UploadRequest {
   baseCommit: string | undefined
   message: string
-  listener: SyncListener
-  signal: AbortSignal
 }
-
-function trackProgress(totalBytes: number, onProgress: (progress: TransferProgress) => void): (bytes: number) => void {
-  let doneBytes = 0
-  onProgress({ doneBytes, totalBytes })
-  return (bytes) => {
-    doneBytes += bytes
-    onProgress({ doneBytes, totalBytes })
-  }
-}
-
-function createUploadPacer(): (signal: AbortSignal) => Promise<void> {
-  let nextSlot = 0
-  return (signal) => {
-    const now = Date.now()
-    const waitMs = Math.max(nextSlot - now, 0)
-    nextSlot = Math.max(nextSlot, now) + BLOB_UPLOAD_INTERVAL_MS
-    return delay(waitMs, undefined, { signal })
-  }
-}
-
-const totalSize = (files: LocalFiles): number => [...files.values()].reduce((sum, file) => sum + file.size, 0)
 
 function assertUploadable(files: LocalFiles): void {
   for (const [path, file] of files) {
@@ -137,45 +110,13 @@ async function readExpectedWorld(client: GitHubClient, baseCommit: string | unde
   return readWorldAt(client, baseCommit, signal)
 }
 
-/** Files the remote lacks or may hold differently; the rest are known equal without reading them. */
-function findPushCandidates(files: LocalFiles, cache: HashCache, remoteBlobs: Map<string, RemoteBlob>): LocalFiles {
-  return new Map(
-    [...files].filter(([path, file]) => {
-      const remoteSha = remoteBlobs.get(path)?.sha
-      // Without the first test a new file with nothing cached would compare undefined to undefined and never go.
-      return remoteSha === undefined || cache.peek(path, file) !== remoteSha
-    })
-  )
-}
-
-async function uploadCandidates(request: PushRequest, remoteBlobs: Map<string, RemoteBlob>): Promise<TreeChange[]> {
-  const { client, cache, listener } = request
-  const candidates = findPushCandidates(request.files, cache, remoteBlobs)
-  const addDone = trackProgress(totalSize(candidates), listener.onProgress)
-  const pace = createUploadPacer()
-  const changes: TreeChange[] = []
-  await runConcurrently(
-    [...candidates],
-    async ([path, file], signal) => {
-      const resolved = await cache.resolve(path, file)
-      if (remoteBlobs.get(path)?.sha !== resolved.sha) {
-        await pace(signal)
-        const content = resolved.content ?? (await file.read())
-        changes.push({ path, sha: await uploadBlob(client, content, signal, listener.onRateLimitWait) })
-      }
-      addDone(file.size)
-    },
-    request.signal
-  )
-  return changes
-}
-
 /** Replaces the world branch with `files` in one parentless commit, only if nobody moved it from `baseCommit`. */
 export async function pushFiles(request: PushRequest): Promise<string | undefined> {
   const { client, baseCommit, signal } = request
   assertUploadable(request.files)
   const remote = await readExpectedWorld(client, baseCommit, signal)
-  const uploaded = await uploadCandidates(request, remote.blobs)
+  const anchorCommit = baseCommit ?? (await readBranchHead(client, LOCK_BRANCH, signal))
+  const uploaded = await uploadChangedFiles(request, remote.blobs, anchorCommit)
   const removed = findRemoved(request.files, remote.blobs).map((path): TreeChange => ({ path, sha: null }))
   if (uploaded.length === 0 && removed.length === 0) return baseCommit
   const treeSha = await createTree(client, [...removed, ...uploaded], remote.treeSha, signal)
@@ -200,6 +141,19 @@ function isWorldChanged(remote: Map<string, RemoteBlob>, synced: Map<string, { s
   return findChanged(remoteWorld, syncedWorld).length > 0 || findRemoved(remoteWorld, syncedWorld).length > 0
 }
 
+/** Many changed files come faster as one archive; if the archive fails, each file is still fetched on its own. */
+async function openSnapshotFor(client: GitHubClient, remote: RemoteWorld, changedCount: number, signal: AbortSignal): Promise<SnapshotFiles | undefined> {
+  const treeBytes = totalSize([...remote.blobs.values()])
+  if (!remote.head || changedCount < MIN_SNAPSHOT_FILES || treeBytes > MAX_SNAPSHOT_BYTES) return undefined
+  try {
+    return await downloadSnapshot(client, remote.head, signal)
+  } catch (error) {
+    signal.throwIfAborted()
+    console.warn('Arquivo único do mundo não baixado, baixando arquivo por arquivo', error)
+    return undefined
+  }
+}
+
 async function pullFiles(
   client: GitHubClient,
   layout: WorldLayout,
@@ -220,17 +174,23 @@ async function pullFiles(
     changed.reduce((sum, path) => sum + remoteBlobs.get(path)!.size, 0),
     listener.onProgress
   )
-  await runConcurrently(
-    changed,
-    async (path, taskSignal) => {
-      const blob = remoteBlobs.get(path)!
-      const target = localPathOf(layout, path)
-      await writeFileAtomic(target, await downloadBlob(client, blob.sha, taskSignal))
-      cache.remember(path, await stat(target), blob.sha)
-      addDone(blob.size)
-    },
-    signal
-  )
+  const snapshot = await openSnapshotFor(client, remote, changed.length, signal)
+  try {
+    await runConcurrently(
+      changed,
+      async (path, taskSignal) => {
+        const blob = remoteBlobs.get(path)!
+        const target = localPathOf(layout, path)
+        const content = (await snapshot?.read(path, blob.sha)) ?? (await downloadBlob(client, blob.sha, taskSignal))
+        await writeFileAtomic(target, content)
+        cache.remember(path, await stat(target), blob.sha)
+        addDone(blob.size)
+      },
+      signal
+    )
+  } finally {
+    await snapshot?.dispose()
+  }
   await Promise.all(findRemoved(remoteBlobs, local).map((path) => rm(localPathOf(layout, path), { force: true })))
   cache.retainWhere((path) => remoteBlobs.has(path) || !isInScope(path))
   return remote.head

@@ -6,6 +6,9 @@ const API_ROOT = 'https://api.github.com'
 const API_VERSION = '2022-11-28'
 const JSON_MEDIA_TYPE = 'application/vnd.github+json'
 const RAW_MEDIA_TYPE = 'application/vnd.github.raw+json'
+const GRAPHQL_PATH = '/graphql'
+const REPOS_PREFIX = '/repos/'
+const GRAPHQL_EMPTY_MESSAGE = 'Resposta vazia do GitHub'
 const MAX_ATTEMPTS = 4
 const FIRST_RETRY_DELAY_MS = 2_000
 const RATE_LIMIT_FALLBACK_DELAY_MS = 60_000
@@ -104,8 +107,30 @@ export class GitHubClient {
     return (text ? JSON.parse(text) : undefined) as T
   }
 
+  /** The path of a repository client, as GraphQL names it. */
+  get repositoryName(): string {
+    return decodeURIComponent(this.basePath.slice(REPOS_PREFIX.length))
+  }
+
+  /** GraphQL answers 200 even when it fails, so the errors are read from the body. */
+  async requestGraphql<T>(query: string, variables: unknown, options: RequestOptions = {}): Promise<T> {
+    const root = new GitHubClient(this.credentials)
+    const result = await root.requestJson<{ data?: T; errors?: { message: string }[] }>('POST', GRAPHQL_PATH, { ...options, body: { query, variables } })
+    if (result.errors?.length || !result.data) throw new Error(result.errors?.[0]?.message ?? GRAPHQL_EMPTY_MESSAGE)
+    return result.data
+  }
+
   async requestBytes(path: string, options: RequestOptions = {}): Promise<Buffer> {
-    const response = await this.send('GET', path, RAW_MEDIA_TYPE, options)
+    return this.readBytes(path, RAW_MEDIA_TYPE, options)
+  }
+
+  /** A repository archive: GitHub answers with a redirect to the download address. */
+  requestArchive(path: string, options: RequestOptions = {}): Promise<Buffer> {
+    return this.readBytes(path, JSON_MEDIA_TYPE, options)
+  }
+
+  private async readBytes(path: string, mediaType: string, options: RequestOptions): Promise<Buffer> {
+    const response = await this.send('GET', path, mediaType, options)
     return Buffer.from(await response.arrayBuffer())
   }
 
