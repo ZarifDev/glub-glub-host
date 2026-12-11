@@ -4,7 +4,7 @@ import { createOrphanCommit, createTree, moveBranch, readBranchHead, readCommitT
 import { assertNoActiveHost } from '../session/host-lease'
 import { assertIsWorldFolder } from '../world/world-files'
 import { backUpWorldBranch } from './backup-branches'
-import { encodeGroupSettings, requireGroupSettings } from './group-settings'
+import { encodeGroupSettings, requireGroupSettings, withWorldVersion } from './group-settings'
 import { importWorld } from './import-world'
 import { WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
 
@@ -17,7 +17,7 @@ export async function replaceWorld(repo: WorldRepo, folder: string, credentials:
   const signal = new AbortController().signal
   const client = GitHubClient.forRepo(repo, credentials)
   await assertNoActiveHost(client)
-  const settings = await requireGroupSettings(client)
+  const settings = await withWorldVersion(await requireGroupSettings(client), folder)
   await backUpWorldBranch(client, backupLimit, signal)
   const baseCommit = await readBranchHead(client, WORLD_BRANCH, signal)
   await importWorld(client, folder, encodeGroupSettings(settings), baseCommit, signal)

@@ -5,7 +5,7 @@ import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { fetchRepoSummary, toRepoSummary, type RepoResponse } from '../github/repo-summary'
 import { assertNoActiveHost } from '../session/host-lease'
 import { pickFreeName } from '../storage/pick-free-name'
-import { encodeGroupSettings, writeGroupSettings } from './group-settings'
+import { encodeGroupSettings, withWorldVersion, writeGroupSettings } from './group-settings'
 import { importWorld } from './import-world'
 import { generateGroupNetwork } from '../network/group-network'
 import { assertIsWorldFolder } from '../world/world-files'
@@ -80,9 +80,9 @@ export async function createGroup(request: CreateGroupRequest, login: string, cr
   const client = GitHubClient.forRepo(repo, credentials)
   await assertNoActiveHost(client)
   if (request.importWorldFrom) await assertNoWorld(client, signal)
-  const { minecraftVersion } = request
   const network = generateGroupNetwork()
-  const settings: GroupSettings = { minecraftVersion, radminNetwork: '', radminPassword: '', network }
+  const chosen: GroupSettings = { minecraftVersion: request.minecraftVersion, radminNetwork: '', radminPassword: '', network }
+  const settings = request.importWorldFrom ? await withWorldVersion(chosen, request.importWorldFrom) : chosen
   const settingsContent = encodeGroupSettings(settings)
   const settingsCommit = await writeGroupSettings(client, settingsContent)
   if (request.importWorldFrom) await importWorld(client, request.importWorldFrom, settingsContent, settingsCommit, signal)

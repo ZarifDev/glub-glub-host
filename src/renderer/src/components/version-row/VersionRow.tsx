@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
+import type { GroupInfo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
@@ -14,6 +15,7 @@ const ONLINE_MODE_OPTIONS = [
 ]
 
 const loadVersions = () => hostApi.listMinecraftVersions()
+const loadGroupInfo = () => hostApi.getGroupInfo()
 
 interface VersionRowProps {
   isOwner: boolean
@@ -22,17 +24,17 @@ interface VersionRowProps {
 
 /** Version and online mode go to every host through the group settings; offline mode ties inventories to nicks. */
 export function VersionRow({ isOwner, isEditBlocked }: VersionRowProps) {
-  const [reloadCount, setReloadCount] = useState(0)
-  // reloadCount changes the loader identity, which makes the hook load again.
-  const loadGroupInfo = useCallback(() => hostApi.getGroupInfo(), [reloadCount])
-  const { value: info } = useLoadedValue(loadGroupInfo)
+  const { value: loaded } = useLoadedValue(loadGroupInfo)
+  // Shown from what was saved: reading it back right after the write can still answer the old value.
+  const [saved, setSaved] = useState<Partial<GroupInfo>>({})
+  const info = loaded && { ...loaded, ...saved }
   const { value: versions } = useLoadedValue(loadVersions, isOwner)
   const { errorMessage, run } = useAsyncAction()
 
-  const change = (task: () => Promise<void>) =>
+  const change = (chosen: Partial<GroupInfo>, task: () => Promise<void>) =>
     run(async () => {
       await task()
-      setReloadCount((count) => count + 1)
+      setSaved((previous) => ({ ...previous, ...chosen }))
     })
 
   const version = info?.minecraftVersion ?? UNKNOWN_VERSION
@@ -51,13 +53,13 @@ export function VersionRow({ isOwner, isEditBlocked }: VersionRowProps) {
           label="Versão"
           value={version}
           options={versions.map((option) => ({ value: option, label: option }))}
-          onChange={(chosen) => void change(() => hostApi.setMinecraftVersion(chosen))}
+          onChange={(chosen) => void change({ minecraftVersion: chosen }, () => hostApi.setMinecraftVersion(chosen))}
         />
         <SelectRow
           label="Contas"
           value={String(info.isOnlineMode)}
           options={ONLINE_MODE_OPTIONS}
-          onChange={(chosen) => void change(() => hostApi.setOnlineMode(chosen === 'true'))}
+          onChange={(chosen) => void change({ isOnlineMode: chosen === 'true' }, () => hostApi.setOnlineMode(chosen === 'true'))}
         />
         {!info.isOnlineMode && <InfoRow label="Use o mesmo nick em todo PC" />}
       </ListGroup>
