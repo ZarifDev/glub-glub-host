@@ -1,10 +1,13 @@
 import { join } from 'node:path'
+import { SETTINGS_FILE, WORLD_FOLDER } from '../group/repo-layout'
 import { PARTIAL_FILE_SUFFIX } from '../storage/stored-file'
 import { SESSION_LOCK_FILE } from '../world/world-files'
 
 /** App-private state lives inside the server folder but never travels to the repository. */
 const APP_STATE_FOLDER = '.glub-glub-host'
-const IGNORED_ROOT_ENTRIES = new Set([APP_STATE_FOLDER, 'server.jar', 'eula.txt', 'logs', 'libraries', 'versions', 'cache', 'crash-reports'])
+// What travels is listed, not what stays: mods create caches of any name in the server folder.
+const SHARED_ROOT_ENTRIES = new Set([WORLD_FOLDER, SETTINGS_FILE, 'server.properties', 'server-icon.png', 'ops.json',
+  'whitelist.json', 'banned-players.json', 'banned-ips.json', 'usercache.json'])
 const IGNORED_FILE_NAMES = new Set([SESSION_LOCK_FILE])
 // Minecraft saves through temporary files (level1234.dat, <uuid>-1234.dat, *.tmp) and renames them over the real one.
 // The player pattern needs the whole UUID: its last group alone can be all digits, and that file must travel.
@@ -15,12 +18,16 @@ export interface SyncPaths {
   hashCache: string
   staging: string
   backups: string
+  /** Game folder of a group with mods: its own mods, settings and saves. */
+  game: string
+  /** Mods that crashed the server on this PC. */
+  rejectedMods: string
 }
 
 export function isIgnoredPath(repoPath: string): boolean {
   const segments = repoPath.split('/')
   const fileName = segments[segments.length - 1]
-  return IGNORED_ROOT_ENTRIES.has(segments[0]) || IGNORED_FILE_NAMES.has(fileName) || fileName.endsWith(PARTIAL_FILE_SUFFIX) || TEMPORARY_FILE_PATTERN.test(fileName)
+  return !SHARED_ROOT_ENTRIES.has(segments[0]) || IGNORED_FILE_NAMES.has(fileName) || fileName.endsWith(PARTIAL_FILE_SUFFIX) || TEMPORARY_FILE_PATTERN.test(fileName)
 }
 
 export function syncPathsFor(serverDir: string): SyncPaths {
@@ -29,6 +36,8 @@ export function syncPathsFor(serverDir: string): SyncPaths {
     syncState: join(stateDir, 'sync-state.json'),
     hashCache: join(stateDir, 'hash-cache.json'),
     staging: join(stateDir, 'staging'),
-    backups: join(stateDir, 'backups')
+    backups: join(stateDir, 'backups'),
+    game: join(stateDir, 'game'),
+    rejectedMods: join(stateDir, 'rejected-mods.json')
   }
 }

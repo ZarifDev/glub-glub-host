@@ -6,7 +6,7 @@ describe('serverArguments', () => {
   it('runs the world in place inside the saves folder', () => {
     const savesDir = join('C:', 'Users', 'ana', 'AppData', 'Roaming', '.minecraft', 'saves')
     const args = serverArguments({
-      runtime: { javaExecutable: 'java.exe', serverJar: 'server.jar' },
+      runtime: { javaExecutable: 'java.exe', launchArgs: ['-jar', 'server.jar'] },
       memoryMb: 2048,
       serverDir: join('C:', 'servidor'),
       worldDir: join(savesDir, 'amigos')

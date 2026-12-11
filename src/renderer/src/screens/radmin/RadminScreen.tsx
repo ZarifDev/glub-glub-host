@@ -1,4 +1,4 @@
-import { faPen, faRightToBracket, faUpRightFromSquare } from '@fortawesome/free-solid-svg-icons'
+import { faPen, faRightToBracket } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { Group } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
@@ -7,9 +7,12 @@ import { Button } from '../../components/button/Button'
 import { CopyRow } from '../../components/copy-row/CopyRow'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
+import { RadminLink } from '../../components/radmin-link/RadminLink'
 import { Screen } from '../../components/screen/Screen'
 import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
 import { useAsyncAction } from '../../hooks/use-async-action'
+
+import './radmin-screen.css'
 
 const HIDDEN_PASSWORD = '••••••'
 
@@ -82,9 +85,11 @@ export function RadminScreen({ group, isOwner, isEditBlocked, onSaved, onBack }:
           isDisabled={isBusy || group.radminNetwork === ''}
           onClick={() => void join()}
         />
-        <ActionRow label="Abrir Radmin" icon={faUpRightFromSquare} trailingIcon={faUpRightFromSquare} onClick={() => void hostApi.openRadmin()} />
         {isOwner && <ActionRow label="Mudar rede" icon={faPen} isDisabled={isEditBlocked} onClick={startEditing} />}
       </ListGroup>
+      <p className="radmin-hint">
+        A rede fica no <RadminLink />.
+      </p>
       <ErrorMessage message={errorMessage} />
     </Screen>
   )

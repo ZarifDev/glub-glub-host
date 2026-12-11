@@ -14,7 +14,7 @@ const isSameFolder = (folder: string | undefined, other: string): boolean => fol
 const withSavesDir = (profile: LocalProfile, savesDir: string): LocalProfile => ({
   ...profile,
   settings: { ...profile.settings, savesDir },
-  groups: profile.groups.map(({ worldFolder: _worldFolder, ...group }) => group)
+  groups: profile.groups.map(({ worldFolder, ...group }) => (group.hasMods ? { ...group, worldFolder } : group))
 })
 
 /** An unsent world lives only in the old folder; the new one would start from the repository and lose it. */

@@ -32,8 +32,8 @@ export async function hashFile(path: string, algorithm: HashAlgorithm): Promise<
   return hash.digest('hex')
 }
 
-async function downloadFile(url: string, destination: string, onProgress: ProgressListener, signal: AbortSignal): Promise<void> {
-  const response = await fetch(url, { signal })
+async function downloadFile(source: string | Request, destination: string, onProgress: ProgressListener, signal: AbortSignal): Promise<void> {
+  const response = await fetch(source, { signal })
   if (!response.ok || !response.body) throw new Error(`Download respondeu ${response.status}`)
   const totalBytes = Number(response.headers.get('content-length') ?? 0)
   const partialPath = destination + PARTIAL_FILE_SUFFIX
@@ -57,7 +57,7 @@ async function downloadFile(url: string, destination: string, onProgress: Progre
 
 /** Retries both dropped connections and corrupted files before giving up. */
 export async function downloadVerified(
-  url: string,
+  source: string | Request,
   destination: string,
   expected: ExpectedDigest,
   onProgress: ProgressListener,
@@ -66,10 +66,10 @@ export async function downloadVerified(
   let lastError: unknown
   for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
     try {
-      await downloadFile(url, destination, onProgress, signal)
+      await downloadFile(source, destination, onProgress, signal)
       if ((await hashFile(destination, expected.algorithm)) === expected.digest.toLowerCase()) return
       await rm(destination, { force: true })
-      lastError = new Error(`Arquivo corrompido: ${url}`)
+      lastError = new Error(`Arquivo corrompido: ${destination}`)
     } catch (error) {
       if (signal.aborted) throw error
       lastError = error

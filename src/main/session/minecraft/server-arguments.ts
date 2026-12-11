@@ -14,8 +14,7 @@ export interface ServerLaunch {
 /** --universe and --world point the server at the saves folder; server.properties stays in the working folder. */
 export const serverArguments = ({ runtime, memoryMb, worldDir }: ServerLaunch): string[] => [
   `-Xmx${memoryMb}M`,
-  '-jar',
-  runtime.serverJar,
+  ...runtime.launchArgs,
   '--nogui',
   '--universe',
   dirname(worldDir),

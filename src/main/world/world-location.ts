@@ -6,7 +6,9 @@ import type { ProfileStore } from '../account/profile-store'
 import { getServerDir } from '../app/app-paths'
 import { WORLD_FOLDER } from '../group/repo-layout'
 import { pathExists } from '../storage/stored-file'
+import { syncPathsFor } from '../sync/sync-paths'
 import { moveFolder } from './move-folder'
+import { SAVES_FOLDER } from './saves-dir'
 import { pickWorldFolderName } from './world-folder-name'
 
 const NO_MINECRAFT_FOLDER_MESSAGE = 'Pasta do Minecraft não encontrada'
@@ -38,13 +40,47 @@ export class WorldLocation {
     return savesDir
   }
 
+  /** A group with mods keeps its world in its own game folder; the others use the Minecraft saves folder. */
+  async findSavesDirOf(repo: WorldRepo): Promise<string | undefined> {
+    const group = await this.requireGroup(repo)
+    return group.hasMods ? join(syncPathsFor(getServerDir(repo)).game, SAVES_FOLDER) : this.findSavesDir()
+  }
+
+  /** Switching takes the world along; whatever sat at the destination is set aside, never mistaken for progress. */
+  async setModded(repo: WorldRepo, hasMods: boolean): Promise<void> {
+    if (Boolean((await this.requireGroup(repo)).hasMods) === hasMods) return
+    const previous = await this.resolveWorldDir(repo)
+    await this.setHasMods(repo, hasMods)
+    try {
+      const next = await this.resolveWorldDir(repo)
+      if (await pathExists(next)) await moveFolder(next, `${next} (antigo ${Date.now()})`)
+      if (await pathExists(previous)) await moveFolder(previous, next)
+    } catch (error) {
+      // Left switched, the next sync would take the empty destination for the world.
+      await this.setHasMods(repo, !hasMods)
+      throw error
+    }
+  }
+
   async resolveWorldDir(repo: WorldRepo): Promise<string> {
-    const savesDir = await this.requireSavesDir()
-    const group = (await this.deps.profiles.load()).groups.find((known) => isSameRepo(known, repo))
-    if (!group) throw new Error(UNKNOWN_GROUP_MESSAGE)
+    const savesDir = (await this.findSavesDirOf(repo)) ?? (await this.requireSavesDir())
+    const group = await this.requireGroup(repo)
     const worldDir = join(savesDir, group.worldFolder ?? (await this.assignFolder(group, savesDir)))
     await moveLegacyWorld(repo, worldDir)
     return worldDir
+  }
+
+  private async requireGroup(repo: WorldRepo): Promise<Group> {
+    const group = (await this.deps.profiles.load()).groups.find((known) => isSameRepo(known, repo))
+    if (!group) throw new Error(UNKNOWN_GROUP_MESSAGE)
+    return group
+  }
+
+  private async setHasMods(repo: WorldRepo, hasMods: boolean): Promise<void> {
+    await this.deps.profiles.update((profile) => ({
+      ...profile,
+      groups: profile.groups.map((known) => (isSameRepo(known, repo) ? { ...known, hasMods } : known))
+    }))
   }
 
   private async assignFolder(group: Group, savesDir: string): Promise<string> {

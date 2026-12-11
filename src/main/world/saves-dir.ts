@@ -3,9 +3,9 @@ import { basename, join } from 'node:path'
 import { isMissingFileError, readFileIfExists } from '../storage/stored-file'
 
 const MINECRAFT_FOLDER = '.minecraft'
-const SAVES_FOLDER = 'saves'
+export const SAVES_FOLDER = 'saves'
 // The Microsoft Store launcher keeps its profiles in a file of its own.
-const LAUNCHER_PROFILE_FILES = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json']
+export const LAUNCHER_PROFILE_FILES = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json']
 
 interface LauncherProfile {
   gameDir?: string

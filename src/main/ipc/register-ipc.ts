@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, LocalProfile, MemberPermission, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, LocalProfile, MemberPermission, ModLoader, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
@@ -101,6 +101,14 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.removeMember, (_event, login: string) => groups.removeMember(login))
   ipcMain.handle(IpcChannel.replaceWorld, (_event, folder: string) => groups.replaceWorld(folder))
   ipcMain.handle(IpcChannel.deleteWorld, () => groups.deleteWorld())
+  ipcMain.handle(IpcChannel.publishMods, async (_event, folder: string, loader: ModLoader) => {
+    await groups.publishMods(folder, loader)
+    sessions.wakeSync()
+  })
+  ipcMain.handle(IpcChannel.removeMods, async () => {
+    await groups.removeMods()
+    sessions.wakeSync()
+  })
   ipcMain.handle(IpcChannel.listMembers, () => groups.listMembers())
   ipcMain.handle(IpcChannel.getGroupInfo, () => groups.getGroupInfo())
   ipcMain.handle(IpcChannel.joinRadmin, () => groups.joinRadmin())

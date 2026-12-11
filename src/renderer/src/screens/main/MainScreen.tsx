@@ -103,7 +103,7 @@ export function MainScreen(props: MainScreenProps) {
       )}
       {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
       <StatusCard status={status} sync={sync} onRetry={() => void play()} />
-      <PlayButton status={status} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
+      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
       <ErrorMessage message={errorMessage} />
       <ProblemList checks={checks} onRetry={refresh} />
       <ListGroup>

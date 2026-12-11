@@ -16,6 +16,8 @@ const ACTION_PHASES: Record<Exclude<SyncAction, 'none'>, SyncStatus['phase']> = 
 }
 
 export interface AutoSyncDeps extends Omit<SyncPassDeps, 'onAction'> {
+  /** Gets the group's mods before every pass, even with sync off: without them nobody can join. */
+  prepare(signal: AbortSignal): Promise<void>
   isEnabled(): Promise<boolean>
   readCheckIntervalMs(): Promise<number>
   publish(status: SyncStatus): void
@@ -92,6 +94,10 @@ export class AutoSync {
     if (this.isTransferring) this.publish({ phase: this.status.phase, progress })
   }
 
+  showDownload(progress: TransferProgress): void {
+    this.publish({ phase: 'downloading', progress })
+  }
+
   private schedule(delayMs: number): void {
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.startPass(), Math.max(delayMs, this.pausedUntil - Date.now()))
@@ -129,6 +135,7 @@ export class AutoSync {
 
   /** Switched off, it still sends a world owed from hosting: until then the group waits on this PC. */
   private async passIfEnabled(signal: AbortSignal): Promise<SyncPassOutcome | undefined> {
+    await this.deps.prepare(signal)
     const isEnabled = await this.deps.isEnabled()
     if (!isEnabled && !(await this.deps.worldSync.hasUnsentChanges())) {
       this.publish({ phase: 'disabled' })

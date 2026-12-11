@@ -1,0 +1,68 @@
+import { createHash } from 'node:crypto'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ModFile, ModPack } from '../../shared/contract'
+import { assertSafePack, copyModsToServer, installMods } from './install-mods'
+
+const OWN_ASSET = 'https://api.github.com/repos/Ana/mundo/releases/assets/1'
+const PUBLIC_MOD = 'https://cdn.modrinth.com/sodium.jar'
+
+const mod = (name: string, url: string, isClientOnly = false): ModFile => ({
+  name,
+  url,
+  isClientOnly,
+  size: name.length,
+  sha1: createHash('sha1').update(name).digest('hex')
+})
+
+const own = mod('own.jar', OWN_ASSET)
+const visual = mod('visual.jar', PUBLIC_MOD, true)
+const packOf = (...files: ModFile[]): ModPack => ({ loader: 'forge', loaderVersion: '47.4.28', files })
+const access = { repo: { owner: 'ana', name: 'mundo' }, credentials: { token: 'test-token', onUnauthorized: () => undefined } }
+
+describe('installMods', () => {
+  let root: string
+  const logins: Record<string, string | null> = {}
+  const install = (pack: ModPack) => installMods(pack, join(root, 'game'), access, () => undefined, new AbortController().signal)
+  const listMods = async (folder: string) => (await readdir(join(root, folder, 'mods'))).sort()
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'mods-'))
+    vi.stubGlobal('fetch', async (source: string | Request) => {
+      const request = new Request(source)
+      logins[request.url] = request.headers.get('authorization')
+      const file = [own, visual].find((candidate) => candidate.url === request.url)!
+      return new Response(file.name)
+    })
+  })
+
+  afterEach(async () => {
+    vi.unstubAllGlobals()
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('downloads the list, removes what left it and keeps the player own mods', async () => {
+    await install(packOf(own, visual))
+    await writeFile(join(root, 'game', 'mods', 'minimap.jar'), 'added by the player')
+    await install(packOf(own))
+    expect(await listMods('game')).toEqual(['minimap.jar', 'own.jar'])
+  })
+
+  it('sends the login only to the group assets', async () => {
+    await install(packOf(own, visual))
+    expect(logins).toEqual({ [OWN_ASSET]: 'Bearer test-token', [PUBLIC_MOD]: null })
+  })
+
+  it('leaves client-only mods out of the server', async () => {
+    await install(packOf(own, visual))
+    await copyModsToServer(packOf(own, visual), join(root, 'game'), join(root, 'server'))
+    expect(await listMods('server')).toEqual(['own.jar'])
+  })
+
+  it('refuses a name that leaves the mods folder or an address that is not https', () => {
+    expect(() => assertSafePack(packOf({ ...own, name: '..\\..\\run.jar' }))).toThrow()
+    expect(() => assertSafePack(packOf({ ...own, url: 'file:///c:/run.jar' }))).toThrow()
+  })
+})

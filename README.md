@@ -11,7 +11,8 @@ Baixe o `GlubGlubHost-Setup` na aba Releases e execute. É preciso ter o [Radmin
 - **Entrar:** cada jogador entra com a própria conta GitHub (código exibido no app, confirmado em github.com/login/device).
 - **Criar grupo:** escolha um repositório privado novo ou existente, a rede e a senha do Radmin e a versão do Minecraft. O app cria a rede. Dá para importar um mundo.
 - **Entrar no grupo:** cole o código de convite (o dono copia em Membros). O app entra na rede do Radmin e o dono aceita o pedido.
-- **Jogar:** o app entra na rede do Radmin sozinho. Com o servidor livre, o app baixa o mundo, hospeda e envia o mundo de volta ao parar. Com alguém hospedando, mostra o IP para conectar.
+- **Jogar:** o app entra na rede do Radmin sozinho. Com o servidor livre, o app baixa o mundo, hospeda e envia o mundo de volta ao parar. Com alguém hospedando, o servidor aparece no Multijogador do jogo.
+- **Mods:** em Mundo, o dono escolhe Forge ou Fabric e a pasta do modpack. Cada membro recebe os mods numa pasta própria do grupo, com um perfil no launcher oficial. No Forge, o instalador abre uma vez e pede um OK.
 
 ## Como o mundo fica seguro
 

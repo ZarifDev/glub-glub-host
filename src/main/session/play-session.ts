@@ -5,8 +5,9 @@ import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, SyncStat
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
+import type { ModsRun } from '../mods/group-mods'
 import { readJsonIfExists } from '../storage/stored-file'
-import { isUnsendableWorld, WorldSync } from '../sync/world-sync'
+import { isUnsendableWorld, WorldMissingError, WorldSync } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
 import { AutoSync } from './auto-sync'
 import { createGroupLease, type HostLease } from './host-lease'
@@ -14,6 +15,7 @@ import { serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
 import { prepareServerFiles } from './minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
+import { isOwnAddress } from './own-address'
 import { RemoteHostWatch, type RemoteHostView } from './remote-host-watch'
 import { retryDelay } from '../sync/retry-backoff'
 
@@ -21,6 +23,7 @@ const SERVER_STOP_TIMEOUT_MS = 60_000
 const SEND_RETRY_VISIBLE_AFTER_MS = 3 * 60_000
 
 const SAVING_MESSAGE = 'Enviando o mundo'
+const MODS_MESSAGE = 'Baixando os mods'
 const PULLING_MESSAGE = 'Baixando o mundo'
 const CHECKING_WORLD_MESSAGE = 'Comparando com o GitHub'
 const JOINING_NETWORK_MESSAGE = 'Configurando o Radmin'
@@ -32,10 +35,12 @@ const CRASH_MESSAGE = 'O servidor fechou sozinho'
 const WORLD_OPEN_MESSAGE = 'Feche o mundo no Minecraft antes'
 const FAILURE_MESSAGES: Record<ServerFailure, string> = {
   'port-in-use': 'A porta do servidor está em uso',
-  'out-of-memory': 'Memória insuficiente para o servidor'
+  'out-of-memory': 'Memória insuficiente para o servidor',
+  'boot-failed': 'O servidor não conseguiu abrir'
 }
 const STOP_REQUESTED = new Error('Parado')
 
+const BOOTING_MESSAGE = 'Pode demorar um pouco'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
 
@@ -44,8 +49,6 @@ export interface PlaySessionDeps {
   credentials: GitHubCredentials
   login: string
   playerName: string
-  /** The owner's own server makes them op, so every host after keeps the same rules through ops.json. */
-  isGroupOwner: boolean
   serverDir: string
   resolveWorldDir(): Promise<string>
   readBackupLimit(): Promise<number>
@@ -55,13 +58,17 @@ export interface PlaySessionDeps {
   publishSyncStatus(status: SyncStatus): void
   waitForRadminIp(signal: AbortSignal): Promise<string>
   joinRadminNetwork(signal: AbortSignal): Promise<void>
+  prepareMods(run: ModsRun): Promise<void>
   ensureRuntime(
-    minecraftVersion: string,
-    onProgress: (progress: TransferProgress, message: string) => void,
+    settings: GroupSettings,
+    serverDir: string,
+    onProgress: (progress: TransferProgress | undefined, message: string) => void,
     signal: AbortSignal
   ): Promise<RuntimePaths>
   ensureFirewallRules(): Promise<void>
   killOrphanServer(): Promise<void>
+  /** True when the crash since `since` named mods that were then left out. */
+  rejectCrashingMods(since: number): Promise<boolean>
 }
 
 type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery'>
@@ -75,6 +82,7 @@ interface HostingRun {
   server: MinecraftServerProcess
   runtime: RuntimePaths
   isPortRetry: boolean
+  startedAt: number
   abort: AbortController
   snapshotTimer: NodeJS.Timeout
   snapshot?: Promise<void>
@@ -127,7 +135,9 @@ export class PlaySession {
       isWorldOpen: async () => isWorldOpen(await deps.resolveWorldDir()),
       isEnabled: deps.isAutoSyncEnabled,
       readCheckIntervalMs: deps.readSyncIntervalMs,
-      publish: deps.publishSyncStatus
+      publish: deps.publishSyncStatus,
+      prepare: (signal) =>
+        deps.prepareMods({ isRequested: false, onProgress: (progress) => this.autoSync.showDownload(progress), signal })
     })
   }
 
@@ -209,6 +219,8 @@ export class PlaySession {
 
   private async prepareAndHost(signal: AbortSignal): Promise<void> {
     await this.deps.killOrphanServer()
+    const onModsProgress = (progress: TransferProgress) => this.publish('downloading', { progress, message: MODS_MESSAGE })
+    await this.deps.prepareMods({ isRequested: true, onProgress: onModsProgress, signal })
     if (await isWorldOpen(await this.deps.resolveWorldDir())) throw new Error(WORLD_OPEN_MESSAGE)
     const radminIp = await this.deps.waitForRadminIp(signal)
     this.publish('checking', { message: JOINING_NETWORK_MESSAGE })
@@ -222,8 +234,9 @@ export class PlaySession {
     const settings = await readJsonIfExists<GroupSettings>(join(this.deps.serverDir, SETTINGS_FILE))
     if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
     const runtime = await this.deps.ensureRuntime(
-      settings.minecraftVersion,
-      (progress, message) => this.publish('downloading', { progress, message }),
+      settings,
+      this.deps.serverDir,
+      (progress, message) => this.publish(progress ? 'downloading' : 'starting', { progress, message }),
       signal
     )
     await prepareServerFiles(this.deps.serverDir, settings.isOnlineMode ?? true)
@@ -258,6 +271,7 @@ export class PlaySession {
   private async startServer(runtime: RuntimePaths, isPortRetry: boolean): Promise<void> {
     const worldDir = await this.deps.resolveWorldDir()
     await this.worldSync.markServerStarted()
+    const startedAt = Date.now()
     const server = new MinecraftServerProcess(
       { runtime, memoryMb: serverMemoryMb(totalmem()), serverDir: this.deps.serverDir, worldDir },
       (event) => this.onServerEvent(event)
@@ -266,6 +280,7 @@ export class PlaySession {
       server,
       runtime,
       isPortRetry,
+      startedAt,
       abort: new AbortController(),
       isStopRequested: false,
       isLeaseLost: false,
@@ -273,13 +288,14 @@ export class PlaySession {
     }
     run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
     this.hosting = run
-    this.publish('starting')
+    this.publish('starting', { message: BOOTING_MESSAGE })
   }
 
   private onServerEvent(event: ServerLogEvent): void {
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
-    if (event.kind === 'ready' && this.deps.isGroupOwner) this.hosting?.server.sendCommand(`op ${this.deps.playerName}`)
+    // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
+    if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
   }
@@ -305,6 +321,8 @@ export class PlaySession {
     }
     const { failure } = run.server
     if (!run.isStopRequested && failure === 'port-in-use' && !run.isPortRetry) return this.restartServer(run.runtime)
+    // Each retry leaves at least one more mod out, so this ends.
+    if (!run.isStopRequested && (await this.deps.rejectCrashingMods(run.startedAt))) return this.restartServer(run.runtime)
     const crash = run.isStopRequested ? undefined : new Error(failure ? FAILURE_MESSAGES[failure] : CRASH_MESSAGE)
     this.publish('saving', { message: SAVING_MESSAGE })
     await this.worldSync.backup()
@@ -340,7 +358,11 @@ export class PlaySession {
       run.attempt = this.sendOnce(run)
       const outcome = await run.attempt
       if (outcome.kind === 'sent') return this.endSending(run, afterwards)
-      if (outcome.kind === 'ended') return this.endSending(run, outcome.error)
+      // A server that crashed before creating the world has nothing to send: the crash is the news.
+      if (outcome.kind === 'ended') {
+        const isNeverCreated = outcome.error instanceof WorldMissingError && afterwards !== undefined
+        return this.endSending(run, isNeverCreated ? afterwards : outcome.error)
+      }
       isLockMarked ||= await this.markUnsentWorld()
       if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
       const recovery = Date.now() - startedAt > SEND_RETRY_VISIBLE_AFTER_MS ? 'retry' : undefined

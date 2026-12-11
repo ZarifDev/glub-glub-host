@@ -8,9 +8,33 @@ export interface Group extends WorldRepo {
   radminPassword: string
   /** Folder name inside the saves folder, chosen the first time the world is needed on this PC. */
   worldFolder?: string
+  /** Mirrors the group settings, so the world is looked for in the right place before GitHub answers. */
+  hasMods?: boolean
+}
+
+export type ModLoader = 'forge' | 'fabric'
+
+export interface ModDownload {
+  sha1: string
+  size: number
+  url: string
+}
+
+export interface ModFile extends ModDownload {
+  name: string
+  isClientOnly: boolean
+}
+
+export interface ModPack {
+  loader: ModLoader
+  loaderVersion: string
+  files: ModFile[]
+  /** Zip of the settings and script folders that go with the mods. */
+  extras?: ModDownload
 }
 
 export interface GroupSettings {
+  mods?: ModPack
   minecraftVersion: string
   radminNetwork: string
   radminPassword: string
@@ -171,6 +195,7 @@ export interface PendingInvite {
 export interface GroupInfo {
   minecraftVersion: string
   isOnlineMode: boolean
+  mods?: { loader: ModLoader; count: number }
   owner: string
   /** GitHub only sets collaborator permissions on organization repositories. */
   canChangePermissions: boolean
@@ -187,7 +212,8 @@ export interface BackupEntry {
 
 export interface RuntimePaths {
   javaExecutable: string
-  serverJar: string
+  /** What starts the server: its jar, or the argument file of a mod loader. */
+  launchArgs: string[]
 }
 
 export interface CreateGroupRequest {
@@ -221,6 +247,8 @@ export interface GlubGlubHostApi {
   removeMember(login: string): Promise<void>
   replaceWorld(folder: string): Promise<void>
   deleteWorld(): Promise<void>
+  publishMods(folder: string, loader: ModLoader): Promise<void>
+  removeMods(): Promise<void>
   listMembers(): Promise<GroupMember[]>
   getGroupInfo(): Promise<GroupInfo>
   joinRadmin(): Promise<void>
@@ -260,4 +288,5 @@ export interface GlubGlubHostApi {
   onJoinState(listener: (state: JoinState) => void): () => void
   onJoinRequests(listener: (requests: JoinRequest[]) => void): () => void
   onUpdate(listener: (state: UpdateState) => void): () => void
+  onModsProgress(listener: (progress: TransferProgress | undefined) => void): () => void
 }

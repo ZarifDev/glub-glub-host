@@ -1,0 +1,115 @@
+import { cp, mkdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { ModDownload, ModPack, WorldRepo } from '../../shared/contract'
+import type { GitHubCredentials } from '../github/client'
+import { downloadVerified, type ProgressListener } from '../setup/download-file'
+import { runConcurrently } from '../storage/run-concurrently'
+import { pathExists, readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { unzipInto } from './pack-archive'
+import { EXTRA_FOLDERS, MODS_FOLDER } from './pack-folders'
+import { readRejectedMods } from './server-crash'
+import { jarEntryReader, pickServerMods } from './server-mods'
+
+const RECORD_FILE = 'glub-glub-mods.json'
+const EXTRAS_ARCHIVE = 'glub-glub-extras.zip'
+const JAR_NAME_PATTERN = /^[^\\/:*?"<>|.][^\\/:*?"<>|]*\.jar$/i
+const SHA1_PATTERN = /^[\da-f]{40}$/i
+const INVALID_PACK_MESSAGE = 'Lista de mods inválida'
+
+interface InstalledMods {
+  jars: Record<string, string>
+  extras?: string
+}
+
+export interface ModAccess {
+  repo: WorldRepo
+  credentials: GitHubCredentials
+}
+
+/** The list is written by whoever can push to the group, so nothing in it picks a path or an unsafe address. */
+export function assertSafePack({ files, extras }: ModPack): void {
+  const downloads: ModDownload[] = extras ? [...files, extras] : files
+  const isSafe =
+    files.every((file) => JAR_NAME_PATTERN.test(file.name)) &&
+    downloads.every((download) => SHA1_PATTERN.test(download.sha1) && download.url.startsWith('https://'))
+  if (!isSafe) throw new Error(INVALID_PACK_MESSAGE)
+}
+
+/** The login goes only to the group's own assets, never to another site named in the list. */
+function requestFor(url: string, { repo, credentials }: ModAccess): string | Request {
+  const ownAssets = `https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase()
+  if (!url.toLowerCase().startsWith(ownAssets)) return url
+  return new Request(url, { headers: { Authorization: `Bearer ${credentials.token}`, Accept: 'application/octet-stream' } })
+}
+
+/**
+ * Brings the group's game folder to the published list. Only jars this app put there are removed,
+ * so a mod the player added stays.
+ */
+export async function installMods(
+  pack: ModPack,
+  gameDir: string,
+  access: ModAccess,
+  onProgress: ProgressListener,
+  signal: AbortSignal
+): Promise<void> {
+  assertSafePack(pack)
+  const modsDir = join(gameDir, MODS_FOLDER)
+  const recordPath = join(gameDir, RECORD_FILE)
+  const record = (await readJsonIfExists<InstalledMods>(recordPath)) ?? { jars: {} }
+  await mkdir(modsDir, { recursive: true })
+  const wanted = new Set(pack.files.map((file) => file.name))
+  for (const name of Object.keys(record.jars).filter((installed) => !wanted.has(installed))) {
+    await rm(join(modsDir, name), { force: true })
+    delete record.jars[name]
+  }
+  const missing = []
+  for (const file of pack.files) {
+    if (record.jars[file.name] !== file.sha1 || !(await pathExists(join(modsDir, file.name)))) missing.push(file)
+  }
+  const extras = pack.extras && pack.extras.sha1 !== record.extras ? pack.extras : undefined
+  const totalBytes = missing.reduce((sum, file) => sum + file.size, extras?.size ?? 0)
+  let doneBytes = 0
+  const download = async (source: ModDownload, destination: string, abort: AbortSignal): Promise<void> => {
+    const expected = { algorithm: 'sha1' as const, digest: source.sha1 }
+    await downloadVerified(requestFor(source.url, access), destination, expected, () => undefined, abort)
+    doneBytes += source.size
+    onProgress({ doneBytes, totalBytes })
+  }
+  try {
+    await runConcurrently(
+      missing,
+      async (file, abort) => {
+        await download(file, join(modsDir, file.name), abort)
+        record.jars[file.name] = file.sha1
+      },
+      signal
+    )
+    if (extras) {
+      const archive = join(gameDir, EXTRAS_ARCHIVE)
+      await download(extras, archive, signal)
+      await unzipInto(archive, gameDir)
+      await rm(archive, { force: true })
+      record.extras = extras.sha1
+    }
+  } finally {
+    await writeJsonAtomic(recordPath, record)
+  }
+}
+
+/** The server gets the same mods and settings, minus the mods that only change a player's screen. */
+export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir: string): Promise<void> {
+  assertSafePack(pack)
+  const serverMods = join(serverDir, MODS_FOLDER)
+  await rm(serverMods, { recursive: true, force: true })
+  await mkdir(serverMods, { recursive: true })
+  const playerMods = join(gameDir, MODS_FOLDER)
+  const rejected = await readRejectedMods(serverDir)
+  for (const name of await pickServerMods(pack.files, jarEntryReader(playerMods), rejected)) {
+    await cp(join(playerMods, name), join(serverMods, name))
+  }
+  for (const folder of EXTRA_FOLDERS) {
+    const source = join(gameDir, folder)
+    if (await pathExists(source)) await cp(source, join(serverDir, folder), { recursive: true, force: true })
+  }
+}

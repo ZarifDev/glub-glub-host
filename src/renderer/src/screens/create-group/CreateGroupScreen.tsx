@@ -14,6 +14,7 @@ import { useAsyncAction } from '../../hooks/use-async-action'
 import { lastPathSegment } from '../../format/last-path-segment'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 import './create-group-screen.css'
+import { RadminLink } from '../../components/radmin-link/RadminLink'
 import { generateNetworkSuffix, generateRadminPassword } from './generate-radmin-password'
 
 const NEW_REPO_VALUE = ''
@@ -81,8 +82,9 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
         <TextFieldRow label="Rede" value={radminNetwork} onChange={setTypedNetwork} />
         <TextFieldRow label="Senha" value={radminPassword} isMonospaced onChange={setRadminPassword} />
       </ListGroup>
-      <p className="create-group-hint">Crie essa rede no Radmin. Se o nome já existir, troque aqui.</p>
-      <Button label="Abrir Radmin" variant="secondary" onClick={() => void hostApi.openRadmin()} />
+      <p className="create-group-hint">
+        O app cria a rede no <RadminLink />. Se o nome já existir, troque aqui.
+      </p>
       <ListGroup>
         <ActionRow
           label="Avançado"

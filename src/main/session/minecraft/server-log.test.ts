@@ -22,4 +22,14 @@ describe('parseServerLine', () => {
     expect(parseServerLine('[12:00:00] [Server thread/INFO]: <Bob> Done (1s)')).toBeUndefined()
     expect(parseServerLine('[12:00:00] [Server thread/INFO]: Preparing spawn area: 50%')).toBeUndefined()
   })
+
+  it('reads where a player connected from', () => {
+    const line = '[01:51:16] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Ana[/[::1]:56817] logged in with entity id 1745 at (0, 0, 0)'
+    expect(parseServerLine(line)).toEqual({ kind: 'connected', playerName: 'Ana', address: '[::1]' })
+  })
+
+  it('notices a server that gave up while starting', () => {
+    const line = '[11dez.2026 01:06:41.852] [main/ERROR] [net.minecraft.server.Main/FATAL]: Failed to start the minecraft server'
+    expect(parseServerLine(line)).toEqual({ kind: 'failure', failure: 'boot-failed' })
+  })
 })

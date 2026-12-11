@@ -28,6 +28,8 @@ import { syncPathsFor } from './sync/sync-paths'
 import { waitForRadminIp } from './setup/radmin'
 import { radminNetworks } from './setup/radmin-network'
 import { ensureRuntime } from './setup/server-jar'
+import { GroupMods } from './mods/group-mods'
+import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
 import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
@@ -63,20 +65,27 @@ function startApp(): void {
   const readSettings = async () => (await profiles.load()).settings
   const listGroupServer = async (group: WorldRepo, status: SessionStatus): Promise<void> => {
     const address = serverAddressOf(status)
-    const savesDir = address && (await worldLocation.findSavesDir())
+    const savesDir = address && (await worldLocation.findSavesDirOf(group))
     // The game keeps the list next to its saves folder.
     if (address && savesDir) await listServer(join(dirname(savesDir), SERVER_LIST_FILE), `${group.name} (Glub Glub)`, address)
   }
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
     publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),
-    createSession: ({ profile, group, account, credentials }, publishers) =>
-      new PlaySession({
+    createSession: ({ profile, group, account, credentials }, publishers) => {
+      const mods = new GroupMods({
+        repo: group,
+        credentials,
+        serverDir: getServerDir(group),
+        minecraftDir: join(app.getPath('appData'), '.minecraft'),
+        worldLocation
+      })
+      return new PlaySession({
+        prepareMods: (run) => mods.prepare(run),
         repo: group,
         credentials,
         login: account.login,
         playerName: profile.playerName,
-        isGroupOwner: isOwnedBy(group, account.login),
         serverDir: getServerDir(group),
         resolveWorldDir: () => worldLocation.resolveWorldDir(group),
         readBackupLimit: async () => (await readSettings()).backupLimit,
@@ -96,8 +105,10 @@ function startApp(): void {
         },
         ensureRuntime,
         ensureFirewallRules: () => ensureFirewallRules(firewall),
-        killOrphanServer
+        killOrphanServer,
+        rejectCrashingMods: (since) => rejectCrashingMods(getServerDir(group), since)
       })
+    }
   })
 
   const beacon = new GroupBeacon({
@@ -112,6 +123,7 @@ function startApp(): void {
     loadCredentials: () => loginFlow.loadCredentials(),
     logout: () => loginFlow.logout(),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
+    publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
     isSessionActive: () => sessions.isActive,
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),

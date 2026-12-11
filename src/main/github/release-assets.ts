@@ -1,0 +1,56 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import type { WorldRepo } from '../../shared/contract'
+import { GitHubClient, hasStatus, type GitHubCredentials } from './client'
+import { HttpStatus } from './http-status'
+
+const UPLOADS_ROOT = 'https://uploads.github.com'
+const BINARY_MEDIA_TYPE = 'application/octet-stream'
+// Same secondary limit as blob uploads: 80 content writes per minute.
+const UPLOAD_INTERVAL_MS = 800
+
+interface Release {
+  id: number
+  assets: { id: number; name: string; url: string; state: string }[]
+}
+
+export interface ReleaseStore {
+  /** Returns the asset's download address, uploading only when no asset has that name. */
+  put(name: string, content: () => Promise<Buffer>): Promise<string>
+}
+
+async function findOrCreateRelease(client: GitHubClient, tag: string): Promise<Release> {
+  try {
+    return await client.requestJson<Release>('GET', `/releases/tags/${tag}`)
+  } catch (error) {
+    if (!hasStatus(error, HttpStatus.notFound)) throw error
+    return client.requestJson<Release>('POST', '/releases', { body: { tag_name: tag, name: tag } })
+  }
+}
+
+/** Release assets hold files too big or too many for the repository itself. */
+export async function openReleaseStore(repo: WorldRepo, credentials: GitHubCredentials, tag: string): Promise<ReleaseStore> {
+  const client = GitHubClient.forRepo(repo, credentials)
+  const release = await findOrCreateRelease(client, tag)
+  // A cut upload leaves an unusable asset that still takes its name.
+  for (const broken of release.assets.filter((asset) => asset.state !== 'uploaded')) {
+    await client.requestJson('DELETE', `/releases/assets/${broken.id}`)
+  }
+  const uploaded = new Map(release.assets.filter((asset) => asset.state === 'uploaded').map((asset) => [asset.name, asset.url]))
+  const uploadUrl = `${UPLOADS_ROOT}/repos/${repo.owner}/${repo.name}/releases/${release.id}/assets`
+  return {
+    async put(name, content) {
+      const existing = uploaded.get(name)
+      if (existing) return existing
+      await delay(UPLOAD_INTERVAL_MS)
+      const response = await fetch(`${uploadUrl}?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${credentials.token}`, 'Content-Type': BINARY_MEDIA_TYPE },
+        body: new Uint8Array(await content())
+      })
+      if (!response.ok) throw new Error(`Falha no envio (${response.status})`)
+      const { url } = (await response.json()) as { url: string }
+      uploaded.set(name, url)
+      return url
+    }
+  }
+}

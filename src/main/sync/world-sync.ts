@@ -17,6 +17,7 @@ import {
   type TreeChange
 } from '../github/git-data'
 import { WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
+import { runConcurrently } from '../storage/run-concurrently'
 import { pathExists, writeFileAtomic } from '../storage/stored-file'
 import { moveSingleplayerPlayer } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
@@ -31,7 +32,6 @@ import { findChanged, findRemoved } from './tree-diff'
 import { backupWorld } from './world-backup'
 import { isWorldPath, listLayoutFiles, localPathOf, type WorldLayout } from './world-layout'
 
-const TRANSFER_CONCURRENCY = 6
 const BYTES_PER_MEGABYTE = 1024 * 1024
 // GitHub refuses blobs above 100 MB.
 const MAX_FILE_MEGABYTES = 100
@@ -86,29 +86,6 @@ export interface PushRequest {
   message: string
   listener: SyncListener
   signal: AbortSignal
-}
-
-/** Every worker stops at the first failure instead of finishing its queue. */
-async function runConcurrently<T>(items: T[], task: (item: T, signal: AbortSignal) => Promise<void>, signal: AbortSignal): Promise<void> {
-  const stopAll = new AbortController()
-  const forwardAbort = (): void => stopAll.abort(signal.reason)
-  signal.addEventListener('abort', forwardAbort, { once: true })
-  let nextIndex = 0
-  let firstError: unknown
-  const worker = async (): Promise<void> => {
-    while (nextIndex < items.length && !stopAll.signal.aborted) await task(items[nextIndex++], stopAll.signal)
-  }
-  const failFast = (error: unknown): void => {
-    firstError ??= error
-    stopAll.abort(error)
-  }
-  try {
-    await Promise.all(Array.from({ length: Math.min(TRANSFER_CONCURRENCY, items.length) }, () => worker().catch(failFast)))
-  } finally {
-    signal.removeEventListener('abort', forwardAbort)
-  }
-  if (firstError !== undefined) throw firstError
-  signal.throwIfAborted()
 }
 
 function trackProgress(totalBytes: number, onProgress: (progress: TransferProgress) => void): (bytes: number) => void {

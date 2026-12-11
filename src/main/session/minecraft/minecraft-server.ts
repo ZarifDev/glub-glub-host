@@ -7,6 +7,7 @@ import { serverArguments, universeUserCache, type ServerLaunch } from './server-
 import { parseServerLine, type ServerFailure, type ServerLogEvent } from './server-log'
 
 const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
+const FAILED_BOOT_EXIT_MS = 10_000
 const NO_ANSWER_MESSAGE = 'O servidor não respondeu'
 const CLOSED_MESSAGE = 'O servidor fechou'
 
@@ -91,6 +92,8 @@ export class MinecraftServerProcess {
   private emit(event: ServerLogEvent | undefined): void {
     if (!event) return
     if (event.kind === 'failure') this.failure ??= event.failure
+    // Mods can keep Java alive after the game gave up, and the session would wait on it forever.
+    if (event.kind === 'failure' && event.failure === 'boot-failed') setTimeout(() => this.child.kill(), FAILED_BOOT_EXIT_MS)
     for (const listener of [...this.listeners]) listener(event)
   }
 }

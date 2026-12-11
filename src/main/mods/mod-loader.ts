@@ -1,0 +1,103 @@
+import { execFile } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
+import type { ModLoader, ModPack } from '../../shared/contract'
+import { getRuntimeDir } from '../app/app-paths'
+import { downloadVerified, type ProgressListener } from '../setup/download-file'
+import { pathExists, writeFileAtomic } from '../storage/stored-file'
+
+const execFileAsync = promisify(execFile)
+
+const FABRIC_API = 'https://meta.fabricmc.net/v2/versions'
+const FORGE_MAVEN = 'https://maven.minecraftforge.net/net/minecraftforge/forge'
+const FORGE_PROMOTIONS_URL = 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json'
+const FORGE_INSTALL_FAILED_MESSAGE = 'Clique em OK no instalador do Forge'
+const LOADER_NAMES: Record<ModLoader, string> = { forge: 'Forge', fabric: 'Fabric' }
+
+export interface LoaderSetup {
+  pack: ModPack
+  minecraftVersion: string
+  javaExecutable: string
+  onProgress: ProgressListener
+  signal: AbortSignal
+}
+
+const noLoaderMessage = (loader: ModLoader, minecraftVersion: string): string =>
+  `${LOADER_NAMES[loader]} não existe para ${minecraftVersion}`
+
+async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw new Error(`Download respondeu ${response.status}`)
+  return response.text()
+}
+
+const fetchJson = async <T>(url: string, signal?: AbortSignal): Promise<T> => JSON.parse(await fetchText(url, signal)) as T
+
+export async function latestLoaderVersion(loader: ModLoader, minecraftVersion: string): Promise<string> {
+  let version: string | undefined
+  if (loader === 'fabric') {
+    const [latest] = await fetchJson<{ loader: { version: string } }[]>(`${FABRIC_API}/loader/${minecraftVersion}`)
+    version = latest?.loader.version
+  } else {
+    const { promos } = await fetchJson<{ promos: Record<string, string> }>(FORGE_PROMOTIONS_URL)
+    version = promos[`${minecraftVersion}-recommended`] ?? promos[`${minecraftVersion}-latest`]
+  }
+  if (!version) throw new Error(noLoaderMessage(loader, minecraftVersion))
+  return version
+}
+
+export const loaderVersionId = (pack: ModPack, minecraftVersion: string): string =>
+  pack.loader === 'forge' ? `${minecraftVersion}-forge-${pack.loaderVersion}` : `fabric-loader-${pack.loaderVersion}-${minecraftVersion}`
+
+async function ensureForgeInstaller({ pack, minecraftVersion, onProgress, signal }: LoaderSetup): Promise<string> {
+  const build = `${minecraftVersion}-${pack.loaderVersion}`
+  const installer = join(getRuntimeDir(), `forge-${build}-installer.jar`)
+  if (await pathExists(installer)) return installer
+  const url = `${FORGE_MAVEN}/${build}/forge-${build}-installer.jar`
+  const sha1 = (await fetchText(`${url}.sha1`, signal)).trim()
+  await downloadVerified(url, installer, { algorithm: 'sha1', digest: sha1 }, onProgress, signal)
+  return installer
+}
+
+async function runForgeInstaller(setup: LoaderSetup, javaExecutable: string, options: string[]): Promise<void> {
+  const installer = await ensureForgeInstaller(setup)
+  const run = { cwd: getRuntimeDir(), signal: setup.signal, maxBuffer: Infinity, windowsHide: options.length > 0 }
+  await execFileAsync(javaExecutable, ['-jar', installer, ...options], run)
+}
+
+async function ensureFabricServerJar({ pack, minecraftVersion, signal }: LoaderSetup): Promise<string> {
+  const jar = join(getRuntimeDir(), `fabric-server-${minecraftVersion}-${pack.loaderVersion}.jar`)
+  if (await pathExists(jar)) return jar
+  const [installer] = await fetchJson<{ version: string }[]>(`${FABRIC_API}/installer`, signal)
+  const response = await fetch(`${FABRIC_API}/loader/${minecraftVersion}/${pack.loaderVersion}/${installer.version}/server/jar`, { signal })
+  if (!response.ok) throw new Error(noLoaderMessage(pack.loader, minecraftVersion))
+  await writeFileAtomic(jar, Buffer.from(await response.arrayBuffer()))
+  return jar
+}
+
+/** The arguments that start the modded server from inside its folder, installing it the first time. */
+export async function ensureServerLoader(setup: LoaderSetup, serverDir: string, onInstall: () => void): Promise<string[]> {
+  const { pack, minecraftVersion } = setup
+  if (pack.loader === 'fabric') return ['-jar', await ensureFabricServerJar(setup)]
+  const argumentsFile = `libraries/net/minecraftforge/forge/${minecraftVersion}-${pack.loaderVersion}/win_args.txt`
+  if (!(await pathExists(join(serverDir, argumentsFile)))) {
+    await ensureForgeInstaller(setup)
+    onInstall()
+    await runForgeInstaller(setup, setup.javaExecutable, ['--installServer', serverDir])
+  }
+  return [`@${argumentsFile}`]
+}
+
+/** Puts the loader in the official launcher's folder. Forge has no silent install for players, only its window. */
+export async function installClientLoader(setup: LoaderSetup, minecraftDir: string): Promise<void> {
+  const { pack, minecraftVersion, signal } = setup
+  const versionId = loaderVersionId(pack, minecraftVersion)
+  const versionFile = join(minecraftDir, 'versions', versionId, `${versionId}.json`)
+  if (await pathExists(versionFile)) return
+  if (pack.loader === 'fabric') {
+    return writeFileAtomic(versionFile, await fetchText(`${FABRIC_API}/loader/${minecraftVersion}/${pack.loaderVersion}/profile/json`, signal))
+  }
+  // javaw shows the installer window without a console behind it.
+  await runForgeInstaller(setup, join(dirname(setup.javaExecutable), 'javaw.exe'), [])
+  if (!(await pathExists(versionFile))) throw new Error(FORGE_INSTALL_FAILED_MESSAGE)
+}

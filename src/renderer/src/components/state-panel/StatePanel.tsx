@@ -7,7 +7,7 @@ interface StatePanelProps {
   icon: IconDefinition
   tone: Tone
   title: string
-  detail?: string
+  detail?: ReactNode
   isSpinning?: boolean
   children?: ReactNode
 }

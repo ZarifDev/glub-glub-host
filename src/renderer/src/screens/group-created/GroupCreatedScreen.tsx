@@ -1,4 +1,5 @@
 import { faCheck, faCopy } from '@fortawesome/free-solid-svg-icons'
+import { RadminLink } from '../../components/radmin-link/RadminLink'
 import { Button } from '../../components/button/Button'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { Screen } from '../../components/screen/Screen'
@@ -27,7 +28,7 @@ export function GroupCreatedScreen({ inviteCode, onContinue }: GroupCreatedScree
         </>
       }
     >
-      <p className="group-created-hint">Amigos na rede do Radmin veem o grupo sozinhos. Fora dela, mande o código.</p>
+      <p className="group-created-hint">Amigos na rede do <RadminLink /> veem o grupo sozinhos. Fora dela, mande o código.</p>
       <p className="group-created-code">{inviteCode}</p>
     </Screen>
   )

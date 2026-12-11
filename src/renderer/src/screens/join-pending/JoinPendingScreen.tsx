@@ -1,20 +1,30 @@
 import { faCircleXmark, faSpinner } from '@fortawesome/free-solid-svg-icons'
+import type { ReactNode } from 'react'
 import type { JoinState, JoinWaitReason } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
+import { RadminLink } from '../../components/radmin-link/RadminLink'
 import { Screen } from '../../components/screen/Screen'
 import { StatePanel } from '../../components/state-panel/StatePanel'
 import { useAsyncAction } from '../../hooks/use-async-action'
 
-const waitReasonText = (reason: JoinWaitReason, owner: string): string => {
+const waitReasonText = (reason: JoinWaitReason, owner: string): ReactNode => {
   switch (reason) {
     case 'github-unreachable':
       return 'Sem internet. Tentando de novo.'
     case 'radmin-unavailable':
-      return 'Radmin desligado. O pedido não chega.'
+      return (
+        <>
+          <RadminLink /> desligado. O pedido não chega.
+        </>
+      )
     case 'radmin-not-joined':
-      return 'O Radmin não entrou na rede do convite.'
+      return (
+        <>
+          O <RadminLink /> não entrou na rede do convite.
+        </>
+      )
     case 'owner-offline':
       return `${owner} está offline. O pedido segue de pé.`
   }

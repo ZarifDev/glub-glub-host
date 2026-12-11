@@ -10,8 +10,8 @@ const SCRAMBLE_KEY = createHash('sha256').update('glub-glub-host/invite').digest
 const INVALID_MESSAGE = 'Código de convite inválido'
 const missingFieldMessage = (label: string): string => `Convite sem ${label}`
 
-/** The world folder is chosen per PC, so it never travels in an invite. */
-type InvitedGroup = Omit<Group, 'worldFolder'>
+/** What each PC decides or reads on its own never travels in an invite. */
+type InvitedGroup = Omit<Group, 'worldFolder' | 'hasMods'>
 
 const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',

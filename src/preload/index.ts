@@ -33,6 +33,8 @@ const api: GlubGlubHostApi = {
   removeMember: (login) => invoke(IpcChannel.removeMember, login),
   replaceWorld: (folder) => invoke(IpcChannel.replaceWorld, folder),
   deleteWorld: () => invoke(IpcChannel.deleteWorld),
+  publishMods: (folder, loader) => invoke(IpcChannel.publishMods, folder, loader),
+  removeMods: () => invoke(IpcChannel.removeMods),
   listMembers: () => invoke(IpcChannel.listMembers),
   getGroupInfo: () => invoke(IpcChannel.getGroupInfo),
   runChecks: () => invoke(IpcChannel.runChecks),
@@ -71,7 +73,8 @@ const api: GlubGlubHostApi = {
   onNearbyGroups: subscribe(IpcChannel.nearbyGroups),
   onJoinState: subscribe(IpcChannel.joinState),
   onJoinRequests: subscribe(IpcChannel.joinRequests),
-  onUpdate: subscribe(IpcChannel.updateState)
+  onUpdate: subscribe(IpcChannel.updateState),
+  onModsProgress: subscribe(IpcChannel.modsProgress)
 }
 
 contextBridge.exposeInMainWorld('glubGlubHost', api)

@@ -6,6 +6,7 @@ import { ActionRow } from '../../components/action-row/ActionRow'
 import { ConfirmAction } from '../../components/confirm-action/ConfirmAction'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
+import { ModsRows } from '../../components/mods-rows/ModsRows'
 import { ReplaceWorldRow } from '../../components/replace-world-row/ReplaceWorldRow'
 import { Screen } from '../../components/screen/Screen'
 import { VersionRow } from '../../components/version-row/VersionRow'
@@ -25,6 +26,7 @@ export function WorldScreen({ group, isOwner, isSessionActive, onOpenBackups, on
   return (
     <Screen title="Mundo" onBack={onBack}>
       <VersionRow isOwner={isOwner} isEditBlocked={isSessionActive} />
+      <ModsRows isOwner={isOwner} isDisabled={isDisabled} />
       <ListGroup title="Arquivos">
         <ActionRow label="Abrir pasta do mundo" icon={faFolderOpen} trailingIcon={faUpRightFromSquare} onClick={() => void run(() => hostApi.openGroupFolder('world'))} />
         <ActionRow label="Backups" icon={faClockRotateLeft} onClick={onOpenBackups} />

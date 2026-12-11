@@ -13,7 +13,7 @@ const execFileAsync = promisify(execFile)
 const RADMIN_FOLDER = 'Radmin VPN'
 const RADMIN_GUI_FILE = 'RvRvpnGui.exe'
 const RADMIN_SERVICE = 'RvControlSvc'
-const RADMIN_WEBSITE = 'https://www.radmin-vpn.com/'
+const RADMIN_WEBSITE = 'https://www.radmin-vpn.com/br/'
 const IP_WAIT_MS = 30_000
 const IP_POLL_INTERVAL_MS = 1_000
 const RADMIN_NOT_INSTALLED_MESSAGE = 'Radmin VPN não instalado'
@@ -35,6 +35,7 @@ export async function isRadminInstalled(): Promise<boolean> {
 
 export const findRadminIp = (): string | undefined => pickRadminIp(networkInterfaces())
 
+/** Without Radmin on this PC, opens its download page instead. */
 export async function openRadmin(): Promise<void> {
   const executable = await findRadminExecutable()
   if (!executable) return shell.openExternal(RADMIN_WEBSITE)

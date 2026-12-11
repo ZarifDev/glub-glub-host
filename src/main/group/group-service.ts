@@ -8,10 +8,13 @@ import type {
   JoinState,
   LocalProfile,
   MemberPermission,
+  ModLoader,
   PendingInvite,
+  TransferProgress,
   WorldRepo
 } from '../../shared/contract'
 import { findActiveGroup, isOwnedBy, isSameRepo } from '../../shared/world-repo'
+import { publishMods } from '../mods/publish-mods'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
@@ -42,6 +45,7 @@ const NAME_REQUIRED_MESSAGE = 'Digite um nome'
 const OWNER_STAYS_MESSAGE = 'O dono não sai do grupo'
 const UNSENT_WORLD_MESSAGE = 'Envie o mundo pendente antes'
 const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Digite o login do GitHub'
+const MODS_PIN_VERSION_MESSAGE = 'Remova os mods antes'
 const ORGANIZATION_ONLY_MESSAGE = 'O GitHub só muda permissão em grupos de organização'
 
 export interface GroupServiceDeps {
@@ -54,6 +58,8 @@ export interface GroupServiceDeps {
   loadCredentials(): Promise<GitHubCredentials | undefined>
   logout(): Promise<void>
   publishJoinState(state: JoinState): void
+  /** Undefined once the upload is over. */
+  publishModsProgress(progress: TransferProgress | undefined): void
   isSessionActive(): boolean
   resetSyncState(repo: WorldRepo): Promise<void>
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
@@ -253,8 +259,33 @@ export class GroupService {
     await addMember(group, credentials, login, permission)
   }
 
-  setMinecraftVersion(minecraftVersion: string): Promise<void> {
+  /** Mods are built for one game version, so it only changes without them. */
+  async setMinecraftVersion(minecraftVersion: string): Promise<void> {
+    const { credentials, group } = await this.requireActiveGroup()
+    const { mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    if (mods) throw new Error(MODS_PIN_VERSION_MESSAGE)
     return this.changeGroupSettings({ minecraftVersion })
+  }
+
+  async publishMods(folder: string, loader: ModLoader): Promise<void> {
+    this.assertNoActiveSession()
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    const { minecraftVersion } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    const onProgress = (progress: TransferProgress) => this.deps.publishModsProgress(progress)
+    onProgress({ doneBytes: 0, totalBytes: 0 })
+    try {
+      const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress })
+      await this.changeGroupSettings({ mods })
+    } catch (error) {
+      console.warn('Mods não enviados', folder, error)
+      throw error
+    } finally {
+      this.deps.publishModsProgress(undefined)
+    }
+  }
+
+  removeMods(): Promise<void> {
+    return this.changeGroupSettings({ mods: undefined })
   }
 
   setOnlineMode(isOnlineMode: boolean): Promise<void> {
@@ -293,6 +324,7 @@ export class GroupService {
     return {
       minecraftVersion: settings.minecraftVersion,
       isOnlineMode: settings.isOnlineMode ?? true,
+      mods: settings.mods && { loader: settings.mods.loader, count: settings.mods.files.length },
       owner: group.owner,
       canChangePermissions: summary?.isOrganization === true
     }
