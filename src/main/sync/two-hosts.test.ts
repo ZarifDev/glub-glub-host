@@ -1,0 +1,105 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { GitHubClient } from '../github/client'
+import { gitBlobSha } from '../github/git-blob-sha'
+import { WorldSync } from './world-sync'
+
+type Tree = Map<string, string>
+
+/** A repository in memory that answers the Git calls the sync makes. */
+function fakeGitHub() {
+  const blobs = new Map<string, Buffer>()
+  const trees = new Map<string, Tree>()
+  const commits = new Map<string, string>()
+  let head: string | undefined
+  let sequence = 0
+  const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status })
+
+  return async (url: string, init: RequestInit): Promise<Response> => {
+    const path = url.split('/repos/amigos/mundo')[1]
+    const body = init.body ? JSON.parse(String(init.body)) : undefined
+    const id = path.split('/').pop()!.split('?')[0]
+    if (path.startsWith('/git/ref/')) return head ? json({ object: { sha: head } }) : json({ message: 'Not Found' }, 404)
+    if (path.startsWith('/git/refs')) return json((head = body.sha))
+    if (path === '/git/blobs') {
+      const content = Buffer.from(body.content, 'base64')
+      blobs.set(gitBlobSha(content), content)
+      return json({ sha: gitBlobSha(content) })
+    }
+    if (path.startsWith('/git/blobs/')) return new Response(new Uint8Array(blobs.get(id)!))
+    if (path === '/git/trees') {
+      const tree: Tree = new Map(trees.get(body.base_tree) ?? [])
+      for (const change of body.tree) change.sha ? tree.set(change.path, change.sha) : tree.delete(change.path)
+      trees.set(`tree-${++sequence}`, tree)
+      return json({ sha: `tree-${sequence}` })
+    }
+    if (path.startsWith('/git/trees/')) {
+      const treeSha = commits.get(id)!
+      const tree = [...trees.get(treeSha)!].map(([file, sha]) => ({ path: file, type: 'blob', sha, size: blobs.get(sha)!.length }))
+      return json({ sha: treeSha, truncated: false, tree })
+    }
+    if (path === '/git/commits') {
+      commits.set(`commit-${++sequence}`, body.tree)
+      return json({ sha: `commit-${sequence}` })
+    }
+    return json({ author: { name: 'ana', date: '2026-01-01T00:00:00Z' } })
+  }
+}
+
+let root: string
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dois-pcs-'))
+  vi.stubGlobal('fetch', fakeGitHub())
+})
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await rm(root, { recursive: true, force: true })
+})
+
+function setUpPc(name: string) {
+  const worldDir = join(root, name, 'saves', 'mundo')
+  const sync = new WorldSync({
+    client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, { token: 't', onUnauthorized: () => undefined }),
+    serverDir: join(root, name, 'servidor'),
+    playerName: name,
+    listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },
+    resolveWorldDir: async () => worldDir,
+    readBackupLimit: async () => 1
+  })
+  const signal = new AbortController().signal
+  const write = async (file: string, text: string) => {
+    await mkdir(join(worldDir, file, '..'), { recursive: true })
+    await writeFile(join(worldDir, file), text)
+  }
+  const read = (file: string) => readFile(join(worldDir, file), 'utf8')
+  const open = async () => sync.reconcile((await sync.inspect(signal)).facts, signal)
+  const close = () => sync.pushFinal(signal)
+  return { sync, write, read, open, close }
+}
+
+describe('two hosts', () => {
+  it('pass the same world back and forth, new files included', async () => {
+    const ana = setUpPc('ana')
+    const bia = setUpPc('bia')
+
+    await ana.open()
+    await ana.sync.markServerStarted()
+    await ana.write('level.dat', 'mundo da ana')
+    await ana.write('region/r.0.0.mca', 'casa')
+    await ana.close()
+
+    await bia.open()
+    expect(await bia.read('level.dat')).toBe('mundo da ana')
+    expect(await bia.read('region/r.0.0.mca')).toBe('casa')
+    await bia.sync.markServerStarted()
+    await bia.write('region/r.1.0.mca', 'mina')
+    await bia.close()
+
+    await ana.open()
+    expect(await ana.read('region/r.1.0.mca')).toBe('mina')
+  })
+})

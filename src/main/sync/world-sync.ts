@@ -160,9 +160,15 @@ async function readExpectedWorld(client: GitHubClient, baseCommit: string | unde
   return readWorldAt(client, baseCommit, signal)
 }
 
-/** Files whose content may differ from the remote; the rest are known equal without reading them. */
+/** Files the remote lacks or may hold differently; the rest are known equal without reading them. */
 function findPushCandidates(files: LocalFiles, cache: HashCache, remoteBlobs: Map<string, RemoteBlob>): LocalFiles {
-  return new Map([...files].filter(([path, file]) => cache.peek(path, file) !== remoteBlobs.get(path)?.sha))
+  return new Map(
+    [...files].filter(([path, file]) => {
+      const remoteSha = remoteBlobs.get(path)?.sha
+      // Without the first test a new file with nothing cached would compare undefined to undefined and never go.
+      return remoteSha === undefined || cache.peek(path, file) !== remoteSha
+    })
+  )
 }
 
 async function uploadCandidates(request: PushRequest, remoteBlobs: Map<string, RemoteBlob>): Promise<TreeChange[]> {
