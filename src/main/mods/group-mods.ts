@@ -9,6 +9,7 @@ import { fetchServerRelease } from '../setup/version-manifest'
 import { syncPathsFor } from '../sync/sync-paths'
 import type { WorldLocation } from '../world/world-location'
 import { installMods } from './install-mods'
+import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId } from './mod-loader'
 
@@ -41,7 +42,8 @@ export class GroupMods {
     if (!settings || !pack) return
     const { minecraftVersion } = settings
     const { game } = syncPathsFor(serverDir)
-    await installMods(pack, game, { repo, credentials }, onProgress, signal)
+    const findLocal = createLocalModFinder(await listLauncherModFolders())
+    await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)
     const { javaMajorVersion } = await fetchServerRelease(minecraftVersion, signal)
     const javaExecutable = await ensureJava(javaMajorVersion, onProgress, signal)
     if (isRequested || !this.hasOpenedInstaller) {

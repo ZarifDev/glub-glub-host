@@ -1,10 +1,11 @@
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ModDownload, ModPack, WorldRepo } from '../../shared/contract'
+import type { ModDownload, ModFile, ModPack, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
 import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { pathExists, readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import type { FindLocalMod } from './local-mod-finder'
 import { unzipInto } from './pack-archive'
 import { EXTRA_FOLDERS, MODS_FOLDER } from './pack-folders'
 import { readRejectedMods } from './server-crash'
@@ -43,15 +44,16 @@ function requestFor(url: string, { repo, credentials }: ModAccess): string | Req
 }
 
 /**
- * Brings the group's game folder to the published list. Only jars this app put there are removed,
- * so a mod the player added stays.
+ * Brings the group's game folder to the published list. A jar the player already has on this PC is copied
+ * instead of downloaded. Only jars this app put there are removed, so a mod the player added stays.
  */
 export async function installMods(
   pack: ModPack,
   gameDir: string,
   access: ModAccess,
   onProgress: ProgressListener,
-  signal: AbortSignal
+  signal: AbortSignal,
+  findLocal: FindLocalMod
 ): Promise<void> {
   assertSafePack(pack)
   const modsDir = join(gameDir, MODS_FOLDER)
@@ -73,6 +75,11 @@ export async function installMods(
   const download = async (source: ModDownload, destination: string, abort: AbortSignal): Promise<void> => {
     const expected = { algorithm: 'sha1' as const, digest: source.sha1 }
     await downloadVerified(requestFor(source.url, access), destination, expected, () => undefined, abort)
+  }
+  const place = async (source: ModFile, destination: string, abort: AbortSignal): Promise<void> => {
+    const local = await findLocal(source)
+    if (local) await cp(local, destination)
+    else await download(source, destination, abort)
     doneBytes += source.size
     onProgress({ doneBytes, totalBytes })
   }
@@ -80,7 +87,7 @@ export async function installMods(
     await runConcurrently(
       missing,
       async (file, abort) => {
-        await download(file, join(modsDir, file.name), abort)
+        await place(file, join(modsDir, file.name), abort)
         record.jars[file.name] = file.sha1
       },
       signal
@@ -88,6 +95,8 @@ export async function installMods(
     if (extras) {
       const archive = join(gameDir, EXTRAS_ARCHIVE)
       await download(extras, archive, signal)
+      doneBytes += extras.size
+      onProgress({ doneBytes, totalBytes })
       await unzipInto(archive, gameDir)
       await rm(archive, { force: true })
       record.extras = extras.sha1

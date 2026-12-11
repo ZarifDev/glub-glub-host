@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModFile, ModPack } from '../../shared/contract'
 import { assertSafePack, copyModsToServer, installMods } from './install-mods'
+import { createLocalModFinder, type FindLocalMod } from './local-mod-finder'
 
 const OWN_ASSET = 'https://api.github.com/repos/Ana/mundo/releases/assets/1'
 const PUBLIC_MOD = 'https://cdn.modrinth.com/sodium.jar'
@@ -25,10 +26,13 @@ const access = { repo: { owner: 'ana', name: 'mundo' }, credentials: { token: 't
 describe('installMods', () => {
   let root: string
   const logins: Record<string, string | null> = {}
-  const install = (pack: ModPack) => installMods(pack, join(root, 'game'), access, () => undefined, new AbortController().signal)
+  let findLocal: FindLocalMod = async () => undefined
+  const install = (pack: ModPack) =>
+    installMods(pack, join(root, 'game'), access, () => undefined, new AbortController().signal, (file) => findLocal(file))
   const listMods = async (folder: string) => (await readdir(join(root, folder, 'mods'))).sort()
 
   beforeEach(async () => {
+    findLocal = async () => undefined
     root = await mkdtemp(join(tmpdir(), 'mods-'))
     vi.stubGlobal('fetch', async (source: string | Request) => {
       const request = new Request(source)
@@ -48,6 +52,18 @@ describe('installMods', () => {
     await writeFile(join(root, 'game', 'mods', 'minimap.jar'), 'added by the player')
     await install(packOf(own))
     expect(await listMods('game')).toEqual(['minimap.jar', 'own.jar'])
+  })
+
+  it('copies what the player already has instead of downloading, but only when the content matches', async () => {
+    const launcher = join(root, 'launcher')
+    await mkdir(launcher)
+    await writeFile(join(launcher, 'own.jar'), 'own.jar')
+    await writeFile(join(launcher, 'visual.jar'), 'a different build')
+    findLocal = createLocalModFinder([launcher])
+    for (const url of Object.keys(logins)) delete logins[url]
+    await install(packOf(own, visual))
+    expect(await listMods('game')).toEqual(['own.jar', 'visual.jar'])
+    expect(Object.keys(logins)).toEqual([PUBLIC_MOD])
   })
 
   it('sends the login only to the group assets', async () => {
