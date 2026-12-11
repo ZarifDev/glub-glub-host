@@ -4,6 +4,7 @@ import type { UpdateState } from '../../shared/contract'
 import { NO_UPDATE_STATE } from '../../shared/initial-states'
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60_000
+const CHECK_FAILED_MESSAGE = 'Não deu para buscar agora'
 
 export interface AutoUpdateDeps {
   publish(state: UpdateState): void
@@ -35,8 +36,13 @@ export class AutoUpdate {
   /** True when a newer version exists; it downloads by itself and shows as ready. A dev build never updates. */
   async checkNow(): Promise<boolean> {
     if (!app.isPackaged || this.state.phase === 'ready') return this.state.phase === 'ready'
-    const result = await autoUpdater.checkForUpdates()
-    return result?.isUpdateAvailable === true
+    try {
+      const result = await autoUpdater.checkForUpdates()
+      return result?.isUpdateAvailable === true
+    } catch (error) {
+      // The updater's own message is a page of HTTP headers; the 'error' listener already logs it.
+      throw new Error(CHECK_FAILED_MESSAGE, { cause: error })
+    }
   }
 
   private check(): void {
