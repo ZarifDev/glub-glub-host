@@ -35,8 +35,8 @@ const api: GlubGlubHostApi = {
   deleteWorld: () => invoke(IpcChannel.deleteWorld),
   publishMods: (folder, loader) => invoke(IpcChannel.publishMods, folder, loader),
   removeMods: () => invoke(IpcChannel.removeMods),
-  listMembers: () => invoke(IpcChannel.listMembers),
-  getGroupInfo: () => invoke(IpcChannel.getGroupInfo),
+  listMembers: (repo) => invoke(IpcChannel.listMembers, repo),
+  getGroupInfo: (repo) => invoke(IpcChannel.getGroupInfo, repo),
   runChecks: () => invoke(IpcChannel.runChecks),
   play: () => invoke(IpcChannel.play),
   stop: () => invoke(IpcChannel.stop),
@@ -67,6 +67,11 @@ const api: GlubGlubHostApi = {
   openLogsFolder: () => invoke(IpcChannel.openLogsFolder),
   readClipboard: () => invoke(IpcChannel.readClipboard),
   copyText: (text) => invoke(IpcChannel.copyText, text),
+  minimizeWindow: () => invoke(IpcChannel.minimizeWindow),
+  toggleMaximizeWindow: () => invoke(IpcChannel.toggleMaximizeWindow),
+  closeWindow: () => invoke(IpcChannel.closeWindow),
+  startWindowResize: (edge) => invoke(IpcChannel.startWindowResize, edge),
+  stopWindowResize: () => invoke(IpcChannel.stopWindowResize),
   onProfile: subscribe(IpcChannel.profile),
   onStatus: subscribe(IpcChannel.sessionStatus),
   onSyncStatus: subscribe(IpcChannel.syncStatus),
@@ -74,7 +79,8 @@ const api: GlubGlubHostApi = {
   onJoinState: subscribe(IpcChannel.joinState),
   onJoinRequests: subscribe(IpcChannel.joinRequests),
   onUpdate: subscribe(IpcChannel.updateState),
-  onModsProgress: subscribe(IpcChannel.modsProgress)
+  onModsProgress: subscribe(IpcChannel.modsProgress),
+  onWindowState: subscribe(IpcChannel.windowState)
 }
 
 contextBridge.exposeInMainWorld('glubGlubHost', api)

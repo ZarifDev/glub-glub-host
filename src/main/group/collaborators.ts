@@ -27,7 +27,7 @@ interface SentInvitation {
   expired?: boolean
 }
 
-export type MemberSummary = Omit<GroupMember, 'isOnline'>
+export type MemberSummary = Omit<GroupMember, 'isOnline' | 'playerName'>
 
 export async function listMembers(repo: WorldRepo, credentials: GitHubCredentials): Promise<MemberSummary[]> {
   const client = GitHubClient.forRepo(repo, credentials)

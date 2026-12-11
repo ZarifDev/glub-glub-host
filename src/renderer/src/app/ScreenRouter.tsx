@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { JoinRequest, JoinState, LocalProfile, UpdateState } from '../../../shared/contract'
 import { findActiveGroup } from '../../../shared/world-repo'
+import { ServerLayout } from '../components/server-layout/ServerLayout'
 import { CreateGroupScreen } from '../screens/create-group/CreateGroupScreen'
 import { GroupCreatedScreen } from '../screens/group-created/GroupCreatedScreen'
 import { GroupsScreen } from '../screens/groups/GroupsScreen'
@@ -10,8 +11,7 @@ import { LoginScreen } from '../screens/login/LoginScreen'
 import { MainScreen } from '../screens/main/MainScreen'
 import { NicknameScreen } from '../screens/nickname/NicknameScreen'
 import { WelcomeScreen } from '../screens/welcome/WelcomeScreen'
-
-export type GroupStep = 'groups' | 'code' | 'create'
+import type { GroupStep } from './group-step'
 
 interface ScreenRouterProps {
   profile: LocalProfile
@@ -39,17 +39,23 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, onProfi
   if (joinState.phase === 'waiting' || joinState.phase === 'declined') return <JoinPendingScreen state={joinState} />
   if (group && !groupStep) {
     return (
-      <MainScreen
-        key={groupKey}
-        group={group}
-        groups={profile.groups}
-        account={account}
-        settings={profile.settings}
-        joinRequests={joinRequests}
-        update={update}
+      <ServerLayout
+        accountLogin={account.login}
+        servers={profile.groups}
+        activeServer={group}
         onChooseGroupStep={setGroupStep}
         onProfileChanged={onProfileChanged}
-      />
+      >
+        <MainScreen
+          key={groupKey}
+          group={group}
+          account={account}
+          settings={profile.settings}
+          joinRequests={joinRequests}
+          update={update}
+          onProfileChanged={onProfileChanged}
+        />
+      </ServerLayout>
     )
   }
   const backToGroups = () => setGroupStep(group ? undefined : 'groups')

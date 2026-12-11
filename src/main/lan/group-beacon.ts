@@ -62,10 +62,10 @@ export class GroupBeacon {
     return this.isBound
   }
 
-  /** Lowercase logins of members whose app announces this group on the Radmin network right now. */
-  onlineLogins(repo: WorldRepo): Set<string> {
+  /** Nickname by lowercase login, for members whose app announces this group on the Radmin network right now. */
+  onlinePlayerNames(repo: WorldRepo): Map<string, string> {
     const announcers = this.announcements.values().filter((group) => isSameRepo(group.repo, repo))
-    return new Set(announcers.flatMap((group) => (group.login ? [group.login.toLowerCase()] : [])))
+    return new Map(announcers.flatMap((group) => (group.login ? [[group.login.toLowerCase(), group.playerName] as const] : [])))
   }
 
   isOwnerOnline(repo: WorldRepo): boolean {

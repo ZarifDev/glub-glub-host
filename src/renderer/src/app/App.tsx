@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import type { JoinRequest } from '../../../shared/contract'
-import { IDLE_JOIN_STATE, NO_UPDATE_STATE } from '../../../shared/initial-states'
+import { IDLE_JOIN_STATE, NO_UPDATE_STATE, RESTORED_WINDOW_STATE } from '../../../shared/initial-states'
+import { WindowControls } from '../components/window-frame/WindowControls'
+import { WindowResizeHandles } from '../components/window-frame/WindowResizeHandles'
 import { LoadingScreen } from '../screens/loading/LoadingScreen'
 import { useProfile } from '../hooks/use-profile'
 import { useSubscription } from '../hooks/use-subscription'
@@ -16,14 +18,16 @@ export function App() {
   const joinRequests = useSubscription(hostApi.onJoinRequests, NO_JOIN_REQUESTS)
   const joinState = useSubscription(hostApi.onJoinState, IDLE_JOIN_STATE)
   const update = useSubscription(hostApi.onUpdate, NO_UPDATE_STATE)
+  const { isMaximized } = useSubscription(hostApi.onWindowState, RESTORED_WINDOW_STATE)
 
   useEffect(() => {
     if (joinState.phase === 'accepted') reload()
   }, [joinState.phase, reload])
 
   return (
-    <div className="app">
+    <div className="app" data-maximized={isMaximized || undefined}>
       <Titlebar />
+      <WindowControls isMaximized={isMaximized} />
       <div className="app-content">
         {profile ? (
           <ScreenRouter profile={profile} joinState={joinState} joinRequests={joinRequests} update={update} onProfileChanged={reload} />
@@ -31,6 +35,7 @@ export function App() {
           <LoadingScreen errorMessage={errorMessage} onRetry={reload} />
         )}
       </div>
+      {!isMaximized && <WindowResizeHandles />}
     </div>
   )
 }

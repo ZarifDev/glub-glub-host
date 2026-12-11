@@ -7,13 +7,21 @@
   --space-sm: 8px;
   --space-md: 16px;
   --space-lg: 24px;
+  --space-xl: 32px;
 
-  --size-titlebar: 40px;
+  --size-titlebar: 64px;
+  --size-window-control-width: 46px;
+  --size-window-control-height: 32px;
+  --size-window-glyph: 10px;
+  --size-header: 88px;
+  --size-resize-edge: 6px;
+  --size-resize-corner: 16px;
   --size-row: 48px;
   --size-field: 48px;
   --size-control: 52px;
   --size-action-min: 44px;
   --size-icon-sm: 14px;
+  --stroke-window-icon: 1px;
   --size-icon-md: 18px;
   --size-icon-lg: 28px;
   --size-icon-xl: 36px;
@@ -23,15 +31,25 @@
   --size-switch-height: 28px;
   --size-switch-knob: 24px;
   --size-border: 1px;
+  --size-outline: 2px;
   --size-avatar: 32px;
+  --size-avatar-compact: 24px;
   --size-progress: 6px;
   --size-progress-indeterminate: 40%;
   --size-focus-ring: 2px;
   --size-content: 520px;
+  --size-sidebar: 288px;
+  --size-server-item: 104px;
+  --size-server-neck: 48px;
+  --size-seam: 4px;
+  --size-sidebar-gutter: calc(var(--space-md) + var(--size-seam));
+  --size-status-dot: 12px;
 
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-window: 40px;
   --radius-pill: 999px;
 
   --font-family: -apple-system, 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
@@ -40,6 +58,7 @@
   --font-size-title: 32px;
   --font-size-code: 36px;
   --font-size-headline: 20px;
+  --font-size-subheadline: 17px;
   --font-size-body: 15px;
   --font-size-caption: 13px;
   --font-weight-regular: 400;
@@ -55,10 +74,12 @@
   --duration-fast: 120ms;
   --duration-base: 240ms;
   --duration-indeterminate: 1200ms;
+  --duration-morph: 360ms;
+  --duration-morph-trail: 560ms;
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-morph: cubic-bezier(0.3, 1.2, 0.5, 1);
   --blur-material: blur(32px) saturate(180%);
 
-  --surface: rgba(246, 246, 248, 0.6);
   --surface-raised: rgba(255, 255, 255, 0.72);
   --surface-hover: rgba(0, 0, 0, 0.05);
   --surface-pressed: rgba(0, 0, 0, 0.1);
@@ -66,6 +87,10 @@
   --surface-info: rgba(120, 120, 128, 0.1);
   --surface-field: rgba(255, 255, 255, 0.95);
   --surface-switch-knob: #ffffff;
+  --surface-window: #e6e5eb;
+  --surface-stage: #f4f3f8;
+  --surface-action-primary: #d4d2dc;
+  --online: #1fc74f;
   --border-secondary: rgba(0, 122, 255, 0.4);
   --text-primary: #1d1d1f;
   --text-muted: rgba(60, 60, 67, 0.62);
@@ -86,13 +111,16 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --surface: rgba(28, 28, 30, 0.6);
     --surface-raised: rgba(58, 58, 60, 0.55);
     --surface-hover: rgba(255, 255, 255, 0.07);
     --surface-pressed: rgba(255, 255, 255, 0.13);
     --surface-track: rgba(235, 235, 245, 0.18);
     --surface-info: rgba(235, 235, 245, 0.07);
     --surface-field: rgba(0, 0, 0, 0.3);
+    --surface-window: #1a171c;
+    --surface-stage: #232128;
+    --surface-action-primary: #3c3946;
+    --online: #00ff4d;
     --border-secondary: rgba(10, 132, 255, 0.55);
     --text-primary: #f5f5f7;
     --text-muted: rgba(235, 235, 245, 0.6);
@@ -116,5 +144,7 @@
     --duration-fast: 0ms;
     --duration-base: 0ms;
     --duration-indeterminate: 0ms;
+    --duration-morph: 0ms;
+    --duration-morph-trail: 0ms;
   }
 }

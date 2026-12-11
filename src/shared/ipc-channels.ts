@@ -54,11 +54,17 @@ export const IpcChannel = {
   openLogsFolder: 'app:open-logs-folder',
   readClipboard: 'clipboard:read',
   copyText: 'clipboard:copy',
+  minimizeWindow: 'window:minimize',
+  toggleMaximizeWindow: 'window:toggle-maximize',
+  closeWindow: 'window:close',
+  startWindowResize: 'window:start-resize',
+  stopWindowResize: 'window:stop-resize',
   profile: 'profile:changed',
   sessionStatus: 'session:status',
   syncStatus: 'sync:status',
   nearbyGroups: 'group:nearby',
   joinState: 'group:join-state',
   joinRequests: 'group:join-requests',
-  updateState: 'update:state'
+  updateState: 'update:state',
+  windowState: 'window:state'
 } as const

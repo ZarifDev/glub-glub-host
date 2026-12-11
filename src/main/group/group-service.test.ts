@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Group, LocalProfile } from '../../shared/contract'
 import { DEFAULT_SETTINGS, EMPTY_PROFILE } from '../../shared/initial-states'
+import { listMembers } from './collaborators'
 import { GroupService, type GroupServiceDeps } from './group-service'
 
+vi.mock('./collaborators', () => ({ listMembers: vi.fn() }))
+
 const group = (name: string, radminNetwork: string): Group => ({ owner: 'dono', name, radminNetwork, radminPassword: 'senha' })
+
+const EXISTING_MEMBER = { login: 'amigo', isOwner: false, permission: 'push' } as const
 
 function setUp(groups: Group[], hasLeft: boolean) {
   let profile: LocalProfile = {
@@ -20,6 +25,8 @@ function setUp(groups: Group[], hasLeft: boolean) {
       update: async (change: (current: LocalProfile) => LocalProfile) => (profile = change(profile))
     },
     radmin: { leave },
+    beacon: { onlinePlayerNames: () => new Map([['amigo', 'Amigo']]) },
+    loadCredentials: async () => ({ token: 'token' }),
     isSessionActive: () => false,
     hasUnsentWorld: async () => false
   } as unknown as GroupServiceDeps)
@@ -45,5 +52,27 @@ describe('leaving a group', () => {
     const { service, groupNames } = setUp([group('mundo', 'rede')], false)
     await expect(service.leaveGroup()).rejects.toThrow('Radmin')
     expect(groupNames()).toEqual(['mundo'])
+  })
+})
+
+describe('listing members', () => {
+  const members = [{ login: 'dono', isOwner: true, permission: 'admin' as const }, EXISTING_MEMBER]
+  const onlineLogins = (list: { login: string; isOnline: boolean }[]) => list.filter((member) => member.isOnline).map((member) => member.login)
+
+  it('counts the account as online in the active group', async () => {
+    vi.mocked(listMembers).mockResolvedValue(members)
+    const { service } = setUp([group('mundo', 'rede'), group('outro', 'rede')], true)
+    expect(onlineLogins(await service.listMembers())).toEqual(['dono', 'amigo'])
+  })
+
+  it('does not count the account as online in another saved group', async () => {
+    vi.mocked(listMembers).mockResolvedValue(members)
+    const { service } = setUp([group('mundo', 'rede'), group('outro', 'rede')], true)
+    expect(onlineLogins(await service.listMembers({ owner: 'dono', name: 'outro' }))).toEqual(['amigo'])
+  })
+
+  it('refuses a repo that is not saved', async () => {
+    const { service } = setUp([group('mundo', 'rede')], true)
+    await expect(service.listMembers({ owner: 'dono', name: 'desconhecido' })).rejects.toThrow('Grupo')
   })
 })

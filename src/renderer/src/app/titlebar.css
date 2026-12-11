@@ -1,5 +1,8 @@
 .titlebar {
-  flex: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
   height: var(--size-titlebar);
   -webkit-app-region: drag;
 }

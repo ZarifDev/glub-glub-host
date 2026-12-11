@@ -109,8 +109,8 @@ export function registerIpc(deps: IpcDeps): void {
     await groups.removeMods()
     sessions.wakeSync()
   })
-  ipcMain.handle(IpcChannel.listMembers, () => groups.listMembers())
-  ipcMain.handle(IpcChannel.getGroupInfo, () => groups.getGroupInfo())
+  ipcMain.handle(IpcChannel.listMembers, (_event, repo?: WorldRepo) => groups.listMembers(repo))
+  ipcMain.handle(IpcChannel.getGroupInfo, (_event, repo?: WorldRepo) => groups.getGroupInfo(repo))
   ipcMain.handle(IpcChannel.joinRadmin, () => groups.joinRadmin())
   ipcMain.handle(IpcChannel.updateRadmin, (_event, network: string, password: string) =>
     groups.updateRadmin(network, password)

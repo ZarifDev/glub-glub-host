@@ -53,7 +53,7 @@ export interface GroupServiceDeps {
   radmin: RadminNetworks
   beacon: Pick<
     GroupBeacon,
-    'announce' | 'answerJoinRequest' | 'sendJoinRequest' | 'stopJoinRequest' | 'isOwnerOnline' | 'isListening' | 'onlineLogins'
+    'announce' | 'answerJoinRequest' | 'sendJoinRequest' | 'stopJoinRequest' | 'isOwnerOnline' | 'isListening' | 'onlinePlayerNames'
   >
   loadCredentials(): Promise<GitHubCredentials | undefined>
   logout(): Promise<void>
@@ -227,11 +227,14 @@ export class GroupService {
   }
 
   /** Online means the member's app announces the group on the Radmin network now; this app counts for itself. */
-  async listMembers(): Promise<GroupMember[]> {
-    const { credentials, group, profile } = await this.requireActiveGroup()
-    const online = this.deps.beacon.onlineLogins(group)
-    online.add(profile.account.login.toLowerCase())
-    return (await listMembers(group, credentials)).map((member) => ({ ...member, isOnline: online.has(member.login.toLowerCase()) }))
+  async listMembers(repo?: WorldRepo): Promise<GroupMember[]> {
+    const { credentials, group, profile, isActive } = await this.requireGroup(repo)
+    const playerNames = this.deps.beacon.onlinePlayerNames(group)
+    if (isActive) playerNames.set(profile.account.login.toLowerCase(), profile.playerName)
+    return (await listMembers(group, credentials)).map((member) => {
+      const playerName = playerNames.get(member.login.toLowerCase())
+      return { ...member, isOnline: playerName !== undefined, playerName }
+    })
   }
 
   async addMember(login: string): Promise<void> {
@@ -317,8 +320,8 @@ export class GroupService {
     await forceReleaseLock(client)
   }
 
-  async getGroupInfo(): Promise<GroupInfo> {
-    const { credentials, group } = await this.requireActiveGroup()
+  async getGroupInfo(repo?: WorldRepo): Promise<GroupInfo> {
+    const { credentials, group } = await this.requireGroup(repo)
     const client = GitHubClient.forRepo(group, credentials)
     const [settings, summary] = await Promise.all([requireGroupSettings(client), fetchRepoSummary(client)])
     return {
@@ -371,6 +374,14 @@ export class GroupService {
     const signedIn = await this.requireSignedIn()
     if (!signedIn.group) throw new Error(NO_GROUP_MESSAGE)
     return { ...signedIn, group: signedIn.group }
+  }
+
+  /** A saved group by repo, or the active one when no repo is given. */
+  private async requireGroup(repo?: WorldRepo): Promise<SignedIn & { group: Group; isActive: boolean }> {
+    const signedIn = await this.requireSignedIn()
+    const group = repo ? signedIn.profile.groups.find((saved) => isSameRepo(saved, repo)) : signedIn.group
+    if (!group) throw new Error(repo ? UNKNOWN_GROUP_MESSAGE : NO_GROUP_MESSAGE)
+    return { ...signedIn, group, isActive: signedIn.group !== undefined && isSameRepo(signedIn.group, group) }
   }
 
   private async requireOwnedGroup(notOwnerMessage: string): Promise<SignedIn & { group: Group }> {

@@ -184,6 +184,8 @@ export interface GroupMember {
   isOwner: boolean
   permission: MemberPermission
   isOnline: boolean
+  /** Nickname the member's app announces on the Radmin network; it is what the game shows, and it can differ from the login. */
+  playerName?: string
 }
 
 export interface PendingInvite {
@@ -226,6 +228,12 @@ export interface CreateGroupRequest {
 
 export type GroupFolder = 'world' | 'backups'
 
+export type WindowResizeEdge = 'top' | 'bottom' | 'left' | 'right' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+export interface WindowState {
+  isMaximized: boolean
+}
+
 export interface GlubGlubHostApi {
   getProfile(): Promise<LocalProfile>
   saveProfile(profile: Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>): Promise<void>
@@ -249,8 +257,9 @@ export interface GlubGlubHostApi {
   deleteWorld(): Promise<void>
   publishMods(folder: string, loader: ModLoader): Promise<void>
   removeMods(): Promise<void>
-  listMembers(): Promise<GroupMember[]>
-  getGroupInfo(): Promise<GroupInfo>
+  /** Without a repo, the active group. */
+  listMembers(repo?: WorldRepo): Promise<GroupMember[]>
+  getGroupInfo(repo?: WorldRepo): Promise<GroupInfo>
   joinRadmin(): Promise<void>
   updateRadmin(network: string, password: string): Promise<void>
   addMember(login: string): Promise<void>
@@ -281,6 +290,11 @@ export interface GlubGlubHostApi {
   openGroupFolder(folder: GroupFolder): Promise<void>
   readClipboard(): Promise<string>
   copyText(text: string): Promise<void>
+  minimizeWindow(): Promise<void>
+  toggleMaximizeWindow(): Promise<void>
+  closeWindow(): Promise<void>
+  startWindowResize(edge: WindowResizeEdge): Promise<void>
+  stopWindowResize(): Promise<void>
   onProfile(listener: (profile: LocalProfile) => void): () => void
   onStatus(listener: (status: SessionStatus) => void): () => void
   onSyncStatus(listener: (status: SyncStatus) => void): () => void
@@ -289,4 +303,5 @@ export interface GlubGlubHostApi {
   onJoinRequests(listener: (requests: JoinRequest[]) => void): () => void
   onUpdate(listener: (state: UpdateState) => void): () => void
   onModsProgress(listener: (progress: TransferProgress | undefined) => void): () => void
+  onWindowState(listener: (state: WindowState) => void): () => void
 }

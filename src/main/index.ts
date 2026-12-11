@@ -15,6 +15,7 @@ import { applyLoginItem, isLoginLaunch } from './app/login-item'
 import { syncAllGroupsOnce } from './app/login-sync'
 import { ensureFirewallRules } from './app/firewall'
 import { createMainWindow } from './app/main-window'
+import { registerWindowFrame } from './app/window-frame'
 import { GroupService } from './group/group-service'
 import { registerIpc } from './ipc/register-ipc'
 import { RendererEvents } from './ipc/renderer-events'
@@ -169,6 +170,7 @@ function startApp(): void {
     Menu.setApplicationMenu(null)
     const window = createMainWindow()
     mainWindow = window
+    registerWindowFrame(window, (state) => events.send(IpcChannel.windowState, state))
     window.webContents.on('did-finish-load', () => events.replay())
     guardClose(window, {
       isActive: () => sessions.isActive,

@@ -1,0 +1,52 @@
+.window-resize-handle {
+  position: absolute;
+  z-index: 2;
+  -webkit-app-region: no-drag;
+}
+
+.window-resize-handle[data-edge='top'],
+.window-resize-handle[data-edge='bottom'] {
+  right: var(--size-resize-corner);
+  left: var(--size-resize-corner);
+  height: var(--size-resize-edge);
+  cursor: ns-resize;
+}
+
+.window-resize-handle[data-edge='left'],
+.window-resize-handle[data-edge='right'] {
+  top: var(--size-resize-corner);
+  bottom: var(--size-resize-corner);
+  width: var(--size-resize-edge);
+  cursor: ew-resize;
+}
+
+.window-resize-handle[data-edge*='-'] {
+  width: var(--size-resize-corner);
+  height: var(--size-resize-corner);
+}
+
+.window-resize-handle[data-edge^='top'] {
+  top: 0;
+}
+
+.window-resize-handle[data-edge^='bottom'] {
+  bottom: 0;
+}
+
+.window-resize-handle[data-edge$='left'] {
+  left: 0;
+}
+
+.window-resize-handle[data-edge$='right'] {
+  right: 0;
+}
+
+.window-resize-handle[data-edge='top-left'],
+.window-resize-handle[data-edge='bottom-right'] {
+  cursor: nwse-resize;
+}
+
+.window-resize-handle[data-edge='top-right'],
+.window-resize-handle[data-edge='bottom-left'] {
+  cursor: nesw-resize;
+}

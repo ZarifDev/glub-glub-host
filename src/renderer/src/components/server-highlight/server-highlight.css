@@ -1,0 +1,57 @@
+.server-highlight-track {
+  --highlight-step: calc(var(--size-server-item) + var(--space-md));
+  --highlight-gap: var(--size-sidebar-gutter);
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(var(--highlight-count) * var(--highlight-step) - var(--space-md));
+  pointer-events: none;
+}
+
+/* The edge that leads moves first and the other follows, which stretches the card on the way. */
+.server-highlight {
+  position: absolute;
+  right: 0;
+  left: 0;
+  top: calc(var(--highlight-index) * var(--highlight-step));
+  bottom: calc((var(--highlight-count) - 1 - var(--highlight-index)) * var(--highlight-step));
+}
+
+.server-highlight[data-direction='down'] {
+  transition:
+    bottom var(--duration-morph) var(--ease-morph),
+    top var(--duration-morph-trail) var(--ease-standard);
+}
+
+.server-highlight[data-direction='up'] {
+  transition:
+    top var(--duration-morph) var(--ease-morph),
+    bottom var(--duration-morph-trail) var(--ease-standard);
+}
+
+.server-highlight-card {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: var(--highlight-gap);
+  border-radius: var(--radius-xl);
+  background: var(--surface-stage);
+}
+
+/* Semicircular bites at both ends leave the gap above and below the neck with rounded tips. */
+.server-highlight-neck {
+  --neck-bite-center: calc(var(--size-seam) + var(--space-sm));
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: calc(var(--highlight-gap) + var(--size-seam));
+  height: var(--size-server-neck);
+  transform: translateY(-50%);
+  background: var(--surface-stage);
+  mask:
+    radial-gradient(circle var(--space-sm) at var(--neck-bite-center) 0, transparent 94%, #000 100%),
+    radial-gradient(circle var(--space-sm) at var(--neck-bite-center) 100%, transparent 94%, #000 100%);
+  mask-composite: intersect;
+}

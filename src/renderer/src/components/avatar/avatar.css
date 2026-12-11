@@ -5,3 +5,8 @@
   border-radius: var(--radius-pill);
   background: var(--surface-track);
 }
+
+.avatar[data-compact] {
+  width: var(--size-avatar-compact);
+  height: var(--size-avatar-compact);
+}

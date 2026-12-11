@@ -1,0 +1,16 @@
+.server-list {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-height: 0;
+  padding-right: var(--size-sidebar-gutter);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.server-list > :not(.server-highlight-track) {
+  position: relative;
+  flex: none;
+}

@@ -1,0 +1,35 @@
+/* The glyph edge, not the button edge, sits at the same inset from the top and the right as the avatar. */
+.window-controls {
+  --offset-window-top: calc(var(--space-xl) - (var(--size-window-control-height) - var(--size-window-glyph)) / 2);
+  --offset-window-right: calc(var(--space-xl) - (var(--size-window-control-width) - var(--size-window-glyph)) / 2);
+  position: absolute;
+  top: var(--offset-window-top);
+  right: var(--offset-window-right);
+  z-index: 1;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+
+.window-control {
+  display: grid;
+  place-items: center;
+  width: var(--size-window-control-width);
+  height: var(--size-window-control-height);
+  color: var(--text-muted);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.window-control:hover {
+  color: var(--text-primary);
+}
+
+.window-control svg {
+  width: var(--size-window-glyph);
+  height: var(--size-window-glyph);
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--stroke-window-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

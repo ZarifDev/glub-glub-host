@@ -1,0 +1,30 @@
+.server-avatars {
+  display: flex;
+  height: var(--size-avatar-compact);
+}
+
+.server-avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-avatar-compact);
+  height: var(--size-avatar-compact);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 var(--size-outline) var(--avatar-cutout);
+}
+
+.server-avatar + .server-avatar {
+  margin-left: calc(-1 * var(--space-sm));
+}
+
+.server-avatar[data-in-game] {
+  box-shadow: 0 0 0 var(--size-outline) var(--online);
+}
+
+.server-avatar-overflow {
+  background: var(--surface-track);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+}
