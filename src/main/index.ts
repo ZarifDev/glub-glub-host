@@ -1,5 +1,6 @@
 import { app, Menu, type BrowserWindow } from 'electron'
-import type { LocalProfile, WorldRepo } from '../shared/contract'
+import { dirname, join } from 'node:path'
+import type { LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
 import { IDLE_JOIN_STATE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
 import { LoginFlow } from './account/login-flow'
@@ -19,6 +20,7 @@ import { registerIpc } from './ipc/register-ipc'
 import { RendererEvents } from './ipc/renderer-events'
 import { GroupBeacon } from './lan/group-beacon'
 import { killOrphanServer } from './session/minecraft/orphan-server'
+import { listServer, SERVER_LIST_FILE, serverAddressOf } from './session/minecraft/server-list'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
@@ -59,6 +61,12 @@ function startApp(): void {
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
   const readSettings = async () => (await profiles.load()).settings
+  const listGroupServer = async (group: WorldRepo, status: SessionStatus): Promise<void> => {
+    const address = serverAddressOf(status)
+    const savesDir = address && (await worldLocation.findSavesDir())
+    // The game keeps the list next to its saves folder.
+    if (address && savesDir) await listServer(join(dirname(savesDir), SERVER_LIST_FILE), `${group.name} (Glub Glub)`, address)
+  }
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
     publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),
@@ -75,6 +83,10 @@ function startApp(): void {
         readSyncIntervalMs: async () => (await readSettings()).syncIntervalMinutes * MS_PER_MINUTE,
         isAutoSyncEnabled: async () => (await readSettings()).isAutoSyncEnabled,
         ...publishers,
+        publishStatus: (status) => {
+          publishers.publishStatus(status)
+          listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
+        },
         waitForRadminIp,
         joinRadminNetwork: async (signal) => {
           // The owner may have changed the network since the app opened.

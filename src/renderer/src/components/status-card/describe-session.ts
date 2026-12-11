@@ -36,7 +36,7 @@ export function describeSession(status: SessionStatus): SessionView {
     case 'starting':
       return { icon: faSpinner, tone: 'accent', title: 'Abrindo o servidor…', detail: message, isSpinning: true }
     case 'hosting':
-      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails('Cole em Multijogador', sinceLabel(host)), address: host?.radminIp }
+      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails('Entre pelo Multijogador', sinceLabel(host)), address: host?.radminIp }
     case 'remote-host':
       return describeRemoteHost(status)
     case 'saving':
