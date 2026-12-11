@@ -16,7 +16,8 @@ export type SyncAction = 'none' | 'download' | 'upload' | 'keep-copy'
  * is kept aside as a copy instead. A missing local world never uploads, or it would erase the real one.
  */
 export function decideSync(facts: SyncFacts): SyncAction {
-  if (!facts.hasLocalWorld) return facts.hasRemoteWorld ? 'download' : 'none'
+  // A group without a world still has server files to download.
+  if (!facts.hasLocalWorld) return facts.hasRemoteWorld || facts.isRemoteMoved ? 'download' : 'none'
   if (facts.isLocalChanged) return facts.isRemoteWorldChanged ? 'keep-copy' : 'upload'
   return facts.isRemoteMoved ? 'download' : 'none'
 }

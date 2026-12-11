@@ -31,11 +31,11 @@ export async function readRepoFile(client: GitHubClient, { path, branch }: RepoF
   }
 }
 
-export async function writeRepoFile(client: GitHubClient, file: RepoFileWrite): Promise<string> {
-  const result = await client.requestJson<{ content: { sha: string } }>('PUT', `/contents/${file.path}`, {
+export async function writeRepoFile(client: GitHubClient, file: RepoFileWrite): Promise<{ sha: string; commitSha: string }> {
+  const result = await client.requestJson<{ content: { sha: string }; commit: { sha: string } }>('PUT', `/contents/${file.path}`, {
     body: { message: file.message, branch: file.branch, content: file.content.toString('base64'), sha: file.sha }
   })
-  return result.content.sha
+  return { sha: result.content.sha, commitSha: result.commit.sha }
 }
 
 export async function deleteRepoFile(

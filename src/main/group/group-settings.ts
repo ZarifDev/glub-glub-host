@@ -23,9 +23,10 @@ export async function requireGroupSettings(client: GitHubClient): Promise<GroupS
 }
 
 // Git Data needs at least one commit, so the settings file goes in first through the Contents API.
-export async function writeGroupSettings(client: GitHubClient, content: Buffer): Promise<void> {
+export async function writeGroupSettings(client: GitHubClient, content: Buffer): Promise<string> {
   const current = await readRepoFile(client, SETTINGS_LOCATION)
-  await writeRepoFile(client, { ...SETTINGS_LOCATION, content, sha: current?.sha, message: SETTINGS_COMMIT_MESSAGE })
+  const written = await writeRepoFile(client, { ...SETTINGS_LOCATION, content, sha: current?.sha, message: SETTINGS_COMMIT_MESSAGE })
+  return written.commitSha
 }
 
 export async function updateGroupSettings(repo: WorldRepo, change: Partial<GroupSettings>, credentials: GitHubCredentials): Promise<void> {

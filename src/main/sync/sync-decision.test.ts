@@ -22,6 +22,10 @@ describe('decideSync', () => {
     expect(decideSync({ ...inSync, isLocalChanged: true, isRemoteMoved: true, isRemoteWorldChanged: true })).toBe('keep-copy')
   })
 
+  it('downloads the group files even when there is no world yet', () => {
+    expect(decideSync({ ...inSync, hasLocalWorld: false, hasRemoteWorld: false, isRemoteMoved: true })).toBe('download')
+  })
+
   it('never uploads a missing local world', () => {
     expect(decideSync({ ...inSync, hasLocalWorld: false, isLocalChanged: true })).toBe('download')
     expect(decideSync({ ...inSync, hasLocalWorld: false, hasRemoteWorld: false, isLocalChanged: true })).toBe('none')

@@ -8,6 +8,7 @@ import { pickFreeName } from '../storage/pick-free-name'
 import { encodeGroupSettings, writeGroupSettings } from './group-settings'
 import { importWorld } from './import-world'
 import { generateGroupNetwork } from '../network/group-network'
+import { assertIsWorldFolder } from '../world/world-files'
 import { LOCK_BRANCH, SETTINGS_FILE, WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
 
 const REPOS_PER_PAGE = 100
@@ -73,6 +74,8 @@ async function createLockBranch(client: GitHubClient, settingsContent: Buffer, s
 export async function createGroup(request: CreateGroupRequest, login: string, credentials: GitHubCredentials): Promise<Group> {
   // Group creation has no cancel button; the signal only stops the transfer workers on their first failure.
   const signal = new AbortController().signal
+  // Checked before the repository exists, so a wrong folder leaves nothing half-created.
+  if (request.importWorldFrom) await assertIsWorldFolder(request.importWorldFrom)
   const repo = await resolveWorldRepo(request.repo, login, credentials)
   const client = GitHubClient.forRepo(repo, credentials)
   await assertNoActiveHost(client)
@@ -81,8 +84,8 @@ export async function createGroup(request: CreateGroupRequest, login: string, cr
   const network = generateGroupNetwork()
   const settings: GroupSettings = { minecraftVersion, radminNetwork: '', radminPassword: '', network }
   const settingsContent = encodeGroupSettings(settings)
-  await writeGroupSettings(client, settingsContent)
-  if (request.importWorldFrom) await importWorld(client, request.importWorldFrom, settingsContent, signal)
+  const settingsCommit = await writeGroupSettings(client, settingsContent)
+  if (request.importWorldFrom) await importWorld(client, request.importWorldFrom, settingsContent, settingsCommit, signal)
   await createLockBranch(client, settingsContent, signal)
   return { ...repo, radminNetwork: '', radminPassword: '', network }
 }

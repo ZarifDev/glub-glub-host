@@ -8,6 +8,4 @@ declare global {
 
 export const hostApi = window.glubGlubHost
 
-export function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+export { describeError } from '../../../shared/describe-error'

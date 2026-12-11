@@ -35,6 +35,29 @@ describe('pushFiles', () => {
   })
 })
 
+describe('pushFiles after a write', () => {
+  it('rereads a stale head instead of giving up', async () => {
+    let reads = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/git/ref/')) return new Response(JSON.stringify({ object: { sha: reads++ === 0 ? 'antigo' : 'base' } }))
+        return new Response(JSON.stringify({ sha: 'arvore', truncated: false, tree: [] }))
+      })
+    )
+    const push = pushFiles({
+      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      files: new Map(),
+      cache: new HashCache(),
+      baseCommit: 'base',
+      message: 'Mundo salvo',
+      listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },
+      signal: new AbortController().signal
+    })
+    await expect(push).resolves.toBe('base')
+  })
+})
+
 describe('WorldSync', () => {
   it('refuses to send when the local world folder lost its level.dat', async () => {
     const fetch = vi.fn()

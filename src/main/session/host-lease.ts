@@ -203,7 +203,7 @@ export class HostLease {
     const content = encodeLock(lock)
     for (let attempt = 1; ; attempt++) {
       try {
-        return await writeRepoFile(this.deps.client, { ...LOCK_LOCATION, content, sha: expectedSha, message: `Host: ${lock.playerName}` })
+        return (await writeRepoFile(this.deps.client, { ...LOCK_LOCATION, content, sha: expectedSha, message: `Host: ${lock.playerName}` })).sha
       } catch (error) {
         if (isWriteConflict(error)) return undefined
         if (!isAmbiguousFailure(error) || attempt === LOCK_WRITE_ATTEMPTS) throw error

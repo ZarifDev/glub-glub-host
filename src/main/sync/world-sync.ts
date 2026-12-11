@@ -37,6 +37,9 @@ const BYTES_PER_MEGABYTE = 1024 * 1024
 const MAX_FILE_MEGABYTES = 100
 // GitHub's secondary limit allows 80 content writes per minute; this pace stays at 75.
 const BLOB_UPLOAD_INTERVAL_MS = 800
+// GitHub can answer reads with the previous head for a moment after a write.
+const STALE_HEAD_REREADS = 3
+const STALE_HEAD_REREAD_DELAY_MS = 1_000
 const WORLD_CHANGED_MESSAGE = 'O mundo mudou no GitHub'
 const WORLD_MISSING_MESSAGE = 'Mundo não encontrado na pasta do Minecraft'
 const LEVEL_PATH = `${WORLD_FOLDER}/${LEVEL_FILE}`
@@ -144,9 +147,16 @@ async function readWorldAt(client: GitHubClient, head: string | undefined, signa
 const readRemoteWorld = async (client: GitHubClient, signal: AbortSignal): Promise<RemoteWorld> =>
   readWorldAt(client, await readBranchHead(client, WORLD_BRANCH, signal), signal)
 
-/** Checks the head before reading the tree, so a moved branch costs one request. */
+async function assertWorldHead(client: GitHubClient, baseCommit: string | undefined, signal: AbortSignal): Promise<void> {
+  for (let reread = 0; (await readBranchHead(client, WORLD_BRANCH, signal)) !== baseCommit; reread++) {
+    if (reread === STALE_HEAD_REREADS) throw new WorldChangedError()
+    await delay(STALE_HEAD_REREAD_DELAY_MS, undefined, { signal })
+  }
+}
+
+/** Checks the head before reading the tree, so a moved branch never costs a tree read. */
 async function readExpectedWorld(client: GitHubClient, baseCommit: string | undefined, signal: AbortSignal): Promise<RemoteWorld> {
-  if ((await readBranchHead(client, WORLD_BRANCH, signal)) !== baseCommit) throw new WorldChangedError()
+  await assertWorldHead(client, baseCommit, signal)
   return readWorldAt(client, baseCommit, signal)
 }
 
@@ -187,7 +197,7 @@ export async function pushFiles(request: PushRequest): Promise<string | undefine
   if (uploaded.length === 0 && removed.length === 0) return baseCommit
   const treeSha = await createTree(client, [...removed, ...uploaded], remote.treeSha, signal)
   const commitSha = await createOrphanCommit(client, treeSha, request.message, signal)
-  if ((await readBranchHead(client, WORLD_BRANCH, signal)) !== baseCommit) throw new WorldChangedError()
+  await assertWorldHead(client, baseCommit, signal)
   if (baseCommit === undefined) await createBranch(client, WORLD_BRANCH, commitSha, signal)
   else await moveBranch(client, WORLD_BRANCH, commitSha, signal)
   return commitSha
