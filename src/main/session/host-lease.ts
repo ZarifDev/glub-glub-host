@@ -1,5 +1,6 @@
 import type { HostLock } from '../../shared/contract'
 import { RecoverableError } from '../../shared/describe-error'
+import { isUploadLock } from '../../shared/host-lock'
 import { isAmbiguousFailure, type GitHubClient } from '../github/client'
 import { deleteRepoFile, isWriteConflict, readRepoFile, writeRepoFile } from '../github/repo-file'
 import { LOCK_BRANCH, LOCK_FILE } from '../group/repo-layout'
@@ -9,8 +10,6 @@ import { isPortOpen } from './tcp-probe'
 
 export const LOCK_STALE_AFTER_MS = 20 * 60_000
 const PORT_PROBE_TIMEOUT_MS = 3_000
-/** Locks taken only to upload a world carry no address: nobody serves there. */
-export const NO_SERVER_ADDRESS = ''
 const FORCED_RELEASE_MESSAGE = 'Trava liberada pelo dono'
 const HEARTBEAT_INTERVAL_MS = 5 * 60_000
 const LOCK_WRITE_ATTEMPTS = 3
@@ -125,7 +124,7 @@ export class HostLease {
     return this.queue.run(async () => {
       const current = await readLock(this.deps.client)
       const lock = current?.lock
-      if (!current || !lock || !isOwnLock(lock, this.deps.login) || lock.radminIp !== NO_SERVER_ADDRESS) return
+      if (!current || !lock || !isOwnLock(lock, this.deps.login) || !isUploadLock(lock)) return
       if (!isLockStale(lock, this.deps.client.serverNow())) return
       await deleteRepoFile(this.deps.client, { ...LOCK_LOCATION, sha: current.sha, message: RELEASE_MESSAGE })
     })
@@ -218,5 +217,5 @@ export const createGroupLease = (client: GitHubClient, login: string): HostLease
   new HostLease({
     client,
     login,
-    isServing: async (lock) => lock.radminIp !== NO_SERVER_ADDRESS && (await isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS))
+    isServing: async (lock) => !isUploadLock(lock) && (await isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS))
   })

@@ -7,6 +7,7 @@ import {
   faTriangleExclamation
 } from '@fortawesome/free-solid-svg-icons'
 import type { HostLock, SessionStatus } from '../../../../shared/contract'
+import { isUploadLock } from '../../../../shared/host-lock'
 import { formatTime } from '../../format/format-moment'
 import type { Tone } from '../icon-badge/IconBadge'
 
@@ -50,7 +51,7 @@ export function describeSession(status: SessionStatus): SessionView {
 
 function describeRemoteHost({ host, players, isHostReachable, isHostStarting }: SessionStatus): SessionView {
   const hostName = host?.playerName ?? 'outro jogador'
-  if (host?.hasUnsentWorld) return { icon: faCloudArrowUp, tone: 'accent', title: `${hostName} está enviando o mundo`, detail: 'Espere terminar' }
+  if (host && isUploadLock(host)) return { icon: faCloudArrowUp, tone: 'accent', title: `${hostName} está enviando o mundo`, detail: 'Espere terminar' }
   if (isHostStarting) return { icon: faSpinner, tone: 'accent', title: `${hostName} está abrindo o servidor`, detail: 'Pode demorar alguns minutos', isSpinning: true }
   const title = `Servidor de ${hostName}`
   const address = host?.radminIp

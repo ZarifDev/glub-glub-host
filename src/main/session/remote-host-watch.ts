@@ -1,6 +1,7 @@
 import type { HostLock } from '../../shared/contract'
 import { MS_PER_MINUTE } from '../../shared/initial-states'
-import { NO_SERVER_ADDRESS, type HostLease } from './host-lease'
+import { isUploadLock } from '../../shared/host-lock'
+import type { HostLease } from './host-lease'
 import { MINECRAFT_PORT } from './minecraft/server-files'
 import { fetchOnlinePlayers } from './minecraft/server-list-ping'
 
@@ -65,7 +66,7 @@ export class RemoteHostWatch {
       this.pingedHostKey = undefined
       return undefined
     }
-    if (lock.radminIp === NO_SERVER_ADDRESS) return { lock, players: [], isReachable: true, isStarting: false }
+    if (isUploadLock(lock)) return { lock, players: [], isReachable: true, isStarting: false }
     const hostKey = `${lock.login}${lock.startedAt ?? ''}`
     if (hostKey !== this.pingedHostKey) {
       this.pingedHostKey = hostKey

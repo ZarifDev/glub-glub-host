@@ -10,6 +10,8 @@ export interface AnnouncePayload {
   isOwner: boolean
   /** Missing from older versions; shows which member is online. */
   login?: string
+  /** Logins of the members the host has in the game; only the host fills it. */
+  loginsInGame?: string[]
 }
 
 export interface JoinRequestPayload {
@@ -38,7 +40,7 @@ type Fields = Record<string, unknown>
 class MalformedMessageError extends Error {}
 
 const FIELDS_BY_KIND: Record<BeaconPayload['kind'], string[]> = {
-  announce: ['owner', 'repo', 'radminNetwork', 'playerName', 'isOwner', 'login'],
+  announce: ['owner', 'repo', 'radminNetwork', 'playerName', 'isOwner', 'login', 'loginsInGame'],
   'join-request': ['owner', 'repo', 'login', 'playerName'],
   'join-answer': ['owner', 'repo', 'login', 'isAccepted']
 }
@@ -53,6 +55,11 @@ function readText(fields: Fields, key: string): string {
   const value = fields[key]
   if (typeof value !== 'string' || value.trim() === '') throw new MalformedMessageError(key)
   return value.trim()
+}
+
+function readTexts(fields: Fields, key: string): string[] | undefined {
+  const value = fields[key]
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined
 }
 
 function readFlag(fields: Fields, key: string): boolean {
@@ -76,7 +83,8 @@ function readMessage(fields: Fields): BeaconMessage | undefined {
         radminNetwork: readText(fields, 'radminNetwork'),
         playerName: readText(fields, 'playerName'),
         isOwner: readFlag(fields, 'isOwner'),
-        login: typeof fields.login === 'string' ? fields.login : undefined
+        login: typeof fields.login === 'string' ? fields.login : undefined,
+        loginsInGame: readTexts(fields, 'loginsInGame')
       }
     case 'join-request':
       return { kind: 'join-request', senderId, owner, repo, login: readText(fields, 'login'), playerName: readText(fields, 'playerName') }

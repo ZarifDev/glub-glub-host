@@ -5,7 +5,7 @@ import { describeSession } from './describe-session'
 const host = { login: 'ana', playerName: 'Ana', radminIp: '26.1.2.3', heartbeatAt: '', hasUnsentWorld: false }
 
 function describeWith(status: Partial<SessionStatus>) {
-  return describeSession({ phase: 'idle', players: [], ...status })
+  return describeSession({ phase: 'idle', players: [], loginsInGame: [], ...status })
 }
 
 describe('describeSession', () => {

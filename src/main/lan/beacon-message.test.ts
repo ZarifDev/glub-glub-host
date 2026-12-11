@@ -17,6 +17,11 @@ describe('beacon messages', () => {
     }
   })
 
+  it('carries the logins the host has in the game', () => {
+    const payload = { ...announce, loginsInGame: ['bia'] }
+    expect(parseBeaconMessage(encodeBeaconMessage(payload, 'instancia-a'))).toMatchObject({ loginsInGame: ['bia'] })
+  })
+
   it('never carries the Radmin password', () => {
     const leaked = { ...announce, radminPassword: 'segredo' } as typeof announce
     expect(encodeBeaconMessage(leaked, 'a').toString()).not.toContain('segredo')

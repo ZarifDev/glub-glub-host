@@ -1,7 +1,8 @@
 import type { LastUpload } from '../../shared/contract'
 import { decideSync, type SyncAction } from '../sync/sync-decision'
 import { isUnsendableWorld, type WorldSync } from '../sync/world-sync'
-import { NO_SERVER_ADDRESS, type HostLease } from './host-lease'
+import { NO_SERVER_ADDRESS } from '../../shared/host-lock'
+import type { HostLease } from './host-lease'
 
 const LEASE_LOST_MESSAGE = 'Outro jogador assumiu a trava'
 

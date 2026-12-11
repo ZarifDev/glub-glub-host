@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
+import { isUploadLock } from '../../shared/host-lock'
 import { MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
@@ -17,6 +18,7 @@ import { MinecraftServerProcess } from './minecraft/minecraft-server'
 import { prepareServerFiles } from './minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
 import { isOwnAddress } from './own-address'
+import { timed } from './step-timing'
 import { RemoteHostWatch, type RemoteHostView } from './remote-host-watch'
 import { retryDelay } from '../sync/retry-backoff'
 
@@ -57,6 +59,9 @@ export interface PlaySessionDeps {
   isAutoSyncEnabled(): Promise<boolean>
   publishStatus(status: SessionStatus): void
   publishSyncStatus(status: SyncStatus): void
+  loginAtAddress(address: string): string | undefined
+  readLoginsInGame(): string[]
+  shareLoginsInGame(read: () => string[]): void
   waitForRadminIp(signal: AbortSignal): Promise<string>
   joinRadminNetwork(signal: AbortSignal): Promise<void>
   prepareMods(run: ModsRun): Promise<void>
@@ -111,6 +116,7 @@ export class PlaySession {
   private readonly watch: RemoteHostWatch
   private readonly autoSync: AutoSync
   private readonly players = new Set<string>()
+  private readonly addressByPlayer = new Map<string, string>()
   private phase: SessionPhase = 'idle'
   private remote?: RemoteHostView
   private preparing?: PreparingRun
@@ -155,11 +161,13 @@ export class PlaySession {
   }
 
   open(): void {
+    this.deps.shareLoginsInGame(() => this.hostedLogins())
     this.watch.start()
     this.autoSync.start()
   }
 
   close(): void {
+    this.deps.shareLoginsInGame(() => [])
     this.watch.stop()
     this.autoSync.stop()
   }
@@ -222,29 +230,31 @@ export class PlaySession {
   }
 
   private async prepareAndHost(signal: AbortSignal): Promise<void> {
-    await this.deps.killOrphanServer()
+    await timed('parar servidor antigo', () => this.deps.killOrphanServer())
     const onModsProgress = (progress: TransferProgress) => this.publish('downloading', { progress, message: MODS_MESSAGE })
-    await this.deps.prepareMods({ isRequested: true, onProgress: onModsProgress, signal })
+    await timed('preparar mods', () => this.deps.prepareMods({ isRequested: true, onProgress: onModsProgress, signal }))
     if (await isWorldOpen(await this.deps.resolveWorldDir())) throw new Error(WORLD_OPEN_MESSAGE)
-    const radminIp = await this.deps.waitForRadminIp(signal)
+    const radminIp = await timed('achar o Radmin', () => this.deps.waitForRadminIp(signal))
     this.publish('checking', { message: JOINING_NETWORK_MESSAGE })
-    await this.deps.joinRadminNetwork(signal)
+    await timed('entrar na rede', () => this.deps.joinRadminNetwork(signal))
     const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
-    const claim = await this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld })
+    const claim = await timed('pegar a trava', () => this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld }))
     if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true, isStarting: false })
     this.lease.startHeartbeat(() => this.onLeaseLost())
     signal.throwIfAborted()
-    await this.bringWorldUpToDate(signal)
+    await timed('atualizar o mundo', () => this.bringWorldUpToDate(signal))
     const settings = await readJsonIfExists<GroupSettings>(join(this.deps.serverDir, SETTINGS_FILE))
     if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
-    const runtime = await this.deps.ensureRuntime(
-      settings,
-      this.deps.serverDir,
-      (progress, message) => this.publish(progress ? 'downloading' : 'starting', { progress, message }),
-      signal
+    const runtime = await timed('Java, Forge e mods do servidor', () =>
+      this.deps.ensureRuntime(
+        settings,
+        this.deps.serverDir,
+        (progress, message) => this.publish(progress ? 'downloading' : 'starting', { progress, message }),
+        signal
+      )
     )
     await prepareServerFiles(this.deps.serverDir, settings.isOnlineMode ?? true)
-    await this.deps.ensureFirewallRules()
+    await timed('regras do firewall', () => this.deps.ensureFirewallRules())
     signal.throwIfAborted()
     await this.startServer(runtime, false)
   }
@@ -298,12 +308,22 @@ export class PlaySession {
   }
 
   private onServerEvent(event: ServerLogEvent): void {
+    if (event.kind === 'connected') this.addressByPlayer.set(event.playerName, event.address)
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
     if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
+    if (event.kind === 'ready' && this.hosting) console.info(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de iniciar o Java`)
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
+  }
+
+  private hostedLogins(): string[] {
+    return [...this.players].flatMap((name) => {
+      const address = this.addressByPlayer.get(name)
+      const login = address && (isOwnAddress(address) ? this.deps.login : this.deps.loginAtAddress(address))
+      return login ? [login] : []
+    })
   }
 
   private async takeSnapshotWhenDue(run: HostingRun): Promise<void> {
@@ -334,6 +354,7 @@ export class PlaySession {
     await run.snapshot
     this.hosting = undefined
     this.players.clear()
+    this.addressByPlayer.clear()
     if (run.isLeaseLost) {
       this.lease.stopHeartbeat()
       return this.fail(new RecoverableError(LEASE_LOST_MESSAGE, 'retry'))
@@ -469,8 +490,8 @@ export class PlaySession {
 
   private enterRemote(view: RemoteHostView): void {
     this.remote = view
-    const { hasUnsentWorld, playerName } = view.lock
-    this.publish('remote-host', { message: hasUnsentWorld ? waitingForUploadMessage(playerName) : undefined })
+    const { lock } = view
+    this.publish('remote-host', { message: isUploadLock(lock) ? waitingForUploadMessage(lock.playerName) : undefined })
     this.watchInBackground()
   }
 
@@ -500,6 +521,7 @@ export class PlaySession {
       ...fields,
       host: remote?.lock ?? ownHost,
       players: remote ? remote.players : [...this.players],
+      loginsInGame: remote ? this.deps.readLoginsInGame() : this.hostedLogins(),
       isHostReachable: remote?.isReachable,
       isHostStarting: remote?.isStarting
     })

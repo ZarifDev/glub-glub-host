@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { createSocket, type Socket } from 'node:dgram'
+import { createSocket, type RemoteInfo, type Socket } from 'node:dgram'
 import type { JoinRequest, NearbyGroup, WorldRepo } from '../../shared/contract'
 import { isSameRepo } from '../../shared/world-repo'
 import { encodeBeaconMessage, parseBeaconMessage, type BeaconPayload, type JoinAnswerPayload, type JoinRequestPayload } from './beacon-message'
@@ -37,6 +37,7 @@ export class GroupBeacon {
   private isBound = false
   private repeatTimer?: NodeJS.Timeout
   private announced?: AnnouncedGroup
+  private readLoginsInGame: () => string[] = () => []
   private pendingRequest?: PendingJoinRequest
   private lastNearbyGroups = ''
   private lastJoinRequests = ''
@@ -66,6 +67,21 @@ export class GroupBeacon {
   onlinePlayerNames(repo: WorldRepo): Map<string, string> {
     const announcers = this.announcements.values().filter((group) => isSameRepo(group.repo, repo))
     return new Map(announcers.flatMap((group) => (group.login ? [[group.login.toLowerCase(), group.playerName] as const] : [])))
+  }
+
+  /** Login of the member whose app announces from this Radmin address. */
+  loginAtAddress(repo: WorldRepo, address: string): string | undefined {
+    return this.announcements.values().find((group) => isSameRepo(group.repo, repo) && group.address === address)?.login
+  }
+
+  loginsInGame(repo: WorldRepo): string[] {
+    const hosts = this.announcements.values().filter((group) => isSameRepo(group.repo, repo))
+    return hosts.flatMap((group) => group.loginsInGame ?? [])
+  }
+
+  /** Asked at every announcement, so the list follows the game without being pushed on each change. */
+  shareLoginsInGame(read: () => string[]): void {
+    this.readLoginsInGame = read
   }
 
   isOwnerOnline(repo: WorldRepo): boolean {
@@ -102,7 +118,7 @@ export class GroupBeacon {
       console.warn('Grupos por perto indisponíveis', error)
       if (this.socket === socket) this.closeSocket()
     })
-    socket.on('message', (packet) => this.receive(packet))
+    socket.on('message', (packet, sender) => this.receive(packet, sender))
     socket.bind(GROUP_BEACON_PORT, () => {
       socket.setBroadcast(true)
       this.isBound = true
@@ -127,7 +143,8 @@ export class GroupBeacon {
     const group = this.announced
     if (group) {
       const { repo, radminNetwork, playerName, isOwner, login } = group
-      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner, login })
+      const loginsInGame = this.readLoginsInGame()
+      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner, login, loginsInGame })
     }
     if (this.pendingRequest) {
       const { repo, request } = this.pendingRequest
@@ -146,12 +163,20 @@ export class GroupBeacon {
     })
   }
 
-  private receive(packet: Buffer): void {
+  private receive(packet: Buffer, sender: RemoteInfo): void {
     const message = parseBeaconMessage(packet)
     if (!message || message.senderId === this.senderId) return
     if (message.kind === 'announce') {
-      const { radminNetwork, playerName, isOwner, login } = message
-      this.announcements.set(message.senderId, { repo: messageRepo(message), radminNetwork, playerName, isOwner, login })
+      const { radminNetwork, playerName, isOwner, login, loginsInGame } = message
+      this.announcements.set(message.senderId, {
+        repo: messageRepo(message),
+        radminNetwork,
+        playerName,
+        isOwner,
+        login,
+        loginsInGame,
+        address: sender.address
+      })
     }
     if (message.kind === 'join-request') this.receiveJoinRequest(message)
     if (message.kind === 'join-answer') this.receiveJoinAnswer(message)

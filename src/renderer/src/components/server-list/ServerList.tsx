@@ -5,18 +5,18 @@ import { ServerHighlight } from '../server-highlight/ServerHighlight'
 import { ServerItem } from './ServerItem'
 import './server-list.css'
 
-const NO_PLAYERS: string[] = []
+const NO_LOGINS: string[] = []
 
 interface ServerListProps {
   servers: Group[]
   selectedServer: WorldRepo
   selectedActivity: ServerActivity
-  playersInGame: string[]
+  loginsInGame: string[]
   isDisabled: boolean
   onSelect: (server: WorldRepo) => void
 }
 
-export function ServerList({ servers, selectedServer, selectedActivity, playersInGame, isDisabled, onSelect }: ServerListProps) {
+export function ServerList({ servers, selectedServer, selectedActivity, loginsInGame, isDisabled, onSelect }: ServerListProps) {
   const selectedIndex = servers.findIndex((server) => isSameRepo(server, selectedServer))
   return (
     <nav className="server-list" aria-label="Servidores">
@@ -29,7 +29,7 @@ export function ServerList({ servers, selectedServer, selectedActivity, playersI
             server={server}
             isActive={isActive}
             activity={isActive ? selectedActivity : 'closed'}
-            playersInGame={isActive ? playersInGame : NO_PLAYERS}
+            loginsInGame={isActive ? loginsInGame : NO_LOGINS}
             isDisabled={isDisabled && !isActive}
             onSelect={() => onSelect(server)}
           />

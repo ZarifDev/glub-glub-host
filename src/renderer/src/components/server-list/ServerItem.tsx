@@ -13,13 +13,13 @@ interface ServerItemProps {
   server: Group
   isActive: boolean
   activity: ServerActivity
-  playersInGame: string[]
+  loginsInGame: string[]
   isDisabled: boolean
   onSelect: () => void
 }
 
-export function ServerItem({ server, isActive, activity, playersInGame, isDisabled, onSelect }: ServerItemProps) {
-  const summary = useServerSummary(server, playersInGame.join())
+export function ServerItem({ server, isActive, activity, loginsInGame, isDisabled, onSelect }: ServerItemProps) {
+  const summary = useServerSummary(server, loginsInGame.join())
   const hasMods = summary ? summary.info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
   return (
@@ -36,7 +36,7 @@ export function ServerItem({ server, isActive, activity, playersInGame, isDisabl
         <span className="server-item-status" data-activity={activity} role="img" aria-label={ACTIVITY_LABEL[activity]} />
       </span>
       <span className="server-item-detail">{summary ? `${summary.info.minecraftVersion} - ${kind}` : kind}</span>
-      {summary && <ServerAvatars members={summary.members} playersInGame={playersInGame} />}
+      {summary && <ServerAvatars members={summary.members} loginsInGame={loginsInGame} />}
     </button>
   )
 }

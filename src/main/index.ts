@@ -95,6 +95,9 @@ function startApp(): void {
           publishers.publishStatus(status)
           listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
         },
+        loginAtAddress: (address) => beacon.loginAtAddress(group, address),
+        readLoginsInGame: () => beacon.loginsInGame(group),
+        shareLoginsInGame: (read) => beacon.shareLoginsInGame(read),
         waitForRadminIp,
         joinRadminNetwork: async (signal) => {
           // The owner may have changed the network since the app opened.

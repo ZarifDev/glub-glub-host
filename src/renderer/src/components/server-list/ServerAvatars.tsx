@@ -6,19 +6,18 @@ const MAX_VISIBLE_AVATARS = 4
 
 interface ServerAvatarsProps {
   members: GroupMember[]
-  playersInGame: string[]
+  loginsInGame: string[]
 }
 
-export function ServerAvatars({ members, playersInGame }: ServerAvatarsProps) {
-  const inGameNames = new Set(playersInGame.map((name) => name.toLowerCase()))
-  const isInGame = ({ login, playerName }: GroupMember): boolean =>
-    [login, playerName].some((name) => name !== undefined && inGameNames.has(name.toLowerCase()))
+export function ServerAvatars({ members, loginsInGame }: ServerAvatarsProps) {
+  const inGameLogins = new Set(loginsInGame.map((login) => login.toLowerCase()))
+  const isInGame = ({ login }: GroupMember): boolean => inGameLogins.has(login.toLowerCase())
   const visible = members.length > MAX_VISIBLE_AVATARS ? members.slice(0, MAX_VISIBLE_AVATARS - 1) : members
   const hiddenCount = members.length - visible.length
   return (
     <span className="server-avatars">
-      {visible.map((member) => (
-        <span key={member.login} className="server-avatar" data-in-game={isInGame(member) || undefined}>
+      {visible.map((member, index) => (
+        <span key={member.login} className="server-avatar" style={{ zIndex: visible.length - index }} data-in-game={isInGame(member) || undefined}>
           <Avatar login={member.login} isCompact />
         </span>
       ))}

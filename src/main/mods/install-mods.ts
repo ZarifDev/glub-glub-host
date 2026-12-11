@@ -9,7 +9,8 @@ import type { FindLocalMod } from './local-mod-finder'
 import { unzipInto } from './pack-archive'
 import { EXTRA_FOLDERS, MODS_FOLDER } from './pack-folders'
 import { readRejectedMods } from './server-crash'
-import { jarEntryReader, pickServerMods } from './server-mods'
+import { jarEntryReader } from './server-mods'
+import { pickServerModsCached } from './server-mods-cache'
 
 const RECORD_FILE = 'glub-glub-mods.json'
 const EXTRAS_ARCHIVE = 'glub-glub-extras.zip'
@@ -126,7 +127,7 @@ export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir
   await mkdir(serverMods, { recursive: true })
   const playerMods = join(gameDir, MODS_FOLDER)
   const rejected = await readRejectedMods(serverDir)
-  for (const name of await pickServerMods(pack.files, jarEntryReader(playerMods), rejected)) {
+  for (const name of await pickServerModsCached(serverDir, pack.files, jarEntryReader(playerMods), rejected)) {
     await linkOrCopy(join(playerMods, name), join(serverMods, name))
   }
   for (const folder of EXTRA_FOLDERS) {

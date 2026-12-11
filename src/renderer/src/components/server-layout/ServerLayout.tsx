@@ -57,7 +57,7 @@ export function ServerLayout({ accountLogin, servers, activeServer, onChooseGrou
           servers={servers}
           selectedServer={pendingServer ?? activeServer}
           selectedActivity={describeServerActivity(status.phase, sync.phase)}
-          playersInGame={status.players}
+          loginsInGame={status.loginsInGame}
           isDisabled={isLocked}
           onSelect={switchServer}
         />

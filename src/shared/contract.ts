@@ -128,6 +128,8 @@ export interface SessionStatus {
   progress?: TransferProgress
   host?: HostLock
   players: string[]
+  /** Members by login who are in the game now, matched by connection address because game names differ from logins. */
+  loginsInGame: string[]
   isHostReachable?: boolean
   isHostStarting?: boolean
   recovery?: RecoveryAction

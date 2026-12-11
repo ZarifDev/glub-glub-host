@@ -1,7 +1,7 @@
 import { readFileIfExists, writeFileAtomic } from '../../storage/stored-file'
 import type { SessionStatus } from '../../../shared/contract'
 import { findEntry, readCompound, TAG_COMPOUND, TAG_STRING } from '../../world/nbt'
-import { NO_SERVER_ADDRESS } from '../host-lease'
+import { isUploadLock } from '../../../shared/host-lock'
 
 /** The game's multiplayer list, so nobody has to type an address or try to open the hosted world. */
 export const SERVER_LIST_FILE = 'servers.dat'
@@ -36,7 +36,7 @@ const emptyServerList = (): Buffer =>
 /** Where the group's server answers right now, if anywhere. */
 export function serverAddressOf({ phase, host }: SessionStatus): string | undefined {
   if (phase === 'hosting') return OWN_SERVER_ADDRESS
-  if (phase !== 'remote-host' || !host || host.hasUnsentWorld || host.radminIp === NO_SERVER_ADDRESS) return undefined
+  if (phase !== 'remote-host' || !host || isUploadLock(host)) return undefined
   return host.radminIp
 }
 
