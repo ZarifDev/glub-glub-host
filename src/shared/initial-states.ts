@@ -2,6 +2,7 @@ import type { JoinState, LocalProfile, LocalSettings, SessionStatus, SyncStatus,
 
 export const MIN_BACKUP_LIMIT = 1
 export const MAX_BACKUP_LIMIT = 10
+export const MS_PER_MINUTE = 60_000
 export const MIN_SYNC_INTERVAL_MINUTES = 1
 export const MAX_SYNC_INTERVAL_MINUTES = 30
 export const DEFAULT_SETTINGS: LocalSettings = { backupLimit: 4, isAutoSyncEnabled: true, opensAtLogin: true, syncIntervalMinutes: 2 }

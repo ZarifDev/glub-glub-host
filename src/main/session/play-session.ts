@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
+import { MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
@@ -78,6 +79,8 @@ interface PreparingRun {
   done: Promise<void>
 }
 
+const SNAPSHOT_TICK_MS = MIN_SYNC_INTERVAL_MINUTES * MS_PER_MINUTE
+
 interface HostingRun {
   server: MinecraftServerProcess
   runtime: RuntimePaths
@@ -85,6 +88,7 @@ interface HostingRun {
   startedAt: number
   abort: AbortController
   snapshotTimer: NodeJS.Timeout
+  lastSnapshotAt: number
   snapshot?: Promise<void>
   finished?: Promise<void>
   isStopRequested: boolean
@@ -227,7 +231,7 @@ export class PlaySession {
     await this.deps.joinRadminNetwork(signal)
     const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
     const claim = await this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld })
-    if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true })
+    if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true, isStarting: false })
     this.lease.startHeartbeat(() => this.onLeaseLost())
     signal.throwIfAborted()
     await this.bringWorldUpToDate(signal)
@@ -284,7 +288,9 @@ export class PlaySession {
       abort: new AbortController(),
       isStopRequested: false,
       isLeaseLost: false,
-      snapshotTimer: setInterval(() => this.takeSnapshot(run), await this.deps.readSyncIntervalMs())
+      // Ticks at the shortest interval and asks each time, so a change in the settings applies while hosting.
+      snapshotTimer: setInterval(() => void this.takeSnapshotWhenDue(run), SNAPSHOT_TICK_MS),
+      lastSnapshotAt: Date.now() - SNAPSHOT_TICK_MS
     }
     run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
     this.hosting = run
@@ -298,6 +304,19 @@ export class PlaySession {
     if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
+  }
+
+  private async takeSnapshotWhenDue(run: HostingRun): Promise<void> {
+    try {
+      const intervalMs = await this.deps.readSyncIntervalMs()
+      if (Date.now() - run.lastSnapshotAt < intervalMs - SNAPSHOT_TICK_MS) return
+    } catch (error) {
+      console.warn('Intervalo da cópia não lido, tenta no próximo minuto', error)
+      return
+    }
+    if (run.snapshot || this.phase !== 'hosting') return
+    run.lastSnapshotAt = Date.now()
+    this.takeSnapshot(run)
   }
 
   private takeSnapshot(run: HostingRun): void {
@@ -481,7 +500,8 @@ export class PlaySession {
       ...fields,
       host: remote?.lock ?? ownHost,
       players: remote ? remote.players : [...this.players],
-      isHostReachable: remote?.isReachable
+      isHostReachable: remote?.isReachable,
+      isHostStarting: remote?.isStarting
     })
   }
 }

@@ -129,6 +129,7 @@ export interface SessionStatus {
   host?: HostLock
   players: string[]
   isHostReachable?: boolean
+  isHostStarting?: boolean
   recovery?: RecoveryAction
 }
 

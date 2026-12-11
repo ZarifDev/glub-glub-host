@@ -1,7 +1,7 @@
 import { app, Menu, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import type { LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
-import { IDLE_JOIN_STATE } from '../shared/initial-states'
+import { IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
@@ -36,8 +36,6 @@ import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
 import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
-
-const MS_PER_MINUTE = 60_000
 
 async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
   const source = getServerDir(from)

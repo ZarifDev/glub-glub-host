@@ -8,7 +8,7 @@ export interface CloseGuardDeps {
   stop(): Promise<void>
 }
 
-/** Closing while hosting or syncing only hides the window; quitting always stops the server and waits for the upload first. */
+/** Closing the window while hosting or syncing only hides it; any quit stops the server and waits for the upload first. */
 export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
   let tray: Tray | undefined
   let isQuitting = false
@@ -37,7 +37,12 @@ export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
   })
 
   app.on('before-quit', (event) => {
-    if (isQuitting || !deps.isActive()) return
+    if (isQuitting) return
+    if (!deps.isActive()) {
+      // A quit asked from outside the window, such as the updater's, must not be turned into hiding it.
+      isQuitting = true
+      return
+    }
     event.preventDefault()
     void stopAndQuit()
   })

@@ -22,7 +22,10 @@ export class AutoUpdate {
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.on('update-available', (update) => this.setState({ phase: 'downloading', version: update.version }))
     autoUpdater.on('update-downloaded', (update) => this.setState({ phase: 'ready', version: update.version }))
-    autoUpdater.on('error', (error) => console.error('Falha na atualização', error))
+    autoUpdater.on('error', (error) => {
+      console.error('Falha na atualização', error)
+      if (this.state.phase === 'downloading') this.setState(NO_UPDATE_STATE)
+    })
     this.check()
     setInterval(() => this.check(), CHECK_INTERVAL_MS)
   }

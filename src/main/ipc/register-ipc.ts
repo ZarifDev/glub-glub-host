@@ -148,7 +148,10 @@ export function registerIpc(deps: IpcDeps): void {
     sessions.wakeSync()
   })
   ipcMain.handle(IpcChannel.setOpensAtLogin, (_event, opensAtLogin: boolean) => changeOpensAtLogin(profiles, opensAtLogin))
-  ipcMain.handle(IpcChannel.setSyncInterval, (_event, minutes: number) => changeSyncInterval(profiles, minutes))
+  ipcMain.handle(IpcChannel.setSyncInterval, async (_event, minutes: number) => {
+    await changeSyncInterval(profiles, minutes)
+    sessions.wakeSync()
+  })
   ipcMain.handle(IpcChannel.readClipboard, () => clipboard.readText())
   ipcMain.handle(IpcChannel.copyText, (_event, text: string) => clipboard.writeText(text))
 }

@@ -1,4 +1,4 @@
-import { cp, mkdir, rm } from 'node:fs/promises'
+import { cp, link, mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ModDownload, ModFile, ModPack, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
@@ -106,6 +106,18 @@ export async function installMods(
   }
 }
 
+const LINK_UNSUPPORTED_CODES = new Set(['EPERM', 'EXDEV', 'ENOTSUP', 'EMLINK'])
+
+/** One file under two names, so the server's mods take no space. A disk that cannot link gets a copy. */
+async function linkOrCopy(source: string, target: string): Promise<void> {
+  try {
+    await link(source, target)
+  } catch (error) {
+    if (!LINK_UNSUPPORTED_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error
+    await cp(source, target)
+  }
+}
+
 /** The server gets the same mods and settings, minus the mods that only change a player's screen. */
 export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir: string): Promise<void> {
   assertSafePack(pack)
@@ -115,7 +127,7 @@ export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir
   const playerMods = join(gameDir, MODS_FOLDER)
   const rejected = await readRejectedMods(serverDir)
   for (const name of await pickServerMods(pack.files, jarEntryReader(playerMods), rejected)) {
-    await cp(join(playerMods, name), join(serverMods, name))
+    await linkOrCopy(join(playerMods, name), join(serverMods, name))
   }
   for (const folder of EXTRA_FOLDERS) {
     const source = join(gameDir, folder)
