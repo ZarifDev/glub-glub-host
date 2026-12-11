@@ -1,22 +1,29 @@
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { readFileIfExists, writeFileAtomic } from '../storage/stored-file'
-import { detachPlayer } from './level-player-tag'
+import { detachPlayer, forgetSingleplayerOwner } from './level-player-tag'
 import { LEVEL_FILE } from './world-files'
 
-// Before 26.1 the singleplayer player lives in level.dat and overrides playerdata; 26.1 stores only its UUID.
 const PLAYER_DATA_FOLDER = 'playerdata'
 
 /**
- * level.dat's Player tag wins over playerdata for whoever opens the world in singleplayer, so a friend
- * would load the last singleplayer player's inventory and then save it over their own. Moving it to
- * playerdata/<uuid>.dat keeps that progress for its owner, on the server and in singleplayer alike.
+ * Files to rewrite, by path inside the world, so nobody opening it in singleplayer gets another player's
+ * inventory and saves it over their own. Before 26.1 level.dat carries that player and it moves to its own
+ * file; since 26.1 it only points to the player's file, and the pointer goes.
  */
+export async function readSharedPlayerChanges(worldDir: string): Promise<Map<string, Buffer>> {
+  const changes = new Map<string, Buffer>()
+  const stored = await readFileIfExists(join(worldDir, LEVEL_FILE))
+  if (!stored) return changes
+  const level = gunzipSync(stored)
+  const detached = detachPlayer(level)
+  // The player file goes first, so the progress is never in neither place.
+  if (detached) changes.set(`${PLAYER_DATA_FOLDER}/${detached.uuid}.dat`, gzipSync(detached.player))
+  const shared = detached?.level ?? forgetSingleplayerOwner(level)
+  if (shared) changes.set(LEVEL_FILE, gzipSync(shared))
+  return changes
+}
+
 export async function moveSingleplayerPlayer(worldDir: string): Promise<void> {
-  const levelPath = join(worldDir, LEVEL_FILE)
-  const level = await readFileIfExists(levelPath)
-  const detached = level && detachPlayer(gunzipSync(level))
-  if (!detached) return
-  await writeFileAtomic(join(worldDir, PLAYER_DATA_FOLDER, `${detached.uuid}.dat`), gzipSync(detached.player))
-  await writeFileAtomic(levelPath, gzipSync(detached.level))
+  for (const [path, content] of await readSharedPlayerChanges(worldDir)) await writeFileAtomic(join(worldDir, path), content)
 }

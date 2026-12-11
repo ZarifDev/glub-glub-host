@@ -2,6 +2,7 @@ import type { GitHubClient } from '../github/client'
 import { HashCache } from '../sync/hash-cache'
 import { inMemoryFile, listLocalFiles } from '../sync/local-files'
 import { pushFiles, type SyncListener } from '../sync/world-sync'
+import { readSharedPlayerChanges } from '../world/singleplayer-player'
 import { SETTINGS_FILE, WORLD_FOLDER } from './repo-layout'
 
 const IMPORT_COMMIT_MESSAGE = 'Mundo importado'
@@ -20,6 +21,8 @@ export async function importWorld(
   signal: AbortSignal
 ): Promise<void> {
   const files = await listLocalFiles(worldFolder, `${WORLD_FOLDER}/`)
+  // Changed in memory: the folder the player picked stays untouched.
+  for (const [path, content] of await readSharedPlayerChanges(worldFolder)) files.set(`${WORLD_FOLDER}/${path}`, inMemoryFile(content))
   files.set(SETTINGS_FILE, inMemoryFile(settingsContent))
   await pushFiles({ client, files, cache: new HashCache(), baseCommit, message: IMPORT_COMMIT_MESSAGE, listener: IMPORT_LISTENER, signal })
 }

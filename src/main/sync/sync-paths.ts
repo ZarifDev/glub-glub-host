@@ -7,7 +7,8 @@ const APP_STATE_FOLDER = '.glub-glub-host'
 const IGNORED_ROOT_ENTRIES = new Set([APP_STATE_FOLDER, 'server.jar', 'eula.txt', 'logs', 'libraries', 'versions', 'cache', 'crash-reports'])
 const IGNORED_FILE_NAMES = new Set([SESSION_LOCK_FILE])
 // Minecraft saves through temporary files (level1234.dat, <uuid>-1234.dat, *.tmp) and renames them over the real one.
-const TEMPORARY_FILE_PATTERN = /^level\d+\.dat$|-\d+\.dat$|\.tmp$|\.dat_new$/
+// The player pattern needs the whole UUID: its last group alone can be all digits, and that file must travel.
+const TEMPORARY_FILE_PATTERN = /^level\d+\.dat$|^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}-\d+\.dat$|\.tmp$|\.dat_new$/
 
 export interface SyncPaths {
   syncState: string

@@ -1,12 +1,13 @@
 import { findEntry, findLevelData, MalformedNbtError, readCompound, TAG_COMPOUND, type NbtEntry } from './nbt'
 
 /**
- * Moves the singleplayer player out of level.dat: it is cut out as raw bytes, so the rest stays byte for byte.
+ * Takes the singleplayer player out of level.dat: it is cut out as raw bytes, so the rest stays byte for byte.
  */
 const TAG_LONG = 4
 const TAG_INT_ARRAY = 11
 const UUID_INTS = 4
 const PLAYER_TAG = 'Player'
+const OWNER_UUID_TAG = 'singleplayer_uuid'
 const UUID_TAG = 'UUID'
 
 const hex = (value: bigint): string => BigInt.asUintN(64, value).toString(16).padStart(16, '0')
@@ -38,23 +39,42 @@ export interface DetachedPlayer {
   uuid: string
 }
 
-/** Undefined when level.dat holds no singleplayer player, or one without a UUID to name its file. */
-export function detachPlayer(level: Buffer): DetachedPlayer | undefined {
+const cutOut = (nbt: Buffer, entry: NbtEntry): Buffer => Buffer.concat([nbt.subarray(0, entry.start), nbt.subarray(entry.end)])
+
+function findDataEntry(level: Buffer, name: string, type: number): NbtEntry | undefined {
+  const data = findLevelData(level)
+  return data && findEntry(readCompound(level, data.payloadStart).entries, name, type)
+}
+
+/** A damaged or unknown level.dat is left as it is. */
+function readOrSkip<T>(read: () => T): T | undefined {
   try {
-    const data = findLevelData(level)
-    if (!data) return undefined
-    const player = findEntry(readCompound(level, data.payloadStart).entries, PLAYER_TAG, TAG_COMPOUND)
-    if (!player) return undefined
-    const uuid = readPlayerUuid(level, player)
-    if (!uuid) return undefined
-    const unnamedRoot = Buffer.from([TAG_COMPOUND, 0, 0])
-    return {
-      level: Buffer.concat([level.subarray(0, player.start), level.subarray(player.end)]),
-      player: Buffer.concat([unnamedRoot, level.subarray(player.payloadStart, player.end)]),
-      uuid
-    }
+    return read()
   } catch (error) {
     if (error instanceof MalformedNbtError || error instanceof RangeError) return undefined
     throw error
   }
+}
+
+/** Since 26.1: level.dat without the pointer to whoever saved last. Undefined when there is none. */
+export function forgetSingleplayerOwner(level: Buffer): Buffer | undefined {
+  return readOrSkip(() => {
+    const owner = findDataEntry(level, OWNER_UUID_TAG, TAG_INT_ARRAY)
+    return owner && cutOut(level, owner)
+  })
+}
+
+/** Undefined when level.dat holds no singleplayer player, or one without a UUID to name its file. */
+export function detachPlayer(level: Buffer): DetachedPlayer | undefined {
+  return readOrSkip(() => {
+    const player = findDataEntry(level, PLAYER_TAG, TAG_COMPOUND)
+    const uuid = player && readPlayerUuid(level, player)
+    if (!player || !uuid) return undefined
+    const unnamedRoot = Buffer.from([TAG_COMPOUND, 0, 0])
+    return {
+      level: cutOut(level, player),
+      player: Buffer.concat([unnamedRoot, level.subarray(player.payloadStart, player.end)]),
+      uuid
+    }
+  })
 }

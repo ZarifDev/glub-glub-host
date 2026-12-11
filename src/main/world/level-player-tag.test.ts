@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detachPlayer } from './level-player-tag'
+import { detachPlayer, forgetSingleplayerOwner } from './level-player-tag'
 
 const name = (text: string): Buffer => {
   const bytes = Buffer.from(text)
@@ -21,6 +21,14 @@ const inventory = tag(9, 'Inventory', Buffer.concat([Buffer.from([8]), int(1), n
 const playerPayload = compound(tag(11, 'UUID', uuidPayload), inventory)
 const before = tag(3, 'DataVersion', int(4000))
 const after = tag(8, 'LevelName', name('Amigos'))
+
+describe('forgetSingleplayerOwner', () => {
+  it('drops the pointer to the last singleplayer player and nothing else', () => {
+    const level = (...entries: Buffer[]) => tag(10, '', compound(tag(10, 'Data', compound(...entries))))
+    expect(forgetSingleplayerOwner(level(before, tag(11, 'singleplayer_uuid', uuidPayload), after))).toEqual(level(before, after))
+    expect(forgetSingleplayerOwner(level(before, after))).toBeUndefined()
+  })
+})
 
 describe('detachPlayer', () => {
   it('moves the Player compound out and leaves every other byte as it was', () => {
