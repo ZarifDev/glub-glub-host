@@ -7,7 +7,6 @@ import { assertNoActiveHost } from '../session/host-lease'
 import { pickFreeName } from '../storage/pick-free-name'
 import { encodeGroupSettings, withWorldVersion, writeGroupSettings } from './group-settings'
 import { importWorld } from './import-world'
-import { generateGroupNetwork } from '../network/group-network'
 import { assertIsWorldFolder } from '../world/world-files'
 import { LOCK_BRANCH, SETTINGS_FILE, WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
 
@@ -80,12 +79,12 @@ export async function createGroup(request: CreateGroupRequest, login: string, cr
   const client = GitHubClient.forRepo(repo, credentials)
   await assertNoActiveHost(client)
   if (request.importWorldFrom) await assertNoWorld(client, signal)
-  const network = generateGroupNetwork()
-  const chosen: GroupSettings = { minecraftVersion: request.minecraftVersion, radminNetwork: '', radminPassword: '', network }
+  const { minecraftVersion, radminNetwork, radminPassword } = request
+  const chosen: GroupSettings = { minecraftVersion, radminNetwork, radminPassword }
   const settings = request.importWorldFrom ? await withWorldVersion(chosen, request.importWorldFrom) : chosen
   const settingsContent = encodeGroupSettings(settings)
   const settingsCommit = await writeGroupSettings(client, settingsContent)
   if (request.importWorldFrom) await importWorld(client, request.importWorldFrom, settingsContent, settingsCommit, signal)
   await createLockBranch(client, settingsContent, signal)
-  return { ...repo, radminNetwork: '', radminPassword: '', network }
+  return { ...repo, radminNetwork, radminPassword }
 }

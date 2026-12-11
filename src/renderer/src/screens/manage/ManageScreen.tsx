@@ -38,8 +38,8 @@ export function ManageScreen({ group, isBlocked, onChanged, onBack }: ManageScre
   // The app token cannot delete repositories, so the owner finishes on GitHub's settings page.
   const deleteGroup = () =>
     run(async () => {
-      await hostApi.openExternal(`${repoUrl(group)}/settings`)
       await hostApi.leaveGroup()
+      await hostApi.openExternal(`${repoUrl(group)}/settings`)
       onChanged()
     })
 
@@ -82,7 +82,7 @@ export function ManageScreen({ group, isBlocked, onChanged, onBack }: ManageScre
         <ConfirmAction
           label="Excluir grupo"
           icon={faTrashCan}
-          warning="O grupo some para todos. Você termina a exclusão no GitHub."
+          warning="O grupo e a rede do Radmin somem para todos. Termine no GitHub."
           confirmLabel="Excluir grupo"
           isDisabled={isDisabled}
           onConfirm={() => void deleteGroup()}

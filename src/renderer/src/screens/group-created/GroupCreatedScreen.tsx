@@ -27,7 +27,7 @@ export function GroupCreatedScreen({ inviteCode, onContinue }: GroupCreatedScree
         </>
       }
     >
-      <p className="group-created-hint">Mande o código aos amigos.</p>
+      <p className="group-created-hint">Amigos na rede do Radmin veem o grupo sozinhos. Fora dela, mande o código.</p>
       <p className="group-created-code">{inviteCode}</p>
     </Screen>
   )

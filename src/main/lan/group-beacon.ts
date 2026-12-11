@@ -57,10 +57,19 @@ export class GroupBeacon {
     this.repeatActive()
   }
 
+  /** False while the port is not bound, e.g. before the Radmin adapter is up: nothing is heard or sent. */
+  get isListening(): boolean {
+    return this.isBound
+  }
+
   /** Lowercase logins of members whose app announces this group on the Radmin network right now. */
   onlineLogins(repo: WorldRepo): Set<string> {
     const announcers = this.announcements.values().filter((group) => isSameRepo(group.repo, repo))
     return new Set(announcers.flatMap((group) => (group.login ? [group.login.toLowerCase()] : [])))
+  }
+
+  isOwnerOnline(repo: WorldRepo): boolean {
+    return summarizeNearbyGroups(this.announcements.values()).some((group) => group.isOwnerOnline && isSameRepo(group.repo, repo))
   }
 
   sendJoinRequest(repo: WorldRepo, request: JoinRequest): void {

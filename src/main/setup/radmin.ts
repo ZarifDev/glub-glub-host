@@ -19,7 +19,7 @@ const IP_POLL_INTERVAL_MS = 1_000
 const RADMIN_NOT_INSTALLED_MESSAGE = 'Radmin VPN não instalado'
 const RADMIN_NO_NETWORK_MESSAGE = 'Radmin VPN sem rede'
 
-async function findRadminExecutable(): Promise<string | undefined> {
+export async function findRadminExecutable(): Promise<string | undefined> {
   const programFilesDirs = [process.env['ProgramFiles(x86)'], process.env['ProgramFiles']]
   for (const dir of programFilesDirs) {
     if (!dir) continue
@@ -29,13 +29,13 @@ async function findRadminExecutable(): Promise<string | undefined> {
   return undefined
 }
 
-async function isRadminInstalled(): Promise<boolean> {
+export async function isRadminInstalled(): Promise<boolean> {
   return (await findRadminExecutable()) !== undefined
 }
 
 export const findRadminIp = (): string | undefined => pickRadminIp(networkInterfaces())
 
-async function openRadmin(): Promise<void> {
+export async function openRadmin(): Promise<void> {
   const executable = await findRadminExecutable()
   if (!executable) return shell.openExternal(RADMIN_WEBSITE)
   const failure = await shell.openPath(executable)
@@ -54,7 +54,7 @@ async function startRadminService(): Promise<void> {
 export async function waitForRadminIp(signal: AbortSignal): Promise<string> {
   const ip = findRadminIp()
   if (ip) return ip
-  if (!(await isRadminInstalled())) throw new RecoverableError(RADMIN_NOT_INSTALLED_MESSAGE, 'retry')
+  if (!(await isRadminInstalled())) throw new RecoverableError(RADMIN_NOT_INSTALLED_MESSAGE, 'install-radmin')
   await startRadminService()
   await openRadmin()
   const deadline = Date.now() + IP_WAIT_MS
@@ -63,5 +63,5 @@ export async function waitForRadminIp(signal: AbortSignal): Promise<string> {
     const nextIp = findRadminIp()
     if (nextIp) return nextIp
   }
-  throw new RecoverableError(RADMIN_NO_NETWORK_MESSAGE, 'retry')
+  throw new RecoverableError(RADMIN_NO_NETWORK_MESSAGE, 'open-radmin')
 }

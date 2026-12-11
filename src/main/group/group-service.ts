@@ -14,12 +14,11 @@ import type {
 import { findActiveGroup, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
-import { generateGroupNetwork, isSameNetwork } from '../network/group-network'
-import type { VirtualNetwork } from '../network/virtual-network'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
 import { forceReleaseLock } from '../session/host-lease'
 import { SESSION_ACTIVE_MESSAGE } from '../session/session-controller'
+import type { RadminNetworks } from '../setup/radmin-network'
 import { backUpWorldBranch } from './backup-branches'
 import { addMember, listInvites, listMembers, reinvite, removeMember } from './collaborators'
 import { createGroup, listWorldRepos } from './create-group'
@@ -33,6 +32,9 @@ import { deleteLocalBackup, listGitHubBackups, listLocalBackups } from './world-
 const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
 const NO_GROUP_MESSAGE = 'Sem grupo'
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
+const MANUAL_JOIN_MESSAGE = 'Entre na rede pelo Radmin'
+const MANUAL_LEAVE_MESSAGE = 'Saia da rede pelo Radmin antes'
+const MANUAL_PASSWORD_MESSAGE = 'Não mudei a senha no Radmin'
 const WORLD_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode trocar o mundo'
 const UNKNOWN_GROUP_MESSAGE = 'Grupo não encontrado'
 const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
@@ -42,18 +44,13 @@ const UNSENT_WORLD_MESSAGE = 'Envie o mundo pendente antes'
 const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Digite o login do GitHub'
 const ORGANIZATION_ONLY_MESSAGE = 'O GitHub só muda permissão em grupos de organização'
 
-const hasNetworkChanged = (group: Group, settings: GroupSettings): boolean =>
-  settings.radminNetwork !== group.radminNetwork ||
-  settings.radminPassword !== group.radminPassword ||
-  !isSameNetwork(settings.network, group.network)
-
 export interface GroupServiceDeps {
   profiles: ProfileStore
+  radmin: RadminNetworks
   beacon: Pick<
     GroupBeacon,
-    'announce' | 'answerJoinRequest' | 'sendJoinRequest' | 'stopJoinRequest' | 'onlineLogins'
+    'announce' | 'answerJoinRequest' | 'sendJoinRequest' | 'stopJoinRequest' | 'isOwnerOnline' | 'isListening' | 'onlineLogins'
   >
-  network: Pick<VirtualNetwork, 'onlineLogins'>
   loadCredentials(): Promise<GitHubCredentials | undefined>
   logout(): Promise<void>
   publishJoinState(state: JoinState): void
@@ -95,7 +92,13 @@ export class GroupService {
     const { credentials, profile } = await this.requireSignedIn()
     const group = await createGroup(request, profile.account.login, credentials)
     await this.saveGroup(group)
+    // Created now, so the invite code works as soon as it is shared; Jogar tries again if this fails.
+    this.deps.radmin.join(group, true).catch((error: unknown) => console.warn('Rede do grupo não criada', error))
     return encodeInvite(group)
+  }
+
+  async readInviteCode(): Promise<string> {
+    return encodeInvite((await this.requireActiveGroup()).group)
   }
 
   requestJoin(repo: WorldRepo): Promise<void> {
@@ -126,18 +129,39 @@ export class GroupService {
     this.deps.beacon.answerJoinRequest(login, isAccepted)
   }
 
+  async joinRadmin(): Promise<void> {
+    const { group, profile } = await this.requireActiveGroup()
+    const isReady = await this.deps.radmin.join(group, isOwnedBy(group, profile.account.login))
+    if (!isReady) throw new Error(MANUAL_JOIN_MESSAGE)
+  }
+
+  async updateRadmin(radminNetwork: string, radminPassword: string): Promise<void> {
+    this.assertNoActiveSession()
+    const { credentials, profile, group } = await this.requireOwnedGroup(OWNER_ONLY_MESSAGE)
+    const next = { radminNetwork, radminPassword }
+    const isRenamed = radminNetwork !== group.radminNetwork
+    // Radmin goes first, so a failure there leaves the group pointing at a network that still works.
+    if (isRenamed) {
+      if (!(await this.deps.radmin.join(next, true))) throw new Error(MANUAL_JOIN_MESSAGE)
+    } else if (radminPassword !== group.radminPassword && !(await this.deps.radmin.changePassword(next))) {
+      throw new Error(MANUAL_PASSWORD_MESSAGE)
+    }
+    await updateGroupSettings(group, next, credentials)
+    await this.saveGroup({ ...group, ...next })
+    if (!isRenamed || (await this.isNetworkShared(group))) return
+    if (!(await this.deps.radmin.leave(group, true))) console.warn('Rede antiga não excluída no Radmin', group.radminNetwork)
+  }
+
   /** Members learn about a network or name the owner changed the next time the app opens. */
   async refreshGroupSettings(): Promise<void> {
     const credentials = await this.deps.loadCredentials()
-    const profile = await this.deps.profiles.load()
-    const group = findActiveGroup(profile)
-    if (!credentials || !group || !profile.account) return
+    const group = findActiveGroup(await this.deps.profiles.load())
+    if (!credentials || !group) return
     // GitHub redirects requests for a renamed repository, so the old name still reaches it.
     const client = GitHubClient.forRepo(group, credentials)
-    const settings = await this.ensureGroupNetwork(group, profile.account.login, await readGroupSettings(client), credentials)
-    if (settings && hasNetworkChanged(group, settings)) {
-      const { radminNetwork, radminPassword, network } = settings
-      await this.saveGroup({ ...group, radminNetwork, radminPassword, network })
+    const settings = await readGroupSettings(client)
+    if (settings && (settings.radminNetwork !== group.radminNetwork || settings.radminPassword !== group.radminPassword)) {
+      await this.saveGroup({ ...group, radminNetwork: settings.radminNetwork, radminPassword: settings.radminPassword })
     }
     const summary = await fetchRepoSummary(client)
     if (summary && !this.deps.isSessionActive()) await this.applyRename(group, summary)
@@ -152,8 +176,13 @@ export class GroupService {
 
   async leaveGroup(): Promise<void> {
     this.assertNoActiveSession()
-    const active = findActiveGroup(await this.deps.profiles.load())
+    const profile = await this.deps.profiles.load()
+    const active = findActiveGroup(profile)
     if (active) await this.assertNoUnsentWorld(active)
+    if (active && !(await this.isNetworkShared(active))) {
+      const isOwner = profile.account ? isOwnedBy(active, profile.account.login) : false
+      if (!(await this.deps.radmin.leave(active, isOwner))) throw new Error(MANUAL_LEAVE_MESSAGE)
+    }
     await this.deps.profiles.update((profile) => {
       const active = findActiveGroup(profile)
       const groups = active ? profile.groups.filter((group) => !isSameRepo(group, active)) : profile.groups
@@ -191,10 +220,10 @@ export class GroupService {
     await this.deps.resetSyncState(group)
   }
 
-  /** Online means the member's app is in the group's network now, or announces it over Radmin; this app counts for itself. */
+  /** Online means the member's app announces the group on the Radmin network now; this app counts for itself. */
   async listMembers(): Promise<GroupMember[]> {
     const { credentials, group, profile } = await this.requireActiveGroup()
-    const online = new Set([...this.deps.beacon.onlineLogins(group), ...this.deps.network.onlineLogins()])
+    const online = this.deps.beacon.onlineLogins(group)
     online.add(profile.account.login.toLowerCase())
     return (await listMembers(group, credentials)).map((member) => ({ ...member, isOnline: online.has(member.login.toLowerCase()) }))
   }
@@ -275,24 +304,6 @@ export class GroupService {
     await this.deps.logout()
   }
 
-  /** Groups from before EasyTier get their network from the owner's app; a host in session only delays it to the next open. */
-  private async ensureGroupNetwork(
-    group: Group,
-    login: string,
-    settings: GroupSettings | undefined,
-    credentials: GitHubCredentials
-  ): Promise<GroupSettings | undefined> {
-    if (!settings || settings.network || !isOwnedBy(group, login)) return settings
-    const network = generateGroupNetwork()
-    try {
-      await updateGroupSettings(group, { network }, credentials)
-      return { ...settings, network }
-    } catch (error) {
-      console.warn('Rede do grupo não criada, nova tentativa ao abrir', error)
-      return settings
-    }
-  }
-
   private async changeGroupSettings(change: Partial<GroupSettings>): Promise<void> {
     this.assertNoActiveSession()
     const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
@@ -308,6 +319,9 @@ export class GroupService {
       request: { login: profile.account.login, playerName: profile.playerName },
       sendJoinRequest: (target, request) => beacon.sendJoinRequest(target, request),
       stopJoinRequest: () => beacon.stopJoinRequest(),
+      isOwnerOnline: (target) => beacon.isOwnerOnline(target),
+      isBeaconListening: () => beacon.isListening,
+      joinNetwork: (group) => this.deps.radmin.join(group, false),
       publishJoinState: (state) => this.deps.publishJoinState(state),
       onJoined: (group) => this.saveGroup(group)
     })
@@ -355,6 +369,12 @@ export class GroupService {
       groups: profile.groups.map((known) => (isSameRepo(known, group) ? { ...known, ...repo } : known)),
       activeGroup: profile.activeGroup && isSameRepo(profile.activeGroup, group) ? repo : profile.activeGroup
     }))
+  }
+
+  /** A network another group here also uses is not this group's to delete or leave. */
+  private async isNetworkShared(group: Group): Promise<boolean> {
+    const { groups } = await this.deps.profiles.load()
+    return groups.some((other) => !isSameRepo(other, group) && other.radminNetwork === group.radminNetwork)
   }
 
   private async saveGroup(group: Group): Promise<void> {

@@ -12,7 +12,8 @@ import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
 import type { SessionController } from '../session/session-controller'
 import { changeAutoSync, changeBackupLimit, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
-import { runChecks, type CheckDeps } from '../setup/checks'
+import { runChecks } from '../setup/checks'
+import { openRadmin } from '../setup/radmin'
 import { listMinecraftVersions } from '../setup/version-manifest'
 import { pathExists } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
@@ -32,7 +33,6 @@ export interface IpcDeps {
   sessions: SessionController
   autoUpdate: AutoUpdate
   worldLocation: WorldLocation
-  checks: CheckDeps
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
 }
 
@@ -96,12 +96,17 @@ export function registerIpc(deps: IpcDeps): void {
   )
   ipcMain.handle(IpcChannel.switchGroup, (_event, repo: WorldRepo) => groups.switchGroup(repo))
   ipcMain.handle(IpcChannel.leaveGroup, () => groups.leaveGroup())
+  ipcMain.handle(IpcChannel.readInviteCode, () => groups.readInviteCode())
   ipcMain.handle(IpcChannel.renameGroup, (_event, name: string) => groups.renameGroup(name))
   ipcMain.handle(IpcChannel.removeMember, (_event, login: string) => groups.removeMember(login))
   ipcMain.handle(IpcChannel.replaceWorld, (_event, folder: string) => groups.replaceWorld(folder))
   ipcMain.handle(IpcChannel.deleteWorld, () => groups.deleteWorld())
   ipcMain.handle(IpcChannel.listMembers, () => groups.listMembers())
   ipcMain.handle(IpcChannel.getGroupInfo, () => groups.getGroupInfo())
+  ipcMain.handle(IpcChannel.joinRadmin, () => groups.joinRadmin())
+  ipcMain.handle(IpcChannel.updateRadmin, (_event, network: string, password: string) =>
+    groups.updateRadmin(network, password)
+  )
 
   ipcMain.handle(IpcChannel.addMember, (_event, login: string) => groups.addMember(login))
   ipcMain.handle(IpcChannel.listInvites, () => groups.listInvites())
@@ -115,7 +120,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
   ipcMain.handle(IpcChannel.forceReleaseLock, () => groups.forceReleaseLock())
 
-  ipcMain.handle(IpcChannel.runChecks, () => runChecks(deps.checks))
+  ipcMain.handle(IpcChannel.runChecks, () => runChecks())
   ipcMain.handle(IpcChannel.play, () => sessions.play())
   ipcMain.handle(IpcChannel.stop, () => sessions.stop())
   ipcMain.handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())
@@ -124,6 +129,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.getAppVersion, () => app.getVersion())
   ipcMain.handle(IpcChannel.openLogsFolder, () => openFolder(getLogsDir()))
 
+  ipcMain.handle(IpcChannel.openRadmin, () => openRadmin())
   ipcMain.handle(IpcChannel.openExternal, (_event, url: string) => openExternal(url))
   ipcMain.handle(IpcChannel.pickWorldFolder, () => pickFolder(getWindow()))
   ipcMain.handle(IpcChannel.openGroupFolder, (_event, folder: GroupFolder) => openGroupFolder(deps, folder))

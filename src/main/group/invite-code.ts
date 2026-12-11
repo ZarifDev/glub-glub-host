@@ -1,11 +1,17 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import type { Group } from '../../shared/contract'
 
-const INVITE_PREFIX = 'ggh1.'
+const INVITE_PREFIX = 'ggh2.'
+const CIPHER = 'aes-256-gcm'
+const NONCE_BYTES = 12
+const AUTH_TAG_BYTES = 16
+// Not a secret, the source is public: it only keeps the Radmin password from being read off a pasted code.
+const SCRAMBLE_KEY = createHash('sha256').update('glub-glub-host/invite').digest()
 const INVALID_MESSAGE = 'Código de convite inválido'
 const missingFieldMessage = (label: string): string => `Convite sem ${label}`
 
-/** The world folder is chosen per PC and the EasyTier network is read from the repository after the owner adds the login. */
-type InvitedGroup = Pick<Group, 'owner' | 'name' | 'radminNetwork' | 'radminPassword'>
+/** The world folder is chosen per PC, so it never travels in an invite. */
+type InvitedGroup = Omit<Group, 'worldFolder'>
 
 const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',
@@ -17,13 +23,29 @@ const OPTIONAL_FIELDS = new Set<keyof InvitedGroup>(['radminPassword'])
 
 export function encodeInvite({ owner, name, radminNetwork, radminPassword }: Group): string {
   const json = JSON.stringify({ owner, name, radminNetwork, radminPassword })
-  return INVITE_PREFIX + Buffer.from(json, 'utf8').toString('base64url')
+  return INVITE_PREFIX + scramble(json)
+}
+
+function scramble(text: string): string {
+  const nonce = randomBytes(NONCE_BYTES)
+  const cipher = createCipheriv(CIPHER, SCRAMBLE_KEY, nonce)
+  const body = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
+  return Buffer.concat([nonce, cipher.getAuthTag(), body]).toString('base64url')
+}
+
+/** Throws when the code was cut or edited, which the authentication tag catches. */
+function unscramble(payload: string): string {
+  const bytes = Buffer.from(payload, 'base64url')
+  const bodyStart = NONCE_BYTES + AUTH_TAG_BYTES
+  const decipher = createDecipheriv(CIPHER, SCRAMBLE_KEY, bytes.subarray(0, NONCE_BYTES), { authTagLength: AUTH_TAG_BYTES })
+  decipher.setAuthTag(bytes.subarray(NONCE_BYTES, bodyStart))
+  return Buffer.concat([decipher.update(bytes.subarray(bodyStart)), decipher.final()]).toString('utf8')
 }
 
 function parsePayload(payload: string): Record<string, unknown> {
   let parsed: unknown
   try {
-    parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    parsed = JSON.parse(unscramble(payload))
   } catch (error) {
     throw new Error(INVALID_MESSAGE, { cause: error })
   }

@@ -1,20 +1,17 @@
 # Glub Glub Host
 
-Servidor de Minecraft Java compartilhado entre amigos por uma rede virtual própria (EasyTier). Não há host fixo: quem clica em Jogar hospeda, se ninguém estiver hospedando.
+Servidor de Minecraft Java compartilhado entre amigos pela rede Radmin VPN. Não há host fixo: quem clica em Jogar hospeda, se ninguém estiver hospedando.
 
 ## Instalar
 
-Baixe o `GlubGlubHost-Setup` na aba Releases e execute. O app se atualiza sozinho pelas Releases. Na primeira vez, o Windows pede permissão (UAC) para liberar o firewall.
+Baixe o `GlubGlubHost-Setup` na aba Releases e execute. É preciso ter o [Radmin VPN](https://www.radmin-vpn.com/) instalado. O app se atualiza sozinho pelas Releases.
 
 ## Usar
 
 - **Entrar:** cada jogador entra com a própria conta GitHub (código exibido no app, confirmado em github.com/login/device).
-- **Criar grupo:** escolha um repositório privado novo ou existente e a versão do Minecraft. Dá para importar um mundo. O app gera a rede do grupo; nome e segredo ficam no `glub-glub-host.json` do repositório.
-- **Entrar no grupo:** o dono adiciona seu login do GitHub no app; cole o código de convite ou peça para entrar e o app entra no grupo sozinho.
-- **Jogar:** com o servidor livre, o app baixa o mundo, hospeda e envia o mundo de volta ao parar. Com alguém hospedando, o app mostra `localhost:25570` para colar em Multijogador; o endereço não muda quando o host muda.
-- **Nó público:** a rede usa `public.easytier.top` para os membros se acharem. Para usar um nó próprio, o dono põe `"peers": ["tcp://seu-no:11010"]` em `network` no `glub-glub-host.json`.
-
-Grupos criados antes da rede própria continuam pelo Radmin VPN até o dono abrir o app, que gera a rede.
+- **Criar grupo:** escolha um repositório privado novo ou existente, a rede e a senha do Radmin e a versão do Minecraft. O app cria a rede. Dá para importar um mundo.
+- **Entrar no grupo:** cole o código de convite (o dono copia em Membros). O app entra na rede do Radmin e o dono aceita o pedido.
+- **Jogar:** o app entra na rede do Radmin sozinho. Com o servidor livre, o app baixa o mundo, hospeda e envia o mundo de volta ao parar. Com alguém hospedando, mostra o IP para conectar.
 
 ## Como o mundo fica seguro
 
@@ -29,13 +26,8 @@ npm i
 npm run dev
 ```
 
-
 `npm test`, `npm run typecheck` e `npm run build` verificam o projeto. `npm run dist` gera o instalador local.
 
 ### Login do GitHub (uma vez, pelo dono do app)
 
 Registre um OAuth App em GitHub > Settings > Developer settings > OAuth Apps, marque **Enable Device Flow** e ponha o Client ID em `src/main/github/oauth-app.ts`. O Client ID não é segredo.
-
-## Licenças de terceiros
-
-O [EasyTier](https://github.com/EasyTier/EasyTier) (LGPL-3.0) não vai no instalador: o app baixa o release oficial na primeira vez. Ele traz o `Packet.dll` do Npcap, cuja licença proíbe redistribuir.

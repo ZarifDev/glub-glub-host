@@ -1,4 +1,4 @@
-import { faGear, faGlobe, faSliders, faUserGroup } from '@fortawesome/free-solid-svg-icons'
+import { faGear, faGlobe, faNetworkWired, faSliders, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { GitHubAccount, Group, JoinRequest, LocalSettings, UpdateState, WorldRepo } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
@@ -24,10 +24,11 @@ import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
 import { ManageScreen } from '../manage/ManageScreen'
 import { MembersScreen } from '../members/MembersScreen'
+import { RadminScreen } from '../radmin/RadminScreen'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
 
-type MainView = 'home' | 'world' | 'backups' | 'members' | 'manage' | 'settings'
+type MainView = 'home' | 'world' | 'backups' | 'members' | 'radmin' | 'manage' | 'settings'
 
 interface MainScreenProps {
   group: Group
@@ -52,7 +53,7 @@ export function MainScreen(props: MainScreenProps) {
 
   const isOwner = isOwnedBy(group, account.login)
   const isSessionActive = isActivePhase(status.phase)
-  const isNetworkMissing = checks.some((check) => check.id === 'network' && check.state === 'missing')
+  const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const play = () => run(() => hostApi.play())
   const stop = () => run(() => hostApi.stop())
@@ -72,6 +73,8 @@ export function MainScreen(props: MainScreenProps) {
       return <BackupsScreen onBack={() => setView('world')} />
     case 'members':
       return <MembersScreen isOwner={isOwner} isSessionActive={isSessionActive} onLeftGroup={onProfileChanged} onBack={goHome} />
+    case 'radmin':
+      return <RadminScreen group={group} isOwner={isOwner} isEditBlocked={isSessionActive} onSaved={onProfileChanged} onBack={goHome} />
     case 'manage':
       return <ManageScreen group={group} isBlocked={isSessionActive} onChanged={onProfileChanged} onBack={goHome} />
     case 'settings':
@@ -100,12 +103,13 @@ export function MainScreen(props: MainScreenProps) {
       )}
       {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
       <StatusCard status={status} sync={sync} onRetry={() => void play()} />
-      <PlayButton status={status} isPlayBlocked={isNetworkMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
+      <PlayButton status={status} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
       <ErrorMessage message={errorMessage} />
       <ProblemList checks={checks} onRetry={refresh} />
       <ListGroup>
         <ActionRow label="Mundo" icon={faGlobe} onClick={() => setView('world')} />
         <ActionRow label="Membros" icon={faUserGroup} onClick={() => setView('members')} />
+        <ActionRow label="Radmin" icon={faNetworkWired} tone={isRadminMissing ? 'warning' : 'accent'} onClick={() => setView('radmin')} />
         {isOwner && <ActionRow label="Gerenciar" icon={faSliders} onClick={() => setView('manage')} />}
       </ListGroup>
     </Screen>

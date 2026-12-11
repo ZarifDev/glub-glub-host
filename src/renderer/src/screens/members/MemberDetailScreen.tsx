@@ -49,7 +49,7 @@ export function MemberDetailScreen({ member, isRemoveBlocked, onChanged, onBack 
         <ConfirmAction
           label="Remover do grupo"
           icon={faUserMinus}
-          warning={`${member.login} perde o acesso ao mundo e ao servidor deste grupo.`}
+          warning={`${member.login} perde o acesso ao grupo. Remova também no Radmin.`}
           confirmLabel="Remover"
           isDisabled={isRemoveBlocked || isBusy}
           onConfirm={() => void remove()}

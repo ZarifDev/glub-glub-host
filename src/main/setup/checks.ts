@@ -1,28 +1,19 @@
-import type { CheckItem, Group } from '../../shared/contract'
-import { findRadminIp } from './radmin'
+import type { CheckItem } from '../../shared/contract'
+import { findRadminIp, isRadminInstalled } from './radmin'
 
 const INTERNET_PROBE_URL = 'https://api.github.com'
 const INTERNET_PROBE_TIMEOUT_MS = 5_000
+const NOT_INSTALLED_DETAIL = 'Não instalado'
 const NO_NETWORK_DETAIL = 'Sem rede'
 const OFFLINE_DETAIL = 'Sem conexão'
 
-export interface CheckDeps {
-  readActiveGroup(): Promise<Group | undefined>
-  /** Set while the app's EasyTier core runs. */
-  readOwnNetworkIp(): string | undefined
-  /** Download state of the core while it is not installed. */
-  readNetworkSetup(): string | undefined
-  retryNetworkSetup(): void
-}
-
-/** Groups the owner has not moved to EasyTier yet still count on Radmin. */
-async function checkNetwork(deps: CheckDeps): Promise<CheckItem> {
-  const group = await deps.readActiveGroup()
-  if (!group) return { id: 'network', state: 'ok' }
-  const ip = group.network ? deps.readOwnNetworkIp() : findRadminIp()
-  if (ip) return { id: 'network', state: 'ok', detail: ip }
-  deps.retryNetworkSetup()
-  return { id: 'network', state: 'missing', detail: deps.readNetworkSetup() ?? NO_NETWORK_DETAIL, recovery: 'retry' }
+async function checkRadmin(): Promise<CheckItem> {
+  if (!(await isRadminInstalled())) {
+    return { id: 'radmin', state: 'missing', detail: NOT_INSTALLED_DETAIL, recovery: 'install-radmin' }
+  }
+  const ip = findRadminIp()
+  if (ip) return { id: 'radmin', state: 'ok', detail: ip }
+  return { id: 'radmin', state: 'missing', detail: NO_NETWORK_DETAIL, recovery: 'open-radmin' }
 }
 
 async function checkInternet(): Promise<CheckItem> {
@@ -35,4 +26,4 @@ async function checkInternet(): Promise<CheckItem> {
   }
 }
 
-export const runChecks = (deps: CheckDeps): Promise<CheckItem[]> => Promise.all([checkNetwork(deps), checkInternet()])
+export const runChecks = (): Promise<CheckItem[]> => Promise.all([checkRadmin(), checkInternet()])

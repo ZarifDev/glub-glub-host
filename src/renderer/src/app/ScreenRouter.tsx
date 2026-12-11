@@ -36,7 +36,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, onProfi
   if (createdInviteCode) {
     return <GroupCreatedScreen inviteCode={createdInviteCode} onContinue={() => setCreatedInviteCode(undefined)} />
   }
-  if (joinState.phase === 'waiting' || joinState.phase === 'declined') return <JoinPendingScreen state={joinState} account={account} />
+  if (joinState.phase === 'waiting' || joinState.phase === 'declined') return <JoinPendingScreen state={joinState} />
   if (group && !groupStep) {
     return (
       <MainScreen

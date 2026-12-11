@@ -1,0 +1,5 @@
+.create-group-hint {
+  padding: 0 var(--space-md);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+}

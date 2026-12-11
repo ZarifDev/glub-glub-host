@@ -7,45 +7,33 @@ const execFileAsync = promisify(execFile)
 
 const SERVER_RULE_NAME = 'Glub Glub Host - Minecraft'
 const BEACON_RULE_NAME = 'Glub Glub Host - Grupos'
-const NETWORK_RULE_NAME = 'Glub Glub Host - Rede'
-/** Raised when the rule set changes, so PCs that allowed the previous set are asked once more. */
-const FIREWALL_RULES_VERSION = 2
 
 export interface FirewallDeps {
-  rulesVersion(): Promise<number | undefined>
-  markRules(version: number): Promise<void>
-  /** easytier-core: a program rule lets peers reach it directly on any port and keeps Windows from asking on its first listen. */
-  networkCorePath: string
+  hasRules(): Promise<boolean>
+  markRules(): Promise<void>
 }
 
-const replaceRule = (name: string, rule: string): string[] => [
+const ruleCommands = (name: string, protocol: 'TCP' | 'UDP', port: number): string[] => [
   `netsh advfirewall firewall delete rule name="${name}"`,
-  `netsh advfirewall firewall add rule name="${name}" dir=in action=allow ${rule}`
+  `netsh advfirewall firewall add rule name="${name}" dir=in action=allow protocol=${protocol} localport=${port}`
 ]
 
-const quoteForPowerShell = (text: string): string => text.replaceAll("'", "''")
-
 /** One UAC prompt runs every netsh command; its exit code is the last rule's. */
-function buildElevatedScript(networkCorePath: string): string {
-  const commands = [
-    ...replaceRule(SERVER_RULE_NAME, `protocol=TCP localport=${MINECRAFT_PORT}`),
-    ...replaceRule(BEACON_RULE_NAME, `protocol=UDP localport=${GROUP_BEACON_PORT}`),
-    ...replaceRule(NETWORK_RULE_NAME, `program="${networkCorePath}" enable=yes`)
-  ]
+function buildElevatedScript(): string {
+  const commands = [...ruleCommands(SERVER_RULE_NAME, 'TCP', MINECRAFT_PORT), ...ruleCommands(BEACON_RULE_NAME, 'UDP', GROUP_BEACON_PORT)]
   return [
-    `$process = Start-Process -FilePath cmd.exe -ArgumentList '/c ${quoteForPowerShell(commands.join(' & '))}'`,
+    `$process = Start-Process -FilePath cmd.exe -ArgumentList '/c ${commands.join(' & ')}'`,
     '-Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop;',
     'exit $process.ExitCode'
   ].join(' ')
 }
 
-/** Asked once per rule set; a declined UAC prompt only means friends may be blocked by the firewall, so the app goes on. */
+/** Asked once; a declined UAC prompt only means friends may be blocked by the firewall, so hosting goes on. */
 export async function ensureFirewallRules(deps: FirewallDeps): Promise<void> {
-  if ((await deps.rulesVersion()) === FIREWALL_RULES_VERSION) return
+  if (await deps.hasRules()) return
   try {
-    const script = buildElevatedScript(deps.networkCorePath)
-    await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true })
-    await deps.markRules(FIREWALL_RULES_VERSION)
+    await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', buildElevatedScript()], { windowsHide: true })
+    await deps.markRules()
   } catch (error) {
     console.warn('Regras do firewall não criadas', error)
   }

@@ -88,7 +88,7 @@ export function MembersScreen({ isOwner, isSessionActive, onLeftGroup, onBack }:
           <ConfirmAction
             label="Sair do grupo"
             icon={faRightFromBracket}
-            warning="Você perde o acesso ao mundo e ao servidor deste grupo. Para voltar, precisa de um novo convite."
+            warning="Você sai do grupo e da rede do Radmin. Para voltar, só com convite."
             confirmLabel="Sair do grupo"
             isDisabled={isSessionActive || leaving.isBusy}
             onConfirm={() => void leave()}

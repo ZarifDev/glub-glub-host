@@ -48,7 +48,7 @@ export async function runSyncPass(deps: SyncPassDeps, signal: AbortSignal): Prom
 async function uploadWithLock(deps: SyncPassDeps, signal: AbortSignal): Promise<boolean> {
   const { worldSync, lease } = deps
   const isHostingOwed = await worldSync.hasUnsentChanges()
-  const claim = await lease.claim({ playerName: deps.playerName, serverIp: NO_SERVER_ADDRESS, hasUnsentWorld: true })
+  const claim = await lease.claim({ playerName: deps.playerName, radminIp: NO_SERVER_ADDRESS, hasUnsentWorld: true })
   if (claim.kind === 'taken') return false
   const leaseLost = new AbortController()
   lease.startHeartbeat(() => leaseLost.abort(new Error(LEASE_LOST_MESSAGE)))

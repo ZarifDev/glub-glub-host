@@ -36,7 +36,7 @@ export function describeSession(status: SessionStatus): SessionView {
     case 'starting':
       return { icon: faSpinner, tone: 'accent', title: 'Abrindo o servidor…', detail: message, isSpinning: true }
     case 'hosting':
-      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails('Cole em Multijogador', sinceLabel(host)), address: status.serverAddress }
+      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails('Cole em Multijogador', sinceLabel(host)), address: host?.radminIp }
     case 'remote-host':
       return describeRemoteHost(status)
     case 'saving':
@@ -48,10 +48,11 @@ export function describeSession(status: SessionStatus): SessionView {
   }
 }
 
-function describeRemoteHost({ host, players, isHostReachable, serverAddress: address }: SessionStatus): SessionView {
+function describeRemoteHost({ host, players, isHostReachable }: SessionStatus): SessionView {
   const hostName = host?.playerName ?? 'outro jogador'
   if (host?.hasUnsentWorld) return { icon: faCloudArrowUp, tone: 'accent', title: `${hostName} está enviando o mundo`, detail: 'Espere terminar' }
   const title = `Servidor de ${hostName}`
+  const address = host?.radminIp
   if (isHostReachable === false) {
     return { icon: faTriangleExclamation, tone: 'warning', title: 'Sem resposta', detail: title, address }
   }

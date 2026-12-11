@@ -1,4 +1,4 @@
-import type { Group, JoinRequest, JoinState, WorldRepo } from '../../shared/contract'
+import type { Group, JoinRequest, JoinState, JoinWaitReason, WorldRepo } from '../../shared/contract'
 import { isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { claimAccess } from './collaborators'
@@ -11,6 +11,10 @@ export interface JoinFlowDeps {
   request: JoinRequest
   sendJoinRequest(repo: WorldRepo, request: JoinRequest): void
   stopJoinRequest(): void
+  isOwnerOnline(repo: WorldRepo): boolean
+  isBeaconListening(): boolean
+  /** False or a throw when this PC could not be put in the group's Radmin network. */
+  joinNetwork(group: Group): Promise<boolean>
   publishJoinState(state: JoinState): void
   onJoined(group: Group): Promise<void>
 }
@@ -22,6 +26,7 @@ interface JoinRun {
   timer: NodeJS.Timeout
   isChecking: boolean
   hasGitHubFailed: boolean
+  isOutsideNetwork: boolean
 }
 
 /** Waits for as long as it takes the owner to add the account; there is no give-up timer. */
@@ -32,10 +37,12 @@ export class JoinFlow {
 
   start(repo: WorldRepo, inviteGroup?: Group): void {
     this.stopRun()
-    const run: JoinRun = { repo, inviteGroup, isChecking: false, hasGitHubFailed: false, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
+    const run: JoinRun = { repo, inviteGroup, isChecking: false, hasGitHubFailed: false, isOutsideNetwork: false, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
     this.run = run
     this.publishWaiting(run)
     this.deps.sendJoinRequest(repo, this.deps.request)
+    // The request reaches the owner over this network, so an invite code joins it before there is any access.
+    if (inviteGroup) void this.enterNetwork(run, inviteGroup)
     void this.poll(run)
   }
 
@@ -67,26 +74,42 @@ export class JoinFlow {
     }
   }
 
+  private async enterNetwork(run: JoinRun, group: Group): Promise<void> {
+    try {
+      run.isOutsideNetwork = !(await this.deps.joinNetwork(group))
+    } catch (error) {
+      console.warn('Rede do convite recusada', error)
+      run.isOutsideNetwork = true
+    }
+  }
+
   private async findJoinedGroup(run: JoinRun): Promise<Group | undefined> {
     const summary = await claimAccess(run.repo, this.deps.credentials)
     if (!summary) return undefined
     const repo = { owner: summary.owner, name: summary.name }
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, this.deps.credentials))
-    const source = settings ?? run.inviteGroup
-    if (!source) return undefined
-    return { ...repo, radminNetwork: source.radminNetwork, radminPassword: source.radminPassword, network: settings?.network }
+    const network = settings ?? run.inviteGroup
+    if (!network) return undefined
+    return { ...repo, radminNetwork: network.radminNetwork, radminPassword: network.radminPassword }
   }
 
   private async join(run: JoinRun, group: Group): Promise<void> {
     await this.deps.onJoined(group)
     this.stopRun()
+    // The repository may name a newer network than the code did.
+    void this.enterNetwork(run, group)
     this.deps.publishJoinState({ phase: 'accepted', repo: run.repo })
   }
 
   private publishWaiting(run: JoinRun): void {
-    // The owner may not hear the request (it only travels over Radmin), so they add the login in the app.
-    const waitReason = run.hasGitHubFailed ? 'github-unreachable' : undefined
-    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, waitReason })
+    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, waitReason: this.findWaitReason(run) })
+  }
+
+  private findWaitReason(run: JoinRun): JoinWaitReason | undefined {
+    if (run.hasGitHubFailed) return 'github-unreachable'
+    if (!this.deps.isBeaconListening()) return 'radmin-unavailable'
+    if (this.deps.isOwnerOnline(run.repo)) return undefined
+    return run.isOutsideNetwork ? 'radmin-not-joined' : 'owner-offline'
   }
 
   private stopRun(): void {

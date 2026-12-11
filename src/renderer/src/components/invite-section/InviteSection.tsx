@@ -6,11 +6,16 @@ import { useLoadedValue } from '../../hooks/use-loaded-value'
 import { ActionRow } from '../action-row/ActionRow'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
+import { CopyRow } from '../copy-row/CopyRow'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { ListGroup } from '../list-group/ListGroup'
 import { TextFieldRow } from '../text-field-row/TextFieldRow'
 
+const HIDDEN_CODE = 'Copiar'
+const loadInviteCode = () => hostApi.readInviteCode()
+
 export function InviteSection() {
+  const { value: inviteCode } = useLoadedValue(loadInviteCode)
   const [reloadCount, setReloadCount] = useState(0)
   // reloadCount changes the loader identity, which makes the hook load again.
   const loadInvites = useCallback(() => hostApi.listInvites(), [reloadCount])
@@ -31,6 +36,11 @@ export function InviteSection() {
 
   return (
     <>
+      {inviteCode && (
+        <ListGroup>
+          <CopyRow label="Código de convite" value={inviteCode} shownValue={HIDDEN_CODE} />
+        </ListGroup>
+      )}
       <ListGroup title="Convidar" hasFields>
         <TextFieldRow label="Login do GitHub" value={login} onChange={setLogin} />
       </ListGroup>

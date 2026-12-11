@@ -6,8 +6,14 @@ const group = { owner: 'amigos', name: 'mundo', radminNetwork: 'rede-mine', radm
 describe('invite code', () => {
   it('round-trips a group', () => {
     const code = encodeInvite(group)
-    expect(code.startsWith('ggh1.')).toBe(true)
+    expect(code.startsWith('ggh2.')).toBe(true)
     expect(decodeInvite(`  ${code}\n`)).toEqual(group)
+  })
+
+  it('hides the group and catches an edited code', () => {
+    const code = encodeInvite(group)
+    expect(Buffer.from(code.slice('ggh2.'.length), 'base64url').toString('utf8')).not.toContain('rede-mine')
+    expect(() => decodeInvite(code.slice(0, -4))).toThrow('Código de convite inválido')
   })
 
   it('drops fields outside the group', () => {
@@ -17,7 +23,7 @@ describe('invite code', () => {
 
   it('rejects malformed codes', () => {
     expect(() => decodeInvite('abc')).toThrow('Código de convite inválido')
-    expect(() => decodeInvite('ggh1.%%%')).toThrow('Código de convite inválido')
+    expect(() => decodeInvite('ggh2.%%%')).toThrow('Código de convite inválido')
     expect(() => decodeInvite(encodeInvite({ ...group, name: ' ' }))).toThrow('Convite sem repositório')
   })
 })

@@ -3,7 +3,7 @@ import { ListGroup } from '../list-group/ListGroup'
 import { RecoveryRow } from '../recovery-row/RecoveryRow'
 
 const PROBLEM_TITLES: Record<CheckId, string> = {
-  network: 'Sem rede',
+  radmin: 'Radmin desligado',
   internet: 'Sem internet'
 }
 

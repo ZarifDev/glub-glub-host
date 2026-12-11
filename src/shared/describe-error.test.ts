@@ -10,6 +10,6 @@ describe('describeError', () => {
 
   it('defaults the recovery to retry', () => {
     expect(recoveryOf(new Error('x'))).toBe('retry')
-    expect(recoveryOf(new RecoverableError('x', 'choose-minecraft-folder'))).toBe('choose-minecraft-folder')
+    expect(recoveryOf(new RecoverableError('x', 'open-radmin'))).toBe('open-radmin')
   })
 })
