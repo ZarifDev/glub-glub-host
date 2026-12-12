@@ -16,7 +16,7 @@ import { MODS_FOLDER } from './pack-folders'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId } from './mod-loader'
-import { savePrismInstance } from './prism-instance'
+import { prismInstanceId, savePrismInstance } from './prism-instance'
 
 export interface GroupModsDeps {
   repo: WorldRepo
@@ -50,7 +50,7 @@ export class GroupMods {
     const { game } = syncPathsFor(serverDir)
     const findLocal = createLocalModFinder(await listLauncherModFolders())
     await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)
-    const id = `glub-glub-${repo.owner}-${repo.name}`.toLowerCase()
+    const id = prismInstanceId(repo)
     const memoryMb = serverMemoryMb(totalmem())
     const officialFiles = await Promise.all(LAUNCHER_PROFILE_FILES.map((file) => pathExists(join(minecraftDir, file))))
     const hasOfficialLauncher = officialFiles.includes(true)

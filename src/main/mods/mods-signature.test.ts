@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -20,13 +20,13 @@ describe('readModsSignature', () => {
     expect(await readModsSignature(game)).toBe(await readModsSignature(game))
   })
 
-  it('changes when a mod is added or a setting is edited', async () => {
+  it('changes when a mod is added, not when the game rewrites its settings', async () => {
     const before = await readModsSignature(game)
     await writeFile(join(game, 'mods', 'b.jar'), 'b')
     const withMod = await readModsSignature(game)
     expect(withMod).not.toBe(before)
-    await utimes(join(game, 'config', 'a.toml'), new Date(), new Date(Date.now() + 60_000))
-    expect(await readModsSignature(game)).not.toBe(withMod)
+    await writeFile(join(game, 'config', 'a.toml'), 'changed by playing')
+    expect(await readModsSignature(game)).toBe(withMod)
   })
 
   it('ignores folders the pack does not own', async () => {

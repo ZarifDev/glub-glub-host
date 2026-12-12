@@ -3,7 +3,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isMissingFileError } from '../storage/stored-file'
 import { findGameFolder } from './game-folder'
-import { EXTRA_FOLDERS, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
+import { MODS_FOLDER } from './pack-folders'
 
 async function listFilesDeep(folder: string): Promise<string[]> {
   try {
@@ -16,15 +16,22 @@ async function listFilesDeep(folder: string): Promise<string[]> {
   }
 }
 
-/** Changes whenever a mod or a settings file of the pack changes, without reading any file's content. */
+// Marks what was measured, so a signature saved by an earlier rule is not read as a change.
+const SIGNATURE_KIND = 'jars:'
+
+export const isComparableSignature = (signature: string): boolean => signature.startsWith(SIGNATURE_KIND)
+
+/**
+ * Changes when a mod enters, leaves or is replaced, without reading any file's content.
+ * Settings are left out: the game rewrites them every time it is played.
+ */
 export async function readModsSignature(pickedFolder: string): Promise<string> {
   const gameDir = await findGameFolder(pickedFolder)
-  const folders = [MODS_FOLDER, ...EXTRA_FOLDERS, ...PLAYER_FOLDERS]
-  const files = (await Promise.all(folders.map((folder) => listFilesDeep(join(gameDir, folder))))).flat().sort()
+  const files = (await listFilesDeep(join(gameDir, MODS_FOLDER))).filter((file) => file.endsWith('.jar')).sort()
   const hash = createHash('sha1')
   for (const file of files) {
-    const { size, mtimeMs } = await stat(file)
-    hash.update(`${file}|${size}|${mtimeMs}\n`)
+    const { size } = await stat(file)
+    hash.update(`${file}|${size}\n`)
   }
-  return hash.digest('hex')
+  return SIGNATURE_KIND + hash.digest('hex')
 }

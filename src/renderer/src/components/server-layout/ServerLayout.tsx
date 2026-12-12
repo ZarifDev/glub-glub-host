@@ -60,6 +60,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
           <button className="server-profile" type="button" aria-label="Ajustes" title="Ajustes" onMouseDown={skipMouseFocus} onClick={onOpenSettings}>
             <Avatar login={accountLogin} nick={playerName} {...picture} />
           </button>
+          <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />
         </header>
         <ServerList
           pictureKey={JSON.stringify(picture)}
@@ -75,7 +76,6 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
           <ServerActionBar isDisabled={isLocked} onCreate={() => onChooseGroupStep('create')} onJoin={() => onChooseGroupStep('groups')} />
         </footer>
       </aside>
-      <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />
       <main className="server-stage">{children}</main>
     </div>
   )

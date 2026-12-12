@@ -12,7 +12,6 @@ import { InviteButton } from '../../components/invite-button/InviteButton'
 import { IconButton } from '../../components/icon-button/IconButton'
 import { JoinRequestCard } from '../../components/join-request-card/JoinRequestCard'
 import { ListGroup } from '../../components/list-group/ListGroup'
-import { ModsUpdateRow } from '../../components/mods-update-row/ModsUpdateRow'
 import { NetworkFields } from '../../components/network-fields/NetworkFields'
 import { PlayButton } from '../../components/play-button/PlayButton'
 import { ProblemList } from '../../components/problem-list/ProblemList'
@@ -108,7 +107,6 @@ export function MainScreen(props: MainScreenProps) {
       headerAction={isOwner && !isSessionActive && <IconButton icon={faTrashCan} label="Excluir grupo" isDestructive onClick={() => setIsDeleting(true)} />}
       footer={
         <>
-          {isManager && <ModsUpdateRow isBlocked={isSessionActive} />}
           {isOwner && <InviteButton />}
         </>
       }

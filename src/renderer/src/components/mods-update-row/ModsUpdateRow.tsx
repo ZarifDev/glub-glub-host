@@ -10,7 +10,7 @@ import { ErrorMessage } from '../error-message/ErrorMessage'
 const CHECK_INTERVAL_MS = 10 * MS_PER_MINUTE
 
 /** Shows up only when there is something newer than what the group has. */
-export function ModsUpdateRow({ isBlocked }: { isBlocked: boolean }) {
+export function ModsUpdateRow({ onApplied }: { onApplied: () => Promise<void> }) {
   const [update, setUpdate] = useState<ModsUpdate>()
   const { isBusy, errorMessage, run } = useAsyncAction()
 
@@ -26,6 +26,7 @@ export function ModsUpdateRow({ isBlocked }: { isBlocked: boolean }) {
   const apply = () =>
     run(async () => {
       await hostApi.updateMods()
+      await onApplied()
       setUpdate(await hostApi.checkModsUpdate())
     })
 
@@ -35,11 +36,10 @@ export function ModsUpdateRow({ isBlocked }: { isBlocked: boolean }) {
       {update && (
         <ActionRow
           label={isBusy ? 'Atualizando mods' : 'Atualizar mods'}
-          detail={isBlocked ? 'Depois de parar' : update.version}
+          detail={update.version}
           icon={faDownload}
           tone="success"
           isBusy={isBusy}
-          isDisabled={isBlocked}
           onClick={() => void apply()}
         />
       )}

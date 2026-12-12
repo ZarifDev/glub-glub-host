@@ -6,6 +6,7 @@ import { ActionRow } from '../action-row/ActionRow'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { InfoRow } from '../info-row/InfoRow'
 import { ListGroup } from '../list-group/ListGroup'
+import { ModsUpdateRow } from '../mods-update-row/ModsUpdateRow'
 import { RemovableRow } from '../removable-row/RemovableRow'
 import { Spinner } from '../spinner/Spinner'
 import { TransferBar } from '../transfer-bar/TransferBar'
@@ -67,6 +68,7 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
           <InfoRow key={name} label={name} value={SENDING_LABEL} leading={<Spinner />} />
         ))}
         {progress && progress.totalBytes > 0 && <TransferBar progress={progress} />}
+        {canEdit && !isDisabled && <ModsUpdateRow onApplied={group.reload} />}
         {canEdit && <ActionRow label="Adicionar" detail="Mod ou modpack" icon={faPlus} isBusy={group.isPicking} isDisabled={isLocked} onClick={() => void group.pickFiles()} />}
       </ListGroup>
       {isOfferingPacks && (

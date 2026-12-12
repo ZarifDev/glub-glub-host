@@ -2,26 +2,36 @@ import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateState } from '../../shared/contract'
 import { NO_UPDATE_STATE } from '../../shared/initial-states'
+import { readFileIfExists, writeFileAtomic } from '../storage/stored-file'
 
 const CHECK_INTERVAL_MS = 5 * 60_000
+// An update found this soon after opening restarts the app before anyone is in the middle of something.
+const STARTUP_INSTALL_MS = 3 * 60_000
 const CHECK_FAILED_MESSAGE = 'Não deu para buscar agora'
 
 export interface AutoUpdateDeps {
   publish(state: UpdateState): void
   isHosting(): boolean
+  /** Remembers the last version installed by itself. */
+  autoInstallMarkPath: string
 }
 
 export class AutoUpdate {
   private state: UpdateState = NO_UPDATE_STATE
+  private startedAt = 0
 
   constructor(private readonly deps: AutoUpdateDeps) {}
 
   start(): void {
     this.deps.publish(this.state)
     if (!app.isPackaged) return
+    this.startedAt = Date.now()
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.on('update-available', (update) => this.setState({ phase: 'downloading', version: update.version }))
-    autoUpdater.on('update-downloaded', (update) => this.setState({ phase: 'ready', version: update.version }))
+    autoUpdater.on('update-downloaded', (update) => {
+      this.setState({ phase: 'ready', version: update.version })
+      this.installAtStartup(update.version).catch((error: unknown) => console.warn('Atualização não instalada sozinha', error))
+    })
     autoUpdater.on('error', (error) => {
       console.error('Falha na atualização', error)
       if (this.state.phase === 'downloading') this.setState(NO_UPDATE_STATE)
@@ -33,7 +43,16 @@ export class AutoUpdate {
   /** Ignored while hosting: quitting now would cut the world upload. */
   install(): void {
     if (this.state.phase !== 'ready' || this.deps.isHosting()) return
-    autoUpdater.quitAndInstall()
+    autoUpdater.quitAndInstall(true, true)
+  }
+
+  /** Once per version: an install that fails would otherwise restart the app over and over. */
+  private async installAtStartup(version: string): Promise<void> {
+    if (Date.now() - this.startedAt > STARTUP_INSTALL_MS || this.deps.isHosting()) return
+    const { autoInstallMarkPath } = this.deps
+    if ((await readFileIfExists(autoInstallMarkPath))?.toString('utf8') === version) return
+    await writeFileAtomic(autoInstallMarkPath, Buffer.from(version))
+    this.install()
   }
 
   /** True when a newer version exists; it downloads by itself and shows as ready. A dev build never updates. */

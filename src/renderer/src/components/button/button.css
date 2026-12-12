@@ -6,6 +6,8 @@
   width: 100%;
   min-width: 0;
   height: var(--size-control);
+  /* A short window squeezes a column, which would otherwise flatten the button. */
+  min-height: var(--size-control);
   padding: 0 var(--space-md);
   border-radius: var(--radius-md);
   font-weight: var(--font-weight-semibold);

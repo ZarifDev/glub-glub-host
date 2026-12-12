@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { ModPack } from '../../shared/contract'
+import type { ModPack, WorldRepo } from '../../shared/contract'
+import { moveFolder } from '../world/move-folder'
 import { pathExists, readFileIfExists, readJsonIfExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 
 const PRISM_SETTINGS_FILE = 'prismlauncher.cfg'
@@ -27,12 +28,33 @@ export interface PrismInstance {
   memoryMb: number
 }
 
-/** Creates or updates the group's instance and returns its game folder. Undefined without Prism on this PC. */
-export async function savePrismInstance(prismDir: string, instance: PrismInstance): Promise<string | undefined> {
+/** Also the group's key in the official launcher. */
+export const prismInstanceId = ({ owner, name }: WorldRepo): string => `glub-glub-${owner}-${name}`.toLowerCase()
+
+async function findInstancesFolder(prismDir: string): Promise<string | undefined> {
   const settings = await readFileIfExists(join(prismDir, PRISM_SETTINGS_FILE))
   if (!settings) return undefined
-  const instancesFolder = INSTANCES_FOLDER_LINE.exec(settings.toString('utf8'))?.[1] ?? DEFAULT_INSTANCES_FOLDER
-  const folder = join(resolve(prismDir, instancesFolder), instance.id)
+  return resolve(prismDir, INSTANCES_FOLDER_LINE.exec(settings.toString('utf8'))?.[1] ?? DEFAULT_INSTANCES_FOLDER)
+}
+
+/** A renamed server takes its instance along, under the new name, instead of leaving the old one behind. */
+export async function renamePrismInstance(prismDir: string, from: WorldRepo, to: WorldRepo): Promise<void> {
+  const instances = await findInstancesFolder(prismDir)
+  if (!instances) return
+  const source = join(instances, prismInstanceId(from))
+  const target = join(instances, prismInstanceId(to))
+  if (!(await pathExists(source))) return
+  if (source !== target) await moveFolder(source, target)
+  const settingsPath = join(target, INSTANCE_SETTINGS_FILE)
+  const settings = await readFileIfExists(settingsPath)
+  if (settings) await writeFileAtomic(settingsPath, Buffer.from(settings.toString('utf8').replace(/^name=[^\r\n]*/m, () => `name=${to.name}`)))
+}
+
+/** Creates or updates the group's instance and returns its game folder. Undefined without Prism on this PC. */
+export async function savePrismInstance(prismDir: string, instance: PrismInstance): Promise<string | undefined> {
+  const instances = await findInstancesFolder(prismDir)
+  if (!instances) return undefined
+  const folder = join(instances, instance.id)
   const gameDir = join(folder, INSTANCE_GAME_FOLDER)
   await mkdir(gameDir, { recursive: true })
   const { name, minecraftVersion, pack, memoryMb } = instance

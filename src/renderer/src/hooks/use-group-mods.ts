@@ -58,6 +58,7 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
   }
 
   return {
+    reload: async () => void (await change(async () => undefined)),
     mods,
     isLoaded,
     progress,

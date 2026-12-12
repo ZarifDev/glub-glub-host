@@ -1,9 +1,24 @@
 .app-update {
-  position: fixed;
   /* Above the window drag strip, which would otherwise take the hover and the click. */
+  position: relative;
   z-index: 1;
-  top: var(--space-xl);
-  left: 50%;
-  transform: translateX(-50%);
+  min-width: 0;
+  /* The same height as the profile picture it sits beside. */
+  height: var(--size-avatar);
+  padding: 0 var(--space-sm);
+  overflow: hidden;
   -webkit-app-region: no-drag;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.app-update[data-ready] {
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-update:hover:not(:disabled) {
+  color: var(--accent);
+  text-decoration: underline;
 }

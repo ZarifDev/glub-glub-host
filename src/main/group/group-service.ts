@@ -19,7 +19,7 @@ import type {
 import { findActiveGroup, canManage, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
 import { findLatestRelease } from '../mods/curseforge-pack'
-import { readModsSignature } from '../mods/mods-signature'
+import { isComparableSignature, readModsSignature } from '../mods/mods-signature'
 import { listPcMods } from '../mods/pc-mods'
 import { publishCurseForgePack, publishPackArchive } from '../mods/publish-curseforge'
 import { findNewerRelease, findPackFolder, packTitle, readInstalledModpack } from '../mods/detect-modpack'
@@ -470,7 +470,9 @@ export class GroupService {
       const version = newer.release.fileName.replace(/\.zip$/i, '')
       return { update: { version }, apply: () => this.followPack(newer.slug) }
     }
-    if (source.kind === 'folder' && (await readModsSignature(source.folder)) !== source.signature) {
+    if (source.kind === 'folder' && !isComparableSignature(source.signature)) {
+      await this.rememberPackFolder(group, source.folder, source.loader)
+    } else if (source.kind === 'folder' && (await readModsSignature(source.folder)) !== source.signature) {
       return { update: { version: 'Pasta alterada' }, apply: () => this.publishMods(source.folder) }
     }
     return undefined

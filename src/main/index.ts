@@ -7,7 +7,7 @@ import { detectPlayerName } from './account/detect-player-name'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
-import { getProfilePath, getRuntimeDir, getServerDir, getTokenPath } from './app/app-paths'
+import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
@@ -33,6 +33,7 @@ import { findRadminIp, waitForRadminIp } from './setup/radmin'
 import { radminNetworks } from './setup/radmin-network'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
+import { renamePrismInstance } from './mods/prism-instance'
 import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
 import { moveFolder } from './world/move-folder'
@@ -68,6 +69,7 @@ function startApp(): void {
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
   const lanAnnouncer = new LanAnnouncer(MINECRAFT_PORT, findRadminIp)
+  const prismDir = join(app.getPath('appData'), 'PrismLauncher')
   const readSettings = async () => (await profiles.load()).settings
   const listGroupServer = async (group: WorldRepo, status: SessionStatus): Promise<void> => {
     const address = serverAddressOf(status)
@@ -84,7 +86,7 @@ function startApp(): void {
         credentials,
         serverDir: getServerDir(group),
         minecraftDir: join(app.getPath('appData'), '.minecraft'),
-        prismDir: join(app.getPath('appData'), 'PrismLauncher'),
+        prismDir,
         worldLocation
       })
       return new PlaySession({
@@ -142,15 +144,18 @@ function startApp(): void {
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
     backupsDirOf: (repo) => syncPathsFor(getServerDir(repo)).backups,
     radmin: radminNetworks,
-    moveLocalGroup: (from, to) => {
+    moveLocalGroup: async (from, to) => {
       sessions.detach()
-      return moveServerDir(from, to)
+      await moveServerDir(from, to)
+      // A game left open in Prism locks its folder, which must not undo the rename.
+      await renamePrismInstance(prismDir, from, to).catch((error: unknown) => console.warn('Instância do Prism não renomeada', error))
     }
   })
 
   const autoUpdate = new AutoUpdate({
     publish: (state) => events.send(IpcChannel.updateState, state),
-    isHosting: () => sessions.isActive
+    isHosting: () => sessions.isActive,
+    autoInstallMarkPath: getAutoInstallMarkPath()
   })
 
   async function applyProfile(profile: LocalProfile): Promise<void> {

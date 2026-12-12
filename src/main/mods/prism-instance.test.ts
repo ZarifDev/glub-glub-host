@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { savePrismInstance, type PrismInstance } from './prism-instance'
+import { renamePrismInstance, savePrismInstance, type PrismInstance } from './prism-instance'
 
 const instance: PrismInstance = {
   id: 'glub-glub-ana-ilha',
@@ -27,6 +27,8 @@ describe('Prism instance', () => {
     await savePrismInstance(prismDir, instance)
     expect(await readFile(join(folder, 'instance.cfg'), 'utf8')).toBe('name=Minha')
     expect(await readFile(join(folder, 'mmc-pack.json'), 'utf8')).toBe(extended)
+    await renamePrismInstance(prismDir, { owner: 'ana', name: 'ilha' }, { owner: 'ana', name: 'Vila' })
+    expect(await readFile(join(prismDir, 'jogos', 'glub-glub-ana-vila', 'instance.cfg'), 'utf8')).toBe('name=Vila')
     await rm(prismDir, { recursive: true })
   })
 })
