@@ -1,0 +1,9 @@
+.app-update {
+  position: fixed;
+  /* Above the window drag strip, which would otherwise take the hover and the click. */
+  z-index: 1;
+  top: var(--space-xl);
+  left: 50%;
+  transform: translateX(-50%);
+  -webkit-app-region: no-drag;
+}

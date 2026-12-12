@@ -376,4 +376,6 @@ export interface GlubGlubHostApi {
   onUpdate(listener: (state: UpdateState) => void): () => void
   onModsProgress(listener: (progress: TransferProgress | undefined) => void): () => void
   onWindowState(listener: (state: WindowState) => void): () => void
+  /** The window was closed while the app stays in the tray. */
+  onWindowHidden(listener: () => void): () => void
 }

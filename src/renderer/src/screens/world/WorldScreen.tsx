@@ -1,5 +1,5 @@
 import { faGithub } from '@fortawesome/free-brands-svg-icons'
-import { faClockRotateLeft, faFolderOpen, faTrash, faUpRightFromSquare } from '@fortawesome/free-solid-svg-icons'
+import { faClockRotateLeft, faFolderOpen, faSeedling, faUpRightFromSquare } from '@fortawesome/free-solid-svg-icons'
 import type { Group } from '../../../../shared/contract'
 import { repoUrl } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
@@ -37,10 +37,10 @@ export function WorldScreen({ group, groupInfo, canEdit, isSessionActive, onOpen
         <ListGroup title="Alterar mundo">
           <ReplaceWorldRow isDisabled={isDisabled} onReplace={(folder) => void run(() => hostApi.replaceWorld(folder))} />
           <ConfirmAction
-            label="Apagar mundo"
-            icon={faTrash}
-            warning="O mundo some para todo o grupo. Uma cópia fica nos backups."
-            confirmLabel="Apagar mundo"
+            label="Gerar mundo novo"
+            icon={faSeedling}
+            warning="O atual some para o grupo e fica nos backups. O novo nasce ao abrir o servidor."
+            confirmLabel="Gerar mundo novo"
             isDisabled={isDisabled}
             onConfirm={() => void run(() => hostApi.deleteWorld())}
           />

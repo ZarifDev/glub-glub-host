@@ -75,5 +75,6 @@ export const IpcChannel = {
   joinState: 'group:join-state',
   joinRequests: 'group:join-requests',
   updateState: 'update:state',
-  windowState: 'window:state'
+  windowState: 'window:state',
+  windowHidden: 'window:hidden'
 } as const

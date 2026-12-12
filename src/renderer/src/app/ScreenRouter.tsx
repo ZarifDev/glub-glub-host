@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { CheckItem, JoinRequest, JoinState, LocalProfile, UpdateState } from '../../../shared/contract'
 import { pictureOf } from '../../../shared/picture'
 import { findActiveGroup } from '../../../shared/world-repo'
+import { hostApi } from './glub-glub-host'
 import { ServerLayout } from '../components/server-layout/ServerLayout'
 import { CreateGroupScreen } from '../screens/create-group/CreateGroupScreen'
 import { GroupCreatedScreen } from '../screens/group-created/GroupCreatedScreen'
@@ -40,6 +41,15 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   const setView = (next: MainView) => setOpenedView({ groupKey, view: next })
 
   useEffect(() => setGroupStep(undefined), [groupKey])
+  // Closing only hides the window, so opening the app again would otherwise show the screen it was left on.
+  useEffect(
+    () =>
+      hostApi.onWindowHidden(() => {
+        setGroupStep(undefined)
+        setOpenedView({ view: 'home' })
+      }),
+    []
+  )
 
   if (!profile.hasAcceptedEula) return <WelcomeScreen playerName={profile.playerName} onAccepted={onProfileChanged} />
   if (!account) return <LoginScreen onLoggedIn={onProfileChanged} />
@@ -59,6 +69,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   if (group && !groupStep) {
     return (
       <ServerLayout
+        update={update}
         accountLogin={account.login}
         playerName={profile.playerName}
         picture={pictureOf(profile)}
@@ -76,7 +87,6 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
           view={view}
           onViewChange={setView}
           joinRequests={joinRequests}
-          update={update}
           checks={checks}
           onRefreshChecks={onRefreshChecks}
           onProfileChanged={onProfileChanged}

@@ -6,6 +6,7 @@ export interface CloseGuardDeps {
   /** Automatic sync keeps working from the tray after the window closes. */
   keepsRunningInBackground(): boolean
   stop(): Promise<void>
+  onHidden(): void
 }
 
 /** Closing the window while hosting or syncing only hides it; any quit stops the server and waits for the upload first. */
@@ -33,6 +34,7 @@ export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
     if (isQuitting || !(deps.isActive() || deps.keepsRunningInBackground())) return
     event.preventDefault()
     window.hide()
+    deps.onHidden()
     showTray().catch((error) => console.error('Ícone da bandeja não criado', error))
   })
 

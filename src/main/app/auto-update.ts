@@ -3,7 +3,7 @@ import { autoUpdater } from 'electron-updater'
 import type { UpdateState } from '../../shared/contract'
 import { NO_UPDATE_STATE } from '../../shared/initial-states'
 
-const CHECK_INTERVAL_MS = 4 * 60 * 60_000
+const CHECK_INTERVAL_MS = 5 * 60_000
 const CHECK_FAILED_MESSAGE = 'Não deu para buscar agora'
 
 export interface AutoUpdateDeps {

@@ -89,7 +89,8 @@ const api: GlubGlubHostApi = {
   onJoinRequests: subscribe(IpcChannel.joinRequests),
   onUpdate: subscribe(IpcChannel.updateState),
   onModsProgress: subscribe(IpcChannel.modsProgress),
-  onWindowState: subscribe(IpcChannel.windowState)
+  onWindowState: subscribe(IpcChannel.windowState),
+  onWindowHidden: subscribe(IpcChannel.windowHidden)
 }
 
 contextBridge.exposeInMainWorld('glubGlubHost', api)

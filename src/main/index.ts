@@ -187,7 +187,9 @@ function startApp(): void {
     guardClose(window, {
       isActive: () => sessions.isActive,
       keepsRunningInBackground: () => isBackgroundSyncOn,
-      stop: () => sessions.shutdown()
+      stop: () => sessions.shutdown(),
+      // Not through `events`, which would replay it on a reload.
+      onHidden: () => window.webContents.send(IpcChannel.windowHidden)
     })
     events.send(IpcChannel.joinState, IDLE_JOIN_STATE)
     await killOrphanServer().catch((error) => console.warn('Servidor antigo não encerrado', error))

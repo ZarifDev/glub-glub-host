@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { Group, Picture, WorldRepo } from '../../../../shared/contract'
+import type { Group, Picture, UpdateState, WorldRepo } from '../../../../shared/contract'
 import { describeServerActivity, isActivePhase } from '../../../../shared/session-phases'
 import { isSameRepo } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
@@ -8,6 +8,7 @@ import type { GroupStep } from '../../app/group-step'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSyncStatus } from '../../hooks/use-sync-status'
+import { AppUpdate } from '../app-update/AppUpdate'
 import { Avatar } from '../avatar/Avatar'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ErrorMessage } from '../error-message/ErrorMessage'
@@ -21,13 +22,14 @@ interface ServerLayoutProps {
   picture: Picture
   servers: Group[]
   activeServer: WorldRepo
+  update: UpdateState
   onChooseGroupStep: (step: GroupStep) => void
   onOpenSettings: () => void
   onProfileChanged: () => void
   children: ReactNode
 }
 
-export function ServerLayout({ accountLogin, playerName, picture, servers, activeServer, onChooseGroupStep, onOpenSettings, onProfileChanged, children }: ServerLayoutProps) {
+export function ServerLayout({ accountLogin, playerName, picture, servers, activeServer, update, onChooseGroupStep, onOpenSettings, onProfileChanged, children }: ServerLayoutProps) {
   const [pendingServer, setPendingServer] = useState<WorldRepo>()
   const { isBusy, errorMessage, run } = useAsyncAction()
   const status = useSessionStatus()
@@ -73,6 +75,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
           <ServerActionBar isDisabled={isLocked} onCreate={() => onChooseGroupStep('create')} onJoin={() => onChooseGroupStep('groups')} />
         </footer>
       </aside>
+      <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />
       <main className="server-stage">{children}</main>
     </div>
   )

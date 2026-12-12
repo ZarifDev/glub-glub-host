@@ -1,6 +1,6 @@
 import { faEarthAmericas, faPuzzlePiece, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
-import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalProfile, UpdateState } from '../../../../shared/contract'
+import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalProfile } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
 import { canManage, isOwnedBy, repoUrl } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
@@ -20,7 +20,6 @@ import { Screen } from '../../components/screen/Screen'
 import { ServerNotices } from '../../components/server-status/ServerNotices'
 import { ServerStatus } from '../../components/server-status/ServerStatus'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
-import { UpdateRow } from '../../components/update-row/UpdateRow'
 import { VersionSelect } from '../../components/version-select/VersionSelect'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useGroupInfo } from '../../hooks/use-group-info'
@@ -41,7 +40,6 @@ interface MainScreenProps {
   view: MainView
   onViewChange: (view: MainView) => void
   joinRequests: JoinRequest[]
-  update: UpdateState
   checks: CheckItem[]
   onRefreshChecks: () => void
   onProfileChanged: () => void
@@ -49,7 +47,7 @@ interface MainScreenProps {
 
 /** Keyed by group in the router, so every per-group screen starts fresh after a switch. */
 export function MainScreen(props: MainScreenProps) {
-  const { group, account, profile, view, onViewChange: setView, joinRequests, update, checks, onRefreshChecks, onProfileChanged } = props
+  const { group, account, profile, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
   const status = useSessionStatus()
   const sync = useSyncStatus()
@@ -65,7 +63,6 @@ export function MainScreen(props: MainScreenProps) {
 
   const play = () => run(() => hostApi.play())
   const stop = () => run(() => hostApi.stop())
-  const installUpdate = () => run(() => hostApi.installUpdate())
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
   const goHome = () => setView('home')
@@ -100,7 +97,7 @@ export function MainScreen(props: MainScreenProps) {
       return <MembersScreen isOwner={isOwner} isSessionActive={isSessionActive} onLeftGroup={onProfileChanged} onBack={goHome} />
     case 'settings':
       return (
-        <SettingsScreen account={account} profile={profile} update={update} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
+        <SettingsScreen account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
       )
     case 'home':
       break
@@ -112,7 +109,6 @@ export function MainScreen(props: MainScreenProps) {
       footer={
         <>
           {isManager && <ModsUpdateRow isBlocked={isSessionActive} />}
-          {update.phase === 'ready' && <UpdateRow isBlocked={isSessionActive} onInstall={() => void installUpdate()} />}
           {isOwner && <InviteButton />}
         </>
       }
