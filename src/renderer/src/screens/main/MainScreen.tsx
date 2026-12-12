@@ -67,7 +67,7 @@ export function MainScreen(props: MainScreenProps) {
       return <ManageScreen group={group} isBlocked={isSessionActive} onChanged={onProfileChanged} onBack={goHome} />
     case 'settings':
       return (
-        <SettingsScreen account={account} settings={settings} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
+        <SettingsScreen account={account} settings={settings} update={update} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
       )
     case 'home':
       break
