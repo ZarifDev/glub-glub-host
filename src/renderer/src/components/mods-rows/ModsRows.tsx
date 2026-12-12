@@ -64,6 +64,7 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
             warning="O mod sai do grupo para todos."
             isDisabled={isLocked}
             onRemove={canEdit ? () => void group.removeMod(mod.sha1) : undefined}
+            mark={canEdit ? { label: 'Client-side', isOn: mod.isGameOnly, onChange: (isOn) => void group.setGameOnly(mod.sha1, isOn) } : undefined}
           />
         ))}
         {group.pending.map((mod) => (

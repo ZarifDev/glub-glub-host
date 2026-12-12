@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { GroupInfo, InstalledPack, PcMod, PendingMod, TransferProgress } from '../../../shared/contract'
-import { hostApi } from '../app/glub-glub-host'
+import { hostApi, describeError } from '../app/glub-glub-host'
 import { useAsyncAction } from './use-async-action'
 import type { GroupInfoState } from './use-group-info'
 import { useLoadedValue } from './use-loaded-value'
@@ -26,6 +26,7 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
   const { value: pcMods, errorMessage: pcModsError } = useLoadedValue(loadPcMods, canEdit)
   const { isBusy, errorMessage, run } = useAsyncAction()
   const [removing, setRemoving] = useState<string>()
+  const [markError, setMarkError] = useState<string>()
   /** Names on their way to GitHub, listed right away so the pick is seen to have worked. */
   const [sending, setSending] = useState<string[]>([])
   /** What this visit sent, kept marked so the arrival is seen too. */
@@ -65,6 +66,18 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
   }
 
   const reload = async () => void (await change(async () => undefined))
+  // Shows at once and never locks the screen; a save that fails puts back what the group really has.
+  const setGameOnly = async (sha1: string, isGameOnly: boolean) => {
+    if (!mods) return
+    setMarkError(undefined)
+    update({ mods: { ...mods, added: mods.added.map((mod) => (mod.sha1 === sha1 ? { ...mod, isGameOnly } : mod)) } })
+    try {
+      await hostApi.setModGameOnly(sha1, isGameOnly)
+    } catch (error) {
+      await reload()
+      setMarkError(describeError(error))
+    }
+  }
   // The server may close while this screen is open, and then what waited goes up on its own.
   useEffect(() => {
     const check = () => refreshPending().catch((error: unknown) => console.warn('Mods pendentes não lidos', error))
@@ -91,7 +104,7 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
     isLoaded,
     progress,
     sending,
-    errorMessage: errorMessage ?? pcModsError,
+    errorMessage: errorMessage ?? markError ?? pcModsError,
     isLocked: !isLoaded || isBusy || progress !== undefined,
     /** True while the file dialog is open, before anything has a name to be listed by. */
     isPicking: isBusy && removing === undefined && sending.length === 0,
@@ -109,6 +122,7 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
     addPcMod: (mod: PcMod) => send([mod.name], () => hostApi.addMods([mod.path])),
     addPack: (pack: InstalledPack) => send([pack.name], () => hostApi.publishMods(pack.folder)),
     removePack: () => remove(PACK_ITEM, () => hostApi.removePack()),
-    removeMod: (sha1: string) => remove(sha1, () => hostApi.removeAddedMod(sha1))
+    removeMod: (sha1: string) => remove(sha1, () => hostApi.removeAddedMod(sha1)),
+    setGameOnly
   }
 }

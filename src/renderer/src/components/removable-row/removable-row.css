@@ -23,6 +23,34 @@
   padding-right: var(--space-md);
 }
 
+.removable-row-mark {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-md);
+}
+
+.removable-row-checkbox {
+  display: grid;
+  place-items: center;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  border-radius: var(--radius-xs);
+  background: var(--surface-track);
+  color: var(--text-on-accent);
+  font-size: var(--size-icon-sm);
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.removable-row-mark[aria-checked='true'] .removable-row-checkbox {
+  background: var(--accent);
+}
+
+.removable-row-mark:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
 .removable-row-remove {
   align-self: stretch;
   width: var(--size-row);

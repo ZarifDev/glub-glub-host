@@ -5,6 +5,7 @@ import type { CreateGroupRequest, GroupFolder, LocalProfile, PhotoSource, WorldR
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
+import { pickSkin } from '../account/pick-skin'
 import { pickPhoto } from '../account/pick-photo'
 import type { ProfileStore } from '../account/profile-store'
 import { getServerDir } from '../app/app-paths'
@@ -98,6 +99,15 @@ export function registerIpc(deps: IpcDeps): void {
     if (photo) await profiles.update((profile) => ({ ...profile, photo, photoSource: 'custom' }))
   })
 
+  ipcMain.handle(IpcChannel.chooseSkin, async () => {
+    const skin = await pickSkin(getWindow())
+    if (skin) await profiles.update((profile) => ({ ...profile, skin }))
+  })
+
+  ipcMain.handle(IpcChannel.removeSkin, async () => {
+    await profiles.update((profile) => ({ ...profile, skin: undefined }))
+  })
+
   ipcMain.handle(IpcChannel.startLogin, () => loginFlow.start())
   ipcMain.handle(IpcChannel.finishLogin, () => loginFlow.finish())
   ipcMain.handle(IpcChannel.cancelLogin, () => loginFlow.cancel())
@@ -135,6 +145,10 @@ export function registerIpc(deps: IpcDeps): void {
   })
   ipcMain.handle(IpcChannel.listPendingMods, () => groups.listPendingMods())
   ipcMain.handle(IpcChannel.removePendingMod, (_event, path: string) => groups.removePendingMod(path))
+  ipcMain.handle(IpcChannel.setModGameOnly, async (_event, sha1: string, isGameOnly: boolean) => {
+    await groups.setModGameOnly(sha1, isGameOnly)
+  })
+
   ipcMain.handle(IpcChannel.removeAddedMod, async (_event, sha1: string) => {
     await groups.removeAddedMod(sha1)
     sessions.wakeSync()

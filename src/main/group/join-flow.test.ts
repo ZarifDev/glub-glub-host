@@ -29,7 +29,7 @@ describe('join flow', () => {
     flow.start(repo, invited)
     await vi.advanceTimersByTimeAsync(5_000)
     expect(joinNetwork).toHaveBeenCalledWith(invited)
-    expect(publishJoinState).toHaveBeenLastCalledWith({ phase: 'waiting', repo, waitReason: 'radmin-not-joined' })
+    expect(publishJoinState).toHaveBeenLastCalledWith({ phase: 'waiting', repo, waitReason: 'radmin-not-joined', network: { name: 'rede', password: 'senha' } })
     flow.cancel()
   })
 

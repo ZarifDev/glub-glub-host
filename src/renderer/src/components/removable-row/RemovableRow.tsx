@@ -1,5 +1,5 @@
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
-import { faTrash } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useState, type ReactNode } from 'react'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
@@ -17,10 +17,11 @@ interface RemovableRowProps {
   /** Missing for members who cannot change the mods. */
   onRemove?: () => void
   isDisabled: boolean
+  mark?: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }
 }
 
 /** A list item, not an action: only its trash takes a click, and it asks first. */
-export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, onRemove, isDisabled }: RemovableRowProps) {
+export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, onRemove, isDisabled, mark }: RemovableRowProps) {
   const [isAsking, setIsAsking] = useState(false)
   const confirm = () => {
     setIsAsking(false)
@@ -33,6 +34,12 @@ export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, 
         {name}
       </span>
       {detail && <span className="removable-row-detail">{detail}</span>}
+      {mark && (
+        <button className="removable-row-mark" type="button" role="checkbox" aria-checked={mark.isOn} onMouseDown={skipMouseFocus} onClick={() => mark.onChange(!mark.isOn)}>
+          <span className="removable-row-checkbox">{mark.isOn && <FontAwesomeIcon icon={faCheck} />}</span>
+          {mark.label}
+        </button>
+      )}
       {onRemove && (
         <button className="removable-row-remove" type="button" aria-label={`${confirmLabel}: ${name}`} title={confirmLabel} disabled={isDisabled} onMouseDown={skipMouseFocus} onClick={() => setIsAsking(true)}>
           <FontAwesomeIcon icon={faTrash} />

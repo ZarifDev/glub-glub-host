@@ -1,9 +1,10 @@
-import { faCamera } from '@fortawesome/free-solid-svg-icons'
+import { faCamera, faShirt, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { LocalProfile, PhotoSource } from '../../../../shared/contract'
 import { photoSourceOf, pictureOf } from '../../../../shared/picture'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
+import { ActionRow } from '../action-row/ActionRow'
 import { Avatar } from '../avatar/Avatar'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ErrorMessage } from '../error-message/ErrorMessage'
@@ -47,6 +48,8 @@ export function ProfileSection({ profile, login }: ProfileSectionProps) {
           options={sources.map((source) => ({ value: source, label: SOURCE_LABELS[source] }))}
           onChange={(source) => void run(() => hostApi.setPhotoSource(source as PhotoSource))}
         />
+        <ActionRow label="Skin no jogo" detail={profile.skin ? 'Trocar' : 'Escolher'} icon={faShirt} isDisabled={isBusy} onClick={() => void run(() => hostApi.chooseSkin())} />
+        {profile.skin && <ActionRow label="Tirar skin" icon={faTrash} tone="danger" isDisabled={isBusy} onClick={() => void run(() => hostApi.removeSkin())} />}
       </ListGroup>
       <ErrorMessage message={errorMessage} />
     </>

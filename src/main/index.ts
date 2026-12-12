@@ -9,6 +9,7 @@ import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
 import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
+import { createJoinNotifier } from './app/join-notifier'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
 import { writeConsoleToFile } from './app/file-log'
@@ -18,7 +19,7 @@ import { ensureFirewallRules } from './app/firewall'
 import { createMainWindow } from './app/main-window'
 import { registerWindowFrame } from './app/window-frame'
 import { GroupService } from './group/group-service'
-import { readMemberNicks } from './group/member-nicks'
+import { readMemberProfiles } from './group/member-profiles'
 import { registerIpc } from './ipc/register-ipc'
 import { RendererEvents } from './ipc/renderer-events'
 import { GroupBeacon } from './lan/group-beacon'
@@ -44,6 +45,7 @@ import { WorldLocation } from './world/world-location'
 import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
 import { MODS_FOLDER } from './mods/pack-folders'
 
+const APP_ID = 'com.glubglubhost.app'
 const GROUP_SETTINGS_REFRESH_MS = 10 * MS_PER_MINUTE
 const PENDING_MODS_RETRY_MS = MS_PER_MINUTE / 2
 
@@ -60,6 +62,8 @@ interface LoginSyncRun {
 }
 
 function startApp(): void {
+  // Windows only shows notifications from an app it can name.
+  app.setAppUserModelId(APP_ID)
   let mainWindow: BrowserWindow | undefined
   let isWindowStarted = false
   let loginSync: LoginSyncRun | undefined
@@ -90,6 +94,7 @@ function startApp(): void {
         serverDir: getServerDir(group),
         minecraftDir: join(app.getPath('appData'), '.minecraft'),
         prismDir,
+        readMemberProfiles: () => readMemberProfiles(group, credentials),
         worldLocation
       })
       return new PlaySession({
@@ -100,7 +105,7 @@ function startApp(): void {
         playerName: profile.playerName,
         serverDir: getServerDir(group),
         resolveWorldDir: () => worldLocation.resolveWorldDir(group),
-        carryPlayerData: async () => carryPlayerData(await worldLocation.resolveWorldDir(group), await readMemberNicks(group, credentials)),
+        carryPlayerData: async () => carryPlayerData(await worldLocation.resolveWorldDir(group), (await readMemberProfiles(group, credentials)).map(({ nick, previousNicks = [] }) => ({ nick, previousNicks }))),
         readBackupLimit: async () => (await readSettings()).backupLimit,
         readSyncIntervalMs: async () => (await readSettings()).syncIntervalMinutes * MS_PER_MINUTE,
         isAutoSyncEnabled: async () => (await readSettings()).isAutoSyncEnabled,
@@ -128,9 +133,16 @@ function startApp(): void {
     }
   })
 
+  const notifyJoinRequests = createJoinNotifier(() => {
+    mainWindow?.show()
+    mainWindow?.focus()
+  })
   const beacon = new GroupBeacon({
     onNearbyGroups: (groups) => events.send(IpcChannel.nearbyGroups, groups),
-    onJoinRequests: (requests) => events.send(IpcChannel.joinRequests, requests),
+    onJoinRequests: (requests) => {
+      events.send(IpcChannel.joinRequests, requests)
+      notifyJoinRequests(requests)
+    },
     onJoinDeclined: (repo) => groups.markDeclined(repo)
   })
 

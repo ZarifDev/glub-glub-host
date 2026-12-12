@@ -26,6 +26,11 @@ describe('pickServerMods', () => {
     expect(await pickServerMods(files, read, [])).toEqual(['fishing.jar', 'tooltips.jar', 'tabs.jar'])
   })
 
+  it('leaves out what the owner kept to the game', async () => {
+    const marked = files.map((file) => ({ ...file, isGameOnly: file.name === 'tooltips.jar' }))
+    expect(await pickServerMods(marked, read, [])).toEqual(['fishing.jar'])
+  })
+
   it('sends a screen-only mod whose code talks to the server', async () => {
     const withChannel = async (jar: string, entry: string) =>
       jar === 'minimap.jar' && entry === '*.class' ? 'net/minecraftforge/network/NetworkRegistry' : read(jar, entry)

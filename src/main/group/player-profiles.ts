@@ -13,6 +13,8 @@ export interface PlayerProfile extends Picture {
   nick: string
   /** Newest first, so a host can move what was played under them. */
   previousNicks?: string[]
+  /** The game skin, as a data URL, so the other players see it. */
+  skin?: string
 }
 
 const isNick = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= MAX_NICK_LENGTH
@@ -23,11 +25,11 @@ const locationOf = (login: string) => ({ path: `${PLAYERS_FOLDER}/${login.toLowe
 /** The file was written by another member's app, so only what the screen can safely show gets through. */
 export function parsePlayerProfile(content: string): PlayerProfile | undefined {
   try {
-    const { nick, photo, isGitHubPhoto, previousNicks } = JSON.parse(content) as Record<string, unknown>
+    const { nick, photo, isGitHubPhoto, previousNicks, skin } = JSON.parse(content) as Record<string, unknown>
     if (!isNick(nick)) return undefined
     const previous = Array.isArray(previousNicks) ? previousNicks.filter(isNick).slice(0, MAX_PREVIOUS_NICKS) : []
-    const isPhoto = typeof photo === 'string' && photo.startsWith(PHOTO_PREFIX) && photo.length <= MAX_PHOTO_LENGTH
-    return { nick, photo: isPhoto ? photo : undefined, isGitHubPhoto: isGitHubPhoto === true || undefined, previousNicks: previous.length > 0 ? previous : undefined }
+    const isImage = (value: unknown): value is string => typeof value === 'string' && value.startsWith(PHOTO_PREFIX) && value.length <= MAX_PHOTO_LENGTH
+    return { nick, photo: isImage(photo) ? photo : undefined, skin: isImage(skin) ? skin : undefined, isGitHubPhoto: isGitHubPhoto === true || undefined, previousNicks: previous.length > 0 ? previous : undefined }
   } catch (error) {
     console.warn('Perfil de jogador ilegível', error)
     return undefined

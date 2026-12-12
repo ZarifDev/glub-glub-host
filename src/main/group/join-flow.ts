@@ -5,6 +5,9 @@ import { claimAccess } from './collaborators'
 import { readGroupSettings } from './group-settings'
 
 const JOIN_POLL_INTERVAL_MS = 5_000
+// Radmin may still be starting, or busy, the first time; a minute later it often works.
+const POLLS_BETWEEN_NETWORK_TRIES = 12
+const MAX_NETWORK_TRIES = 3
 
 export interface JoinFlowDeps {
   credentials: GitHubCredentials
@@ -27,7 +30,12 @@ interface JoinRun {
   isChecking: boolean
   hasGitHubFailed: boolean
   isOutsideNetwork: boolean
+  networkTries: number
+  polls: number
 }
+
+const invitedNetwork = (group: Group | undefined): JoinState['network'] =>
+  group?.radminNetwork ? { name: group.radminNetwork, password: group.radminPassword } : undefined
 
 /** Waits for as long as it takes the owner to add the account; there is no give-up timer. */
 export class JoinFlow {
@@ -37,7 +45,7 @@ export class JoinFlow {
 
   start(repo: WorldRepo, inviteGroup?: Group): void {
     this.stopRun()
-    const run: JoinRun = { repo, inviteGroup, isChecking: false, hasGitHubFailed: false, isOutsideNetwork: false, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
+    const run: JoinRun = { repo, inviteGroup, isChecking: false, hasGitHubFailed: false, isOutsideNetwork: false, networkTries: 0, polls: 0, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
     this.run = run
     this.publishWaiting(run)
     this.deps.sendJoinRequest(repo, this.deps.request)
@@ -60,6 +68,9 @@ export class JoinFlow {
   private async poll(run: JoinRun): Promise<void> {
     if (this.run !== run || run.isChecking) return
     run.isChecking = true
+    run.polls++
+    const isDue = run.isOutsideNetwork && run.networkTries < MAX_NETWORK_TRIES && run.polls % POLLS_BETWEEN_NETWORK_TRIES === 0
+    if (isDue && run.inviteGroup) void this.enterNetwork(run, run.inviteGroup)
     try {
       this.publishWaiting(run)
       const group = await this.findJoinedGroup(run)
@@ -75,6 +86,7 @@ export class JoinFlow {
   }
 
   private async enterNetwork(run: JoinRun, group: Group): Promise<void> {
+    run.networkTries++
     try {
       run.isOutsideNetwork = !(await this.deps.joinNetwork(group))
     } catch (error) {
@@ -102,7 +114,7 @@ export class JoinFlow {
   }
 
   private publishWaiting(run: JoinRun): void {
-    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, waitReason: this.findWaitReason(run) })
+    this.deps.publishJoinState({ phase: 'waiting', repo: run.repo, waitReason: this.findWaitReason(run), network: invitedNetwork(run.inviteGroup) })
   }
 
   private findWaitReason(run: JoinRun): JoinWaitReason | undefined {

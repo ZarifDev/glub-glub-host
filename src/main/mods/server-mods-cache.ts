@@ -15,7 +15,7 @@ interface PickedMods {
 /** The pick only depends on the jars' contents, on what crashed and on the rules, so it is read from the jars once per change. */
 const keyOf = (files: ModFile[], rejected: string[]): string =>
   createHash('sha1')
-    .update(JSON.stringify([PICK_RULES_VERSION, files.map(({ sha1, isClientOnly }) => [sha1, isClientOnly]).sort(), [...rejected].sort()]))
+    .update(JSON.stringify([PICK_RULES_VERSION, files.map(({ sha1, isClientOnly, isGameOnly }) => [sha1, isClientOnly, isGameOnly]).sort(), [...rejected].sort()]))
     .digest('hex')
 
 const isPickedMods = (value: unknown): value is PickedMods =>

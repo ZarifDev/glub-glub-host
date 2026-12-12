@@ -184,9 +184,9 @@ export async function findAddedUpdates(pack: ModPack, minecraftVersion: string):
   const newer = await findNewerFiles(picked.map((file) => file.sha1), pack.loader, minecraftVersion)
   const sources = await findModSources([...newer.values()].map((file) => file.sha1))
   return [...newer].map(([outdated, file]) => {
-    // Modrinth only knows the file's name, so the mod keeps the one it gave itself.
-    const title = picked.find((old) => old.sha1 === outdated)?.title
-    return { outdated, file: { ...file, title, isClientOnly: sources.get(file.sha1)?.isClientOnly ?? false, isAdded: true } }
+    // Modrinth only knows the file's name, so the mod keeps the one it gave itself, and the owner's mark.
+    const { title, isGameOnly } = picked.find((old) => old.sha1 === outdated) ?? {}
+    return { outdated, file: { ...file, title, isGameOnly, isClientOnly: sources.get(file.sha1)?.isClientOnly ?? false, isAdded: true } }
   })
 }
 

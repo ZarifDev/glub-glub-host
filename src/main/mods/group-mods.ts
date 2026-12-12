@@ -11,6 +11,8 @@ import { pathExists } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
 import { LAUNCHER_PROFILE_FILES } from '../world/saves-dir'
 import type { WorldLocation } from '../world/world-location'
+import type { PlayerProfile } from '../group/player-profiles'
+import { writeMemberSkins } from './member-skins'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
@@ -25,6 +27,7 @@ export interface GroupModsDeps {
   minecraftDir: string
   prismDir: string
   worldLocation: WorldLocation
+  readMemberProfiles(): Promise<PlayerProfile[]>
 }
 
 export interface ModsRun {
@@ -40,6 +43,14 @@ export class GroupMods {
 
   constructor(private readonly deps: GroupModsDeps) {}
 
+  private async shareSkins(gameDir: string): Promise<void> {
+    try {
+      await writeMemberSkins(gameDir, await this.deps.readMemberProfiles())
+    } catch (error) {
+      console.warn('Skins dos membros não atualizadas', error)
+    }
+  }
+
   async prepare({ isRequested, onProgress, signal }: ModsRun): Promise<void> {
     const { repo, credentials, serverDir, minecraftDir, prismDir, worldLocation } = this.deps
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials))
@@ -52,6 +63,7 @@ export class GroupMods {
     await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)
     const id = prismInstanceId(repo)
     const memoryMb = serverMemoryMb(totalmem())
+    await this.shareSkins(game)
     const officialFiles = await Promise.all(LAUNCHER_PROFILE_FILES.map((file) => pathExists(join(minecraftDir, file))))
     const hasOfficialLauncher = officialFiles.includes(true)
     try {
@@ -59,6 +71,7 @@ export class GroupMods {
       if (prismGame) {
         // Copies, so whatever the player changes in Prism stays in Prism.
         await installMods(pack, prismGame, { repo, credentials }, onProgress, signal, createLocalModFinder([join(game, MODS_FOLDER)]))
+        await this.shareSkins(prismGame)
         // Forge's window needs the official launcher; someone who only has Prism is done here.
         if (!hasOfficialLauncher) return
       }

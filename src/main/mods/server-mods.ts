@@ -89,7 +89,7 @@ async function readMetadata(jar: string, read: ReadJarEntry): Promise<ModMetadat
 /**
  * Every mod but the ones that only change a player's screen. A mod listed that way still goes when its code
  * talks to the server, or players are refused at the door, and when a mod the server loads demands it. A mod
- * that already crashed this server stays out whatever asks for it.
+ * that already crashed this server, or that the owner kept to the game, stays out whatever asks for it.
  */
 export async function pickServerMods(files: ModFile[], read: ReadJarEntry, rejected: string[]): Promise<string[]> {
   const metadata = new Map<string, ModMetadata>()
@@ -99,7 +99,7 @@ export async function pickServerMods(files: ModFile[], read: ReadJarEntry, rejec
     if (file.isClientOnly && SHARED_WITH_SERVER.test(await read(file.name, EVERY_CLASS))) shared.add(file.name)
   }
   await runConcurrently(files, collect, new AbortController().signal)
-  const allowed = files.filter((file) => !rejected.includes(file.name))
+  const allowed = files.filter((file) => !file.isGameOnly && !rejected.includes(file.name))
   const isForServer = (file: ModFile) => !metadata.get(file.name)!.isClientOnly && (!file.isClientOnly || shared.has(file.name))
   const chosen = new Set(allowed.filter(isForServer).map((file) => file.name))
   // A set grows while it is walked, so what a pulled-in mod requires is followed too.

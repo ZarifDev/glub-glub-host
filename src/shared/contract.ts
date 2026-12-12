@@ -50,6 +50,8 @@ export interface ModFile extends ModDownload {
   isClientOnly: boolean
   /** Put in by the owner on top of the pack; kept when the pack updates. */
   isAdded?: boolean
+  /** Marked by the owner: every player gets it, the server does not. */
+  isGameOnly?: boolean
   /** The name the mod gives itself. */
   title?: string
   /** A library that came only because an added mod needs it. */
@@ -128,6 +130,8 @@ export interface JoinState {
   phase: JoinPhase
   repo?: WorldRepo
   waitReason?: JoinWaitReason
+  /** From the invite, to join by hand when the app could not. */
+  network?: { name: string; password: string }
 }
 
 export type UpdatePhase = 'none' | 'downloading' | 'ready'
@@ -226,6 +230,8 @@ export interface LocalProfile {
   /** Image chosen in the app, kept while another source is in use. */
   photo?: string
   photoSource?: PhotoSource
+  /** The game skin chosen in the app, shared with the group. */
+  skin?: string
   hasAcceptedEula: boolean
   account?: GitHubAccount
   groups: Group[]
@@ -254,7 +260,7 @@ export interface GroupInfo {
   minecraftVersion: string
   isOnlineMode: boolean
   /** `count` is the pack's own mods; the ones added one by one are listed apart. */
-  mods?: { name?: string; count: number; added: { name: string; fileName: string; sha1: string }[] }
+  mods?: { name?: string; count: number; added: { name: string; fileName: string; sha1: string; isGameOnly: boolean }[] }
   owner: string
 }
 
@@ -304,6 +310,8 @@ export interface GlubGlubHostApi {
   getProfile(): Promise<LocalProfile>
   saveProfile(profile: Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>): Promise<void>
   choosePhoto(): Promise<void>
+  chooseSkin(): Promise<void>
+  removeSkin(): Promise<void>
   setPhotoSource(source: PhotoSource): Promise<void>
   startLogin(): Promise<DeviceLogin>
   finishLogin(): Promise<GitHubAccount>
@@ -339,6 +347,7 @@ export interface GlubGlubHostApi {
   listPendingMods(): Promise<PendingMod[]>
   removePendingMod(path: string): Promise<void>
   removeAddedMod(sha1: string): Promise<void>
+  setModGameOnly(sha1: string, isGameOnly: boolean): Promise<void>
   /** Without a repo, the active group. */
   listMembers(repo?: WorldRepo): Promise<GroupMember[]>
   getGroupInfo(repo?: WorldRepo): Promise<GroupInfo>

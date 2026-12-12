@@ -119,6 +119,8 @@ export class GroupService {
   private readonly publishedProfiles = new Map<string, string>()
   // In order, so an older picture never lands after a newer one.
   private readonly profileQueue = new SerialQueue()
+  // Every write of the mod list reads it first, so two at once would undo one another.
+  private readonly modsQueue = new SerialQueue()
 
   constructor(private readonly deps: GroupServiceDeps) {}
 
@@ -131,7 +133,7 @@ export class GroupService {
     const repo = { owner: group.owner, name: group.name }
     const isOwner = isOwnedBy(group, account.login)
     this.deps.beacon.announce({ repo, radminNetwork: group.radminNetwork, playerName, isOwner, login: account.login })
-    if (playerName) this.shareProfile(repo, credentials, account.login, { nick: playerName, ...pictureOf(profile) })
+    if (playerName) this.shareProfile(repo, credentials, account.login, { nick: playerName, ...pictureOf(profile), skin: profile.skin })
   }
 
   /** Lets the other members see this player's nick and picture, even while offline. */
@@ -382,10 +384,12 @@ export class GroupService {
     this.isPublishingMods = true
     const onProgress = (progress: TransferProgress) => this.deps.publishModsProgress(progress)
     try {
-      const { credentials, group } = await this.requireManagedGroup()
-      const { minecraftVersion, mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
-      const installedModsDir = this.deps.installedModsDirOf(group)
-      await change({ group, credentials, minecraftVersion, mods, installedModsDir, onProgress })
+      await this.modsQueue.run(async () => {
+        const { credentials, group } = await this.requireManagedGroup()
+        const { minecraftVersion, mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+        const installedModsDir = this.deps.installedModsDirOf(group)
+        await change({ group, credentials, minecraftVersion, mods, installedModsDir, onProgress })
+      })
     } catch (error) {
       console.warn('Mods não enviados', error)
       throw error
@@ -461,6 +465,17 @@ export class GroupService {
       const next = await removeFromPack(target, pack, sha1)
       // With nothing left the group is vanilla again, and its version can change.
       return next.files.length === 0 ? undefined : next
+    })
+  }
+
+  /** Only read when the server next opens, so it is taken even while one is running. */
+  setModGameOnly(sha1: string, isGameOnly: boolean): Promise<void> {
+    return this.modsQueue.run(async () => {
+      const { credentials, group } = await this.requireManagedGroup()
+      const { mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+      if (!mods) throw new Error(NO_PACK_MESSAGE)
+      const files = mods.files.map((file) => (file.sha1 === sha1 ? { ...file, isGameOnly } : file))
+      await updateGroupSettings(group, { mods: { ...mods, files } }, credentials)
     })
   }
 
@@ -565,7 +580,7 @@ export class GroupService {
         count: settings.mods.files.filter((file) => !file.isAdded).length,
         added: addedFiles(settings.mods)
           .filter((file) => !file.isDependency)
-          .map(({ name, title, sha1 }) => ({ name: title ?? name.replace(/\.jar$/i, ''), fileName: name, sha1 }))
+          .map(({ name, title, sha1, isGameOnly = false }) => ({ name: title ?? name.replace(/\.jar$/i, ''), fileName: name, sha1, isGameOnly }))
       },
       owner: group.owner
     }
