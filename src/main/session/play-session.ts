@@ -65,6 +65,7 @@ export interface PlaySessionDeps {
   waitForRadminIp(signal: AbortSignal): Promise<string>
   joinRadminNetwork(signal: AbortSignal): Promise<void>
   prepareMods(run: ModsRun): Promise<void>
+  findMissingMods(playerName: string): Promise<string[]>
   ensureRuntime(
     settings: GroupSettings,
     serverDir: string,
@@ -86,6 +87,12 @@ interface PreparingRun {
   done: Promise<void>
 }
 
+const MODS_NAMED_IN_KICK = 4
+const missingModsMessage = (mods: string[]): string => {
+  const rest = mods.length - MODS_NAMED_IN_KICK
+  const names = mods.slice(0, MODS_NAMED_IN_KICK).join(', ') + (rest > 0 ? ` e mais ${rest}` : '')
+  return `Faltam mods: ${names}. Abra o Glub Glub Host, espere baixar e reabra o jogo.`
+}
 const SNAPSHOT_TICK_MS = MIN_SYNC_INTERVAL_MINUTES * MS_PER_MINUTE
 
 interface HostingRun {
@@ -319,8 +326,19 @@ export class PlaySession {
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
     if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
     if (event.kind === 'ready' && this.hosting) console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de iniciar o Java`)
+    if (event.kind === 'connected') void this.turnAwayWithoutMods(event.playerName)
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
+  }
+
+  /** Some mods only fail in the middle of the game, so whoever lacks one is sent back at the door. */
+  private async turnAwayWithoutMods(playerName: string): Promise<void> {
+    try {
+      const missing = await this.deps.findMissingMods(playerName)
+      if (missing.length > 0) this.hosting?.server.sendCommand(`kick ${playerName} ${missingModsMessage(missing)}`)
+    } catch (error) {
+      console.warn('Mods de quem entrou não conferidos', error)
+    }
   }
 
   private hostedLogins(): string[] {

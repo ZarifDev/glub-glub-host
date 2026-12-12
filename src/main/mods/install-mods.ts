@@ -66,14 +66,16 @@ export async function installMods(
   onProgress: ProgressListener,
   signal: AbortSignal,
   findLocal: FindLocalMod
-): Promise<void> {
+): Promise<boolean> {
   assertSafePack(pack)
   const modsDir = join(gameDir, MODS_FOLDER)
   const recordPath = join(gameDir, RECORD_FILE)
   const record = (await readJsonIfExists<InstalledMods>(recordPath)) ?? { jars: {} }
   await mkdir(modsDir, { recursive: true })
   const wanted = new Set(pack.files.map((file) => file.name))
-  for (const name of Object.keys(record.jars).filter((installed) => !wanted.has(installed))) {
+  const hadMods = Object.keys(record.jars).length > 0
+  const dropped = Object.keys(record.jars).filter((installed) => !wanted.has(installed))
+  for (const name of dropped) {
     await rm(join(modsDir, name), { force: true })
     delete record.jars[name]
   }
@@ -119,6 +121,8 @@ export async function installMods(
   } finally {
     await writeJsonAtomic(recordPath, record)
   }
+  // A first install has no open game to reopen.
+  return hadMods && dropped.length + missing.length > 0
 }
 
 const LINK_UNSUPPORTED_CODES = new Set(['EPERM', 'EXDEV', 'ENOTSUP', 'EMLINK'])

@@ -28,6 +28,8 @@ export interface GroupModsDeps {
   prismDir: string
   worldLocation: WorldLocation
   readMemberProfiles(): Promise<PlayerProfile[]>
+  /** A game already open keeps the old mods until it is opened again. */
+  onModsChanged(): void
 }
 
 export interface ModsRun {
@@ -60,7 +62,7 @@ export class GroupMods {
     const { minecraftVersion } = settings
     const { game } = syncPathsFor(serverDir)
     const findLocal = createLocalModFinder(await listLauncherModFolders())
-    await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)
+    if (await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)) this.deps.onModsChanged()
     const id = prismInstanceId(repo)
     const memoryMb = serverMemoryMb(totalmem())
     await this.shareSkins(game)

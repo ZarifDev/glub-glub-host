@@ -9,6 +9,8 @@ import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
 import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
+import { findMissingMods } from './mods/missing-mods'
+import { notifyModsChanged } from './app/mods-notifier'
 import { createJoinNotifier } from './app/join-notifier'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
@@ -95,10 +97,12 @@ function startApp(): void {
         minecraftDir: join(app.getPath('appData'), '.minecraft'),
         prismDir,
         readMemberProfiles: () => readMemberProfiles(group, credentials),
+        onModsChanged: () => notifyModsChanged(group.name),
         worldLocation
       })
       return new PlaySession({
         prepareMods: (run) => mods.prepare(run),
+        findMissingMods: (playerName) => findMissingMods(getServerDir(group), playerName),
         repo: group,
         credentials,
         login: account.login,
