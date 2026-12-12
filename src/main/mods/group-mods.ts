@@ -1,4 +1,5 @@
 import { totalmem } from 'node:os'
+import { join } from 'node:path'
 import type { WorldRepo } from '../../shared/contract'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { readGroupSettings } from '../group/group-settings'
@@ -6,18 +7,23 @@ import { serverMemoryMb } from '../session/minecraft/memory-budget'
 import type { ProgressListener } from '../setup/download-file'
 import { ensureJava } from '../setup/java-runtime'
 import { fetchServerRelease } from '../setup/version-manifest'
+import { pathExists } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
+import { LAUNCHER_PROFILE_FILES } from '../world/saves-dir'
 import type { WorldLocation } from '../world/world-location'
 import { installMods } from './install-mods'
+import { MODS_FOLDER } from './pack-folders'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId } from './mod-loader'
+import { savePrismInstance } from './prism-instance'
 
 export interface GroupModsDeps {
   repo: WorldRepo
   credentials: GitHubCredentials
   serverDir: string
   minecraftDir: string
+  prismDir: string
   worldLocation: WorldLocation
 }
 
@@ -28,14 +34,14 @@ export interface ModsRun {
   signal: AbortSignal
 }
 
-/** Leaves this PC ready to play the group: game folder, mods, loader and launcher profile. */
+/** Leaves this PC ready to play the group: game folder, mods, loader, launcher profile and Prism instance. */
 export class GroupMods {
   private hasOpenedInstaller = false
 
   constructor(private readonly deps: GroupModsDeps) {}
 
   async prepare({ isRequested, onProgress, signal }: ModsRun): Promise<void> {
-    const { repo, credentials, serverDir, minecraftDir, worldLocation } = this.deps
+    const { repo, credentials, serverDir, minecraftDir, prismDir, worldLocation } = this.deps
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials))
     const pack = settings?.mods
     await worldLocation.setModded(repo, Boolean(pack))
@@ -44,6 +50,23 @@ export class GroupMods {
     const { game } = syncPathsFor(serverDir)
     const findLocal = createLocalModFinder(await listLauncherModFolders())
     await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)
+    const id = `glub-glub-${repo.owner}-${repo.name}`.toLowerCase()
+    const memoryMb = serverMemoryMb(totalmem())
+    const officialFiles = await Promise.all(LAUNCHER_PROFILE_FILES.map((file) => pathExists(join(minecraftDir, file))))
+    const hasOfficialLauncher = officialFiles.includes(true)
+    try {
+      const prismGame = await savePrismInstance(prismDir, { id, name: repo.name, minecraftVersion, pack, memoryMb })
+      if (prismGame) {
+        // Copies, so whatever the player changes in Prism stays in Prism.
+        await installMods(pack, prismGame, { repo, credentials }, onProgress, signal, createLocalModFinder([join(game, MODS_FOLDER)]))
+        // Forge's window needs the official launcher; someone who only has Prism is done here.
+        if (!hasOfficialLauncher) return
+      }
+    } catch (error) {
+      // A game left open in Prism locks its jars, which must not stop the server from opening.
+      if (!hasOfficialLauncher || signal.aborted) throw error
+      console.warn('Instância do Prism não atualizada', error)
+    }
     const { javaMajorVersion } = await fetchServerRelease(minecraftVersion, signal)
     const javaExecutable = await ensureJava(javaMajorVersion, onProgress, signal)
     if (isRequested || !this.hasOpenedInstaller) {
@@ -51,11 +74,11 @@ export class GroupMods {
       await installClientLoader({ pack, minecraftVersion, javaExecutable, onProgress, signal }, minecraftDir)
     }
     await saveLauncherProfile(minecraftDir, {
-      key: `glub-glub-${repo.owner}-${repo.name}`.toLowerCase(),
+      key: id,
       name: repo.name,
       gameDir: game,
       lastVersionId: loaderVersionId(pack, minecraftVersion),
-      javaArgs: `-Xmx${serverMemoryMb(totalmem())}M`
+      javaArgs: `-Xmx${memoryMb}M`
     })
   }
 }

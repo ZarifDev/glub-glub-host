@@ -9,16 +9,21 @@ const ANNOUNCE_INTERVAL_MS = 1_500
 export const lanAnnouncement = (serverName: string, port: number): string => `[MOTD]${serverName}[/MOTD][AD]${port}[/AD]`
 
 /** Sent from the given address only, so the players reach the server through that network. */
-function send(message: string, address: string): void {
+function send(message: string, address: string, onFailure: (error: unknown) => void): void {
   const socket = createSocket('udp4')
-  const fail = (error: Error): void => {
-    console.warn('Servidor não anunciado na rede', error)
+  const finish = (error?: unknown): void => {
     socket.close()
+    if (error) onFailure(error)
   }
-  socket.once('error', fail)
+  socket.once('error', finish)
   socket.bind(0, address, () => {
-    socket.setMulticastInterface(address)
-    socket.send(message, GAME_LAN_PORT, GAME_LAN_GROUP, (error) => (error ? fail(error) : socket.close()))
+    try {
+      socket.setMulticastInterface(address)
+      socket.send(message, GAME_LAN_PORT, GAME_LAN_GROUP, (error) => finish(error))
+    } catch (error) {
+      // The adapter can vanish between finding the address and using it.
+      finish(error)
+    }
   })
 }
 
@@ -26,6 +31,7 @@ function send(message: string, address: string): void {
 export class LanAnnouncer {
   private timer?: NodeJS.Timeout
   private message?: string
+  private hasWarned = false
 
   constructor(
     private readonly port: number,
@@ -38,11 +44,19 @@ export class LanAnnouncer {
     if (this.message === undefined) {
       clearInterval(this.timer)
       this.timer = undefined
+      this.hasWarned = false
       return
     }
-    this.timer ??= setInterval(() => {
-      const address = this.findAddress()
-      if (address && this.message) send(this.message, address)
-    }, ANNOUNCE_INTERVAL_MS)
+    this.timer ??= setInterval(() => this.announce(), ANNOUNCE_INTERVAL_MS)
+  }
+
+  /** It repeats every moment, so only the first failure of a hosting is logged. */
+  private announce(): void {
+    const address = this.findAddress()
+    if (!address || !this.message) return
+    send(this.message, address, (error) => {
+      if (!this.hasWarned) console.warn('Servidor não anunciado na rede', error)
+      this.hasWarned = true
+    })
   }
 }

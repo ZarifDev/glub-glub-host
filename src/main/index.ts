@@ -84,6 +84,7 @@ function startApp(): void {
         credentials,
         serverDir: getServerDir(group),
         minecraftDir: join(app.getPath('appData'), '.minecraft'),
+        prismDir: join(app.getPath('appData'), 'PrismLauncher'),
         worldLocation
       })
       return new PlaySession({
