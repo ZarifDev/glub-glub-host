@@ -1,6 +1,6 @@
 import { totalmem } from 'node:os'
-import { join } from 'node:path'
-import type { WorldRepo } from '../../shared/contract'
+import { dirname, join } from 'node:path'
+import type { WorldRepo, ModPack } from '../../shared/contract'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { readGroupSettings } from '../group/group-settings'
 import { serverMemoryMb } from '../session/minecraft/memory-budget'
@@ -13,12 +13,17 @@ import { LAUNCHER_PROFILE_FILES } from '../world/saves-dir'
 import type { WorldLocation } from '../world/world-location'
 import type { PlayerProfile } from '../group/player-profiles'
 import { writeMemberSkins } from './member-skins'
+import { listRunningGameFolders } from './running-games'
+import { findPackCopies, syncPackCopy } from './launcher-copies'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId } from './mod-loader'
 import { prismInstanceId, savePrismInstance } from './prism-instance'
+
+// In the app's data folder and in the names of the instances it makes.
+const APP_FOLDER_MARK = 'glub-glub-'
 
 export interface GroupModsDeps {
   repo: WorldRepo
@@ -45,9 +50,42 @@ export class GroupMods {
 
   constructor(private readonly deps: GroupModsDeps) {}
 
-  private async shareSkins(gameDir: string): Promise<void> {
+  /** For whoever plays from their own copy of the pack, in any launcher. */
+  private async syncLauncherCopies(pack: ModPack, game: string, members: PlayerProfile[]): Promise<boolean> {
+    let hasChanged = false
     try {
-      await writeMemberSkins(gameDir, await this.deps.readMemberProfiles())
+      const known = [...(await listLauncherModFolders()), ...(await listRunningGameFolders(join(dirname(game), 'game-folders.json')))]
+      // Windows paths come in any casing. The app's own folders, this group's or another's, are installed whole.
+      const unique = [...new Map(known.map((folder) => [folder.toLowerCase(), folder])).values()]
+      const folders = unique.filter((folder) => !folder.toLowerCase().includes(APP_FOLDER_MARK))
+      for (const modsDir of await findPackCopies(pack, folders)) {
+        try {
+          hasChanged = (await syncPackCopy(pack, join(game, MODS_FOLDER), modsDir)) || hasChanged
+          await this.shareSkins(dirname(modsDir), members)
+        } catch (error) {
+          // A game left open holds its jars; the next pass tries again.
+          console.warn('Instalação do launcher não atualizada', modsDir, error)
+        }
+      }
+    } catch (error) {
+      // These folders belong to the player, and trouble in one must not stop the app's own game from updating.
+      console.warn('Instalações dos launchers não lidas', error)
+    }
+    return hasChanged
+  }
+
+  private async readMembers(): Promise<PlayerProfile[]> {
+    try {
+      return await this.deps.readMemberProfiles()
+    } catch (error) {
+      console.warn('Perfis dos membros não lidos', error)
+      return []
+    }
+  }
+
+  private async shareSkins(gameDir: string, members: PlayerProfile[]): Promise<void> {
+    try {
+      await writeMemberSkins(gameDir, members)
     } catch (error) {
       console.warn('Skins dos membros não atualizadas', error)
     }
@@ -62,10 +100,13 @@ export class GroupMods {
     const { minecraftVersion } = settings
     const { game } = syncPathsFor(serverDir)
     const findLocal = createLocalModFinder(await listLauncherModFolders())
-    if (await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)) this.deps.onModsChanged()
+    const hasGameChanged = await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)
     const id = prismInstanceId(repo)
     const memoryMb = serverMemoryMb(totalmem())
-    await this.shareSkins(game)
+    const members = await this.readMembers()
+    await this.shareSkins(game, members)
+    const hasCopyChanged = await this.syncLauncherCopies(pack, game, members)
+    if (hasGameChanged || hasCopyChanged) this.deps.onModsChanged()
     const officialFiles = await Promise.all(LAUNCHER_PROFILE_FILES.map((file) => pathExists(join(minecraftDir, file))))
     const hasOfficialLauncher = officialFiles.includes(true)
     try {
@@ -73,7 +114,7 @@ export class GroupMods {
       if (prismGame) {
         // Copies, so whatever the player changes in Prism stays in Prism.
         await installMods(pack, prismGame, { repo, credentials }, onProgress, signal, createLocalModFinder([join(game, MODS_FOLDER)]))
-        await this.shareSkins(prismGame)
+        await this.shareSkins(prismGame, members)
         // Forge's window needs the official launcher; someone who only has Prism is done here.
         if (!hasOfficialLauncher) return
       }

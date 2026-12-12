@@ -79,7 +79,7 @@ export const jarEntryReader =
     }
   }
 
-async function readMetadata(jar: string, read: ReadJarEntry): Promise<ModMetadata> {
+export async function readMetadata(jar: string, read: ReadJarEntry): Promise<ModMetadata> {
   const toml = await read(jar, METADATA_ENTRIES.forge)
   if (toml) return parseForgeMetadata(toml)
   const json = await read(jar, METADATA_ENTRIES.fabric)

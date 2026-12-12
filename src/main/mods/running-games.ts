@@ -1,0 +1,45 @@
+import { execFile } from 'node:child_process'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { MODS_FOLDER } from './pack-folders'
+
+const execFileAsync = promisify(execFile)
+
+const LOOKUP_TIMEOUT_MS = 20_000
+// Starting PowerShell costs some CPU, and whoever asks may be in the middle of a match.
+const LOOKUP_INTERVAL_MS = 60_000
+// The command line also carries the account's access token, so only the folder ever leaves PowerShell.
+const LIST_GAME_DIRS = `
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" | ForEach-Object {
+  if ($_.CommandLine -match '--gameDir\\s+(?:"([^"]+)"|(\\S+))') { "$($Matches[1])$($Matches[2])" }
+}`
+
+let lastLookup = 0
+
+export const gameModsFolders = (output: string): string[] =>
+  output
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((gameDir) => join(gameDir, MODS_FOLDER))
+
+/**
+ * The mods folders of the games ever seen running on this PC, whatever launcher opened them. They are written
+ * down, so a folder in no usual place is already up to date the next time, before the game opens.
+ */
+export async function listRunningGameFolders(recordPath: string): Promise<string[]> {
+  const known = (await readJsonIfExists<string[]>(recordPath)) ?? []
+  if (Date.now() - lastLookup < LOOKUP_INTERVAL_MS) return known
+  lastLookup = Date.now()
+  try {
+    const args = ['-NoProfile', '-NonInteractive', '-Command', LIST_GAME_DIRS]
+    const { stdout } = await execFileAsync('powershell.exe', args, { windowsHide: true, timeout: LOOKUP_TIMEOUT_MS })
+    const all = [...new Set([...known, ...gameModsFolders(stdout)])]
+    if (all.length > known.length) await writeJsonAtomic(recordPath, all)
+    return all
+  } catch (error) {
+    console.warn('Jogos abertos não listados', error)
+    return known
+  }
+}

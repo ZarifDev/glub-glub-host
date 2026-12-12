@@ -31,7 +31,7 @@ export interface PrismInstance {
 /** Also the group's key in the official launcher. */
 export const prismInstanceId = ({ owner, name }: WorldRepo): string => `glub-glub-${owner}-${name}`.toLowerCase()
 
-async function findInstancesFolder(prismDir: string): Promise<string | undefined> {
+export async function findInstancesFolder(prismDir: string): Promise<string | undefined> {
   const settings = await readFileIfExists(join(prismDir, PRISM_SETTINGS_FILE))
   if (!settings) return undefined
   return resolve(prismDir, INSTANCES_FOLDER_LINE.exec(settings.toString('utf8'))?.[1] ?? DEFAULT_INSTANCES_FOLDER)

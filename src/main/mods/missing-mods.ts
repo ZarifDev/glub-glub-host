@@ -36,6 +36,9 @@ export function findClientModLists(log: string, playerName: string): string[][] 
   return found.map((list) => list.split(',').map((id) => id.trim()))
 }
 
+// A mod that only changes what its player sees is no reason to keep them out.
+const isNeededToJoin = (file: ModFile): boolean => !file.isClientOnly && !file.isGameOnly
+
 // Keyed by hash: opening hundreds of jars is only worth doing once.
 const idsBySha1 = new Map<string, string[]>()
 
@@ -57,6 +60,6 @@ export async function findMissingMods(serverDir: string, playerName: string): Pr
   const log = await readFileIfExists(join(serverDir, SERVER_DEBUG_LOG))
   const lists = log ? findClientModLists(log.toString('utf8'), playerName) : []
   if (!settings?.mods || lists.length === 0) return []
-  const required = await readRequiredIds(settings.mods.files, join(syncPathsFor(serverDir).game, MODS_FOLDER))
+  const required = await readRequiredIds(settings.mods.files.filter(isNeededToJoin), join(syncPathsFor(serverDir).game, MODS_FOLDER))
   return required.flatMap((ids) => (lists.every((brought) => ids.some((id) => brought.includes(id))) ? [] : ids[0]))
 }
