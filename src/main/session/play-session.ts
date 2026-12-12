@@ -107,6 +107,7 @@ interface SendRun {
   wake: AbortController
   attempt: Promise<SendOutcome>
   isStopRequested: boolean
+  isWorldUntouched: boolean
 }
 
 /** One group's play loop: claim the lock, sync the world, run the server and send the world back. */
@@ -366,7 +367,7 @@ export class PlaySession {
     const crash = run.isStopRequested ? undefined : new Error(failure ? FAILURE_MESSAGES[failure] : CRASH_MESSAGE)
     this.publish('saving', { message: SAVING_MESSAGE })
     await this.worldSync.backup()
-    this.startSending(crash)
+    this.startSending(crash, !run.server.hasReachedWorld)
     await this.sending?.attempt
   }
 
@@ -378,14 +379,15 @@ export class PlaySession {
     }
   }
 
-  private startSending(afterwards?: unknown): void {
+  private startSending(afterwards?: unknown, isWorldUntouched = false): void {
     this.watch.stop()
     this.publish('saving', { message: SAVING_MESSAGE })
     const run: SendRun = {
       abort: new AbortController(),
       wake: new AbortController(),
       attempt: Promise.resolve({ kind: 'retry' }),
-      isStopRequested: false
+      isStopRequested: false,
+      isWorldUntouched
     }
     this.sending = run
     void this.keepSending(run, afterwards)
@@ -398,9 +400,9 @@ export class PlaySession {
       run.attempt = this.sendOnce(run)
       const outcome = await run.attempt
       if (outcome.kind === 'sent') return this.endSending(run, afterwards)
-      // A server that crashed before creating the world has nothing to send: the crash is the news.
+      // A server that ended before creating the world has nothing to send: only its crash, if any, is news.
       if (outcome.kind === 'ended') {
-        const isNeverCreated = outcome.error instanceof WorldMissingError && afterwards !== undefined
+        const isNeverCreated = outcome.error instanceof WorldMissingError && (afterwards !== undefined || run.isWorldUntouched)
         return this.endSending(run, isNeverCreated ? afterwards : outcome.error)
       }
       isLockMarked ||= await this.markUnsentWorld()

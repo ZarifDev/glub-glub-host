@@ -33,11 +33,13 @@ export function NetworkFields({ group, isEditable, onSaved }: NetworkFieldsProps
   }
   const cancel = () => setEditingField(undefined)
   const save = () => {
+    // Enter still reaches the field while the previous save is on its way.
+    if (isBusy) return
     const next = { network: group.radminNetwork, password: group.radminPassword }
     if (editingField === 'network') next.network = draft.trim()
     if (editingField === 'password') next.password = draft
     if (next.network === group.radminNetwork && next.password === group.radminPassword) return cancel()
-    if (next.network === '' || next.password === '') return
+    if (draft.trim() === '') return
     void run(async () => {
       await hostApi.updateRadmin(next.network, next.password)
       cancel()

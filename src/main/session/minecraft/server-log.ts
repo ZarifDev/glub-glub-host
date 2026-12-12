@@ -11,17 +11,19 @@ export type ServerLogEvent =
   | { kind: 'left'; playerName: string }
   | { kind: 'failure'; failure: ServerFailure }
 
-// Anchored right after the log prefix so chat messages ("]: <Bob> ...") never match.
-const READY_PATTERN = /\]: Done \(/
-const WORLD_LOADING_PATTERN = /\]: Preparing level "/
-const SHUTTING_DOWN_PATTERN = /\]: Stopping server$/
+// Matched right after the first "]: ", the log's own, so nothing typed in chat can pass for a server message.
+const serverMessage = (message: RegExp): RegExp => new RegExp(`^(?:(?!\\]: ).)*\\]: ${message.source}`)
+
+const READY_PATTERN = serverMessage(/Done \(/)
+const WORLD_LOADING_PATTERN = serverMessage(/Preparing level "/)
+const SHUTTING_DOWN_PATTERN = serverMessage(/Stopping server$/)
 // Also printed by "save-all flush", so it only means the end once the shutdown began.
-const ALL_SAVED_PATTERN = /\]: ThreadedAnvilChunkStorage: All dimensions are saved$/
-const SAVED_PATTERN = /\]: Saved the game$/
-const PLAYER_PATTERN = /\]: ([A-Za-z0-9_]{1,16}) (joined|left) the game$/
-const CONNECTED_PATTERN = /\]: ([A-Za-z0-9_]{1,16})\[\/(.+):\d+\] logged in with entity id /
+const ALL_SAVED_PATTERN = serverMessage(/ThreadedAnvilChunkStorage: All dimensions are saved$/)
+const SAVED_PATTERN = serverMessage(/Saved the game$/)
+const PLAYER_PATTERN = serverMessage(/([A-Za-z0-9_]{1,16}) (joined|left) the game$/)
+const CONNECTED_PATTERN = serverMessage(/([A-Za-z0-9_]{1,16})\[\/(.+):\d+\] logged in with entity id /)
 const PORT_IN_USE_PATTERN = /FAILED TO BIND TO PORT/
-const BOOT_FAILED_PATTERN = /\]: Failed to start the minecraft server$/
+const BOOT_FAILED_PATTERN = serverMessage(/Failed to start the minecraft server$/)
 const OUT_OF_MEMORY_PATTERN = /OutOfMemoryError|Could not reserve enough space|Invalid maximum heap size/
 
 export function parseServerLine(line: string): ServerLogEvent | undefined {

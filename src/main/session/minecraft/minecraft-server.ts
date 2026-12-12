@@ -21,7 +21,7 @@ export class MinecraftServerProcess {
   failure?: ServerFailure
   private readonly child: ChildProcessWithoutNullStreams
   private readonly listeners = new Set<EventListener>()
-  private hasReachedWorld = false
+  private isWorldReached = false
   private isReady = false
   private isShuttingDown = false
   private exitTimer?: NodeJS.Timeout
@@ -45,6 +45,11 @@ export class MinecraftServerProcess {
     this.child.stdin.on('error', () => this.child.kill())
     createInterface({ input: this.child.stdout }).on('line', (line) => this.emit(parseServerLine(line)))
     createInterface({ input: this.child.stderr }).on('line', (line) => this.emit(parseServerLine(line)))
+  }
+
+  /** False while only mods were loading: the world was never opened. */
+  get hasReachedWorld(): boolean {
+    return this.isWorldReached
   }
 
   sendCommand(command: string): void {
@@ -117,7 +122,7 @@ export class MinecraftServerProcess {
 
   private trackLifecycle({ kind }: ServerLogEvent): void {
     // A world that reaches "ready" was loaded, whether or not a mod changed the line announcing it.
-    if (kind === 'world-loading' || kind === 'ready') this.hasReachedWorld = true
+    if (kind === 'world-loading' || kind === 'ready') this.isWorldReached = true
     if (kind === 'ready') this.isReady = true
     if (kind === 'shutting-down') this.isShuttingDown = true
     if (kind === 'all-saved' && this.isShuttingDown) this.exitTimer ??= setTimeout(() => this.child.kill(), SAVED_EXIT_MS)

@@ -23,6 +23,13 @@ describe('parseServerLine', () => {
     expect(parseServerLine('[12:00:00] [Server thread/INFO]: Preparing spawn area: 50%')).toBeUndefined()
   })
 
+  it('is not fooled by a chat message that imitates the log', () => {
+    const chat = (text: string) => parseServerLine(`[12:00:00] [Server thread/INFO]: <Bob> x]: ${text}`)
+    expect(chat('Stopping server')).toBeUndefined()
+    expect(chat('ThreadedAnvilChunkStorage: All dimensions are saved')).toBeUndefined()
+    expect(chat('Eve joined the game')).toBeUndefined()
+  })
+
   it('reads where a player connected from', () => {
     const line = '[01:51:16] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Ana[/[::1]:56817] logged in with entity id 1745 at (0, 0, 0)'
     expect(parseServerLine(line)).toEqual({ kind: 'connected', playerName: 'Ana', address: '[::1]' })

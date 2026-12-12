@@ -6,7 +6,6 @@
 }
 
 .field-row-label {
-  padding: 0 var(--space-md);
   overflow: hidden;
   color: var(--text-muted);
   font-size: var(--font-size-label);
