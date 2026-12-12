@@ -1,4 +1,4 @@
-import { faGear, faGlobe, faNetworkWired, faSliders, faUserGroup } from '@fortawesome/free-solid-svg-icons'
+import { faGear, faGlobe, faSliders, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
 import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalSettings, UpdateState } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
@@ -9,10 +9,13 @@ import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { IconButton } from '../../components/icon-button/IconButton'
 import { JoinRequestCard } from '../../components/join-request-card/JoinRequestCard'
 import { ListGroup } from '../../components/list-group/ListGroup'
+import { NetworkFields } from '../../components/network-fields/NetworkFields'
 import { PlayButton } from '../../components/play-button/PlayButton'
 import { ProblemList } from '../../components/problem-list/ProblemList'
 import { Screen } from '../../components/screen/Screen'
-import { StatusCard } from '../../components/status-card/StatusCard'
+import { ServerNotices } from '../../components/server-status/ServerNotices'
+import { ServerStatus } from '../../components/server-status/ServerStatus'
+import { SyncSelect } from '../../components/sync-select/SyncSelect'
 import { UpdateRow } from '../../components/update-row/UpdateRow'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useSessionStatus } from '../../hooks/use-session-status'
@@ -20,11 +23,10 @@ import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
 import { ManageScreen } from '../manage/ManageScreen'
 import { MembersScreen } from '../members/MembersScreen'
-import { RadminScreen } from '../radmin/RadminScreen'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
 
-type MainView = 'home' | 'world' | 'backups' | 'members' | 'radmin' | 'manage' | 'settings'
+type MainView = 'home' | 'world' | 'backups' | 'members' | 'manage' | 'settings'
 
 interface MainScreenProps {
   group: Group
@@ -54,6 +56,8 @@ export function MainScreen(props: MainScreenProps) {
   const play = () => run(() => hostApi.play())
   const stop = () => run(() => hostApi.stop())
   const installUpdate = () => run(() => hostApi.installUpdate())
+  // Hosting joins the network by itself; someone joining a friend's server needs it too.
+  const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
   const goHome = () => setView('home')
 
   switch (view) {
@@ -63,8 +67,6 @@ export function MainScreen(props: MainScreenProps) {
       return <BackupsScreen onBack={() => setView('world')} />
     case 'members':
       return <MembersScreen isOwner={isOwner} isSessionActive={isSessionActive} onLeftGroup={onProfileChanged} onBack={goHome} />
-    case 'radmin':
-      return <RadminScreen group={group} isOwner={isOwner} isEditBlocked={isSessionActive} onSaved={onProfileChanged} onBack={goHome} />
     case 'manage':
       return <ManageScreen group={group} isBlocked={isSessionActive} onChanged={onProfileChanged} onBack={goHome} />
     case 'settings':
@@ -80,17 +82,21 @@ export function MainScreen(props: MainScreenProps) {
       headerAction={<IconButton icon={faGear} label="Ajustes" onClick={() => setView('settings')} />}
       footer={update.phase === 'ready' && <UpdateRow isBlocked={isSessionActive} onInstall={() => void installUpdate()} />}
     >
-      {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
-      <StatusCard status={status} sync={sync} onRetry={() => void play()} />
-      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
-      <ErrorMessage message={errorMessage} />
-      <ProblemList checks={checks} onRetry={onRefreshChecks} />
+      <ServerStatus status={status} sync={sync}>
+        <NetworkFields group={group} isEditable={isOwner && !isSessionActive} onSaved={onProfileChanged} />
+        <SyncSelect settings={settings} status={sync} />
+      </ServerStatus>
+      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} onCopyAddress={() => void joinNetwork()} />
       <ListGroup>
         <ActionRow label="Mundo" icon={faGlobe} onClick={() => setView('world')} />
         <ActionRow label="Membros" icon={faUserGroup} onClick={() => setView('members')} />
-        <ActionRow label="Radmin" icon={faNetworkWired} tone={isRadminMissing ? 'warning' : 'accent'} onClick={() => setView('radmin')} />
         {isOwner && <ActionRow label="Gerenciar" icon={faSliders} onClick={() => setView('manage')} />}
       </ListGroup>
+      {/* Whatever appears on its own goes last, so it never moves the controls above. */}
+      {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
+      <ErrorMessage message={errorMessage} />
+      <ProblemList checks={checks} onRetry={onRefreshChecks} />
+      <ServerNotices status={status} sync={sync} onRetry={() => void play()} />
     </Screen>
   )
 }

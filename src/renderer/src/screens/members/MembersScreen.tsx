@@ -82,7 +82,7 @@ export function MembersScreen({ isOwner, isSessionActive, onLeftGroup, onBack }:
           )
         }
       </LoadedContent>
-      {isOwner && <InviteSection />}
+      {isOwner && (value || errorMessage) && <InviteSection />}
       {!isOwner && (
         <ListGroup>
           <ConfirmAction

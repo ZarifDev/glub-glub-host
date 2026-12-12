@@ -8,7 +8,7 @@ import { InfoRow } from '../info-row/InfoRow'
 import { ListGroup } from '../list-group/ListGroup'
 import { SelectRow } from '../select-row/SelectRow'
 
-const UNKNOWN_VERSION = '-'
+const UNKNOWN_VALUE = '-'
 const ONLINE_MODE_OPTIONS = [
   { value: 'true', label: 'Contas oficiais' },
   { value: 'false', label: 'Por nick' }
@@ -37,12 +37,12 @@ export function VersionRow({ isOwner, isEditBlocked }: VersionRowProps) {
       setSaved((previous) => ({ ...previous, ...chosen }))
     })
 
-  const version = info?.minecraftVersion ?? UNKNOWN_VERSION
+  const version = info?.minecraftVersion ?? UNKNOWN_VALUE
   if (!isOwner || !versions || !info || isEditBlocked) {
     return (
       <ListGroup title="Servidor">
         <InfoRow label="Versão" value={version} />
-        {info && <InfoRow label="Contas" value={info.isOnlineMode ? 'Oficiais' : 'Por nick'} />}
+        <InfoRow label="Contas" value={info ? (info.isOnlineMode ? 'Oficiais' : 'Por nick') : UNKNOWN_VALUE} />
       </ListGroup>
     )
   }

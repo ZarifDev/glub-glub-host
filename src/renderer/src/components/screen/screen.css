@@ -3,7 +3,7 @@
   flex-direction: column;
   width: 100%;
   height: 100%;
-  max-width: var(--size-content);
+  max-width: var(--screen-width, var(--size-content));
   margin: 0 auto;
   animation: screen-in var(--duration-base) var(--ease-standard);
 }
@@ -21,7 +21,7 @@
   align-items: center;
   gap: var(--space-xs);
   min-height: var(--size-row);
-  padding: 0 var(--space-md);
+  padding: var(--screen-top, 0) var(--screen-gutter, var(--space-md)) 0;
 }
 
 .screen-back {
@@ -47,7 +47,7 @@
   flex-direction: column;
   gap: var(--space-md);
   min-height: 0;
-  padding: var(--space-sm) var(--space-md) var(--space-md);
+  padding: var(--screen-top, var(--space-sm)) var(--screen-gutter, var(--space-md)) var(--space-md);
   overflow-y: auto;
 }
 
@@ -56,5 +56,5 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md) var(--space-md);
+  padding: var(--space-sm) var(--screen-gutter, var(--space-md)) var(--space-md);
 }

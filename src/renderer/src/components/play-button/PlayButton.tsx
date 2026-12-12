@@ -16,15 +16,20 @@ interface PlayButtonProps {
   isActionBusy: boolean
   onPlay: () => void
   onStop: () => void
+  onCopyAddress: () => void
 }
 
-export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onPlay, onStop }: PlayButtonProps) {
+export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onPlay, onStop, onCopyAddress }: PlayButtonProps) {
   const { isCopied, copy } = useCopy()
   const isBusy = isActionBusy || BUSY_PHASES.includes(status.phase)
 
   if (status.phase === 'remote-host' && status.host?.radminIp) {
     const address = status.host.radminIp
-    return <Button label={isCopied ? 'Copiado' : 'Copiar endereço'} icon={faCopy} onClick={() => void copy(address)} />
+    const copyAddress = () => {
+      void copy(address)
+      onCopyAddress()
+    }
+    return <Button label={isCopied ? 'Copiado' : 'Copiar endereço'} icon={faCopy} onClick={copyAddress} />
   }
   if (STOP_LABEL_PHASES.includes(status.phase)) {
     return <Button label="Parar" icon={faStop} variant="danger" isBusy={isBusy} isDisabled={!STOPPABLE_PHASES.includes(status.phase)} onClick={onStop} />

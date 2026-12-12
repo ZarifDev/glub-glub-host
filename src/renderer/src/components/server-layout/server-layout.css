@@ -38,4 +38,8 @@
   overflow: hidden;
   border-top-left-radius: var(--radius-xl);
   background: var(--surface-stage);
+  /* The panel fills the stage, so its margins stay the same at any window size. */
+  --screen-width: none;
+  --screen-gutter: var(--space-stage);
+  --screen-top: var(--space-lg);
 }

@@ -9,8 +9,8 @@ function describeWith(status: Partial<SessionStatus>) {
 }
 
 describe('describeSession', () => {
-  it('parado convida a jogar', () => {
-    expect(describeWith({})).toMatchObject({ title: 'Servidor parado', detail: 'Clique em Jogar' })
+  it('parado mostra só o estado', () => {
+    expect(describeWith({})).toMatchObject({ title: 'Servidor parado' })
   })
 
   it('quando você hospeda, mostra o endereço', () => {
@@ -19,7 +19,7 @@ describe('describeSession', () => {
 
   it('quando outro hospeda, mostra o nick e quantos estão online', () => {
     const view = describeWith({ phase: 'remote-host', host, players: ['a', 'b'] })
-    expect(view).toMatchObject({ title: 'Servidor de Ana', detail: '2 online' })
+    expect(view).toMatchObject({ title: 'Servidor aberto', detail: 'Servidor de Ana · 2 online' })
   })
 
   it('sem resposta do anfitrião avisa', () => {

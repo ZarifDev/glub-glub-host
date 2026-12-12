@@ -18,14 +18,19 @@
   --size-resize-corner: 16px;
   --size-row: 48px;
   --size-field: 48px;
+  --size-field-compact: 36px;
+  --size-activity: 48px;
   --size-control: 52px;
   --size-action-min: 44px;
+  --size-icon-mark: 8px;
   --size-icon-sm: 14px;
   --stroke-window-icon: 1px;
   --size-icon-md: 18px;
   --size-icon-lg: 28px;
   --size-icon-xl: 36px;
   --size-icon-badge: 56px;
+  --size-state-badge: 88px;
+  --size-state-icon: 40px;
   --size-icon-tile: 32px;
   --size-switch-width: 48px;
   --size-switch-height: 28px;
@@ -38,7 +43,9 @@
   --size-progress-indeterminate: 40%;
   --size-focus-ring: 2px;
   --size-content: 520px;
-  --size-step-column: 320px;
+  --space-stage: calc(var(--space-xl) + var(--space-sm));
+  --size-step-column: 384px;
+  --size-step-bottom: 144px;
   --size-sidebar: 288px;
   --size-server-item: 104px;
   --size-server-neck: 48px;
@@ -62,6 +69,7 @@
   --font-size-subheadline: 17px;
   --font-size-body: 15px;
   --font-size-caption: 13px;
+  --font-size-label: 11px;
   --font-weight-regular: 400;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
@@ -71,6 +79,7 @@
   --letter-spacing-caption: 0.04em;
 
   --opacity-disabled: 0.5;
+  --opacity-hint: 0.5;
   --scale-tooltip-hidden: 0.8;
   --scale-pressed: 0.985;
   --duration-fast: 120ms;

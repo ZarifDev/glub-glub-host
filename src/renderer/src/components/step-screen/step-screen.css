@@ -1,4 +1,5 @@
 .step-screen {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -30,4 +31,15 @@
   gap: var(--space-sm);
   width: 100%;
   margin-top: var(--space-lg);
+}
+
+/* Out of the flow: what shows up late here never moves the centered content. */
+.step-screen-bottom {
+  position: absolute;
+  right: var(--space-md);
+  bottom: var(--space-md);
+  left: var(--space-md);
+  max-height: var(--size-step-bottom);
+  overflow-y: auto;
+  text-align: left;
 }

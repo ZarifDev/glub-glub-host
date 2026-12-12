@@ -36,11 +36,9 @@ export function InviteSection() {
 
   return (
     <>
-      {inviteCode && (
-        <ListGroup>
-          <CopyRow label="Código de convite" value={inviteCode} shownValue={HIDDEN_CODE} />
-        </ListGroup>
-      )}
+      <ListGroup>
+        <CopyRow label="Código de convite" value={inviteCode ?? ''} shownValue={HIDDEN_CODE} />
+      </ListGroup>
       <ListGroup title="Convidar" hasFields>
         <TextFieldRow label="Login do GitHub" value={login} onChange={setLogin} />
       </ListGroup>

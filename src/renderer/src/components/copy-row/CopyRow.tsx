@@ -18,6 +18,7 @@ export function CopyRow({ label, value, shownValue }: CopyRowProps) {
       icon={isCopied ? faCheck : faCopy}
       tone={isCopied ? 'success' : 'accent'}
       trailingIcon={faCopy}
+      isDisabled={value === ''}
       onClick={() => void copy(value)}
     />
   )

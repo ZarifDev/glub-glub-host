@@ -1,0 +1,4 @@
+/* Half the column, leaving room for a second field beside it. */
+.sync-select {
+  width: calc(50% - var(--space-xs));
+}

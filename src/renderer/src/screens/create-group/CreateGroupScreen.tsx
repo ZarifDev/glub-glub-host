@@ -9,7 +9,7 @@ import { ActionRow } from '../../components/action-row/ActionRow'
 import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
-import { TransferBar } from '../../components/transfer-bar/TransferBar'
+import { TransferSlot } from '../../components/transfer-bar/TransferSlot'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { lastPathSegment } from '../../format/last-path-segment'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
@@ -69,7 +69,7 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
       onSubmit={() => isComplete && !isBusy && create()}
       footer={
         <>
-          {isBusy && <TransferBar />}
+          <TransferSlot isActive={isBusy} />
           <ErrorMessage message={errorMessage ?? versions.errorMessage ?? repos.errorMessage} />
           <Button label={isBusy ? 'Criando o grupo…' : 'Criar grupo'} isSubmit isBusy={isBusy} isDisabled={!isComplete} />
         </>

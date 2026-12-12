@@ -12,7 +12,7 @@ import { InfoRow } from '../info-row/InfoRow'
 import { ListGroup } from '../list-group/ListGroup'
 import { SelectRow } from '../select-row/SelectRow'
 import { TextFieldRow } from '../text-field-row/TextFieldRow'
-import { TransferRow } from '../transfer-bar/TransferRow'
+import { TransferSlot } from '../transfer-bar/TransferSlot'
 
 const LOADER_OPTIONS: { value: ModLoader; label: string }[] = [
   { value: 'forge', label: 'Forge' },
@@ -81,7 +81,7 @@ export function ModsRows({ isOwner, isDisabled }: ModsRowsProps) {
               isDisabled={isDisabled || isSending || modpackLink.trim() === ''}
               onClick={() => void follow()}
             />
-            {isSending && <TransferRow progress={progress} />}
+            <TransferSlot isActive={isSending} progress={progress} />
             {mods && (
               <ConfirmAction
                 label="Remover mods"

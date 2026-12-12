@@ -1,7 +1,7 @@
 import { faCircleUp, faFileLines, faFolderOpen, faRightLeft } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { GitHubAccount, LocalSettings, UpdateState } from '../../../../shared/contract'
-import { MAX_BACKUP_LIMIT, MAX_SYNC_INTERVAL_MINUTES, MIN_BACKUP_LIMIT, MIN_SYNC_INTERVAL_MINUTES } from '../../../../shared/initial-states'
+import { MAX_BACKUP_LIMIT, MIN_BACKUP_LIMIT } from '../../../../shared/initial-states'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { Avatar } from '../../components/avatar/Avatar'
@@ -12,19 +12,13 @@ import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { ToggleRow } from '../../components/toggle-row/ToggleRow'
 import { UpdateRow } from '../../components/update-row/UpdateRow'
+import { rangeOptions } from '../../format/range-options'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 
 const NOT_FOUND_LABEL = 'Não encontrada'
 
-const rangeOptions = (min: number, max: number, unit = '') =>
-  Array.from({ length: max - min + 1 }, (_, index) => {
-    const value = String(min + index)
-    return { value, label: `${value}${unit}` }
-  })
-
 const BACKUP_LIMIT_OPTIONS = rangeOptions(MIN_BACKUP_LIMIT, MAX_BACKUP_LIMIT)
-const SYNC_INTERVAL_OPTIONS = rangeOptions(MIN_SYNC_INTERVAL_MINUTES, MAX_SYNC_INTERVAL_MINUTES, ' min')
 
 const loadAppVersion = () => hostApi.getAppVersion()
 
@@ -70,17 +64,7 @@ export function SettingsScreen({ account, settings, update, isSessionActive, onA
           onClick={() => void run(() => hostApi.pickMinecraftFolder())}
         />
       </ListGroup>
-      <ListGroup title="Sincronização">
-        <ToggleRow label="Sincronizar sozinho" isOn={settings.isAutoSyncEnabled} onChange={(isOn) => void run(() => hostApi.setAutoSync(isOn))} />
-        <ToggleRow label="Abrir com o Windows" isOn={settings.opensAtLogin} onChange={(isOn) => void run(() => hostApi.setOpensAtLogin(isOn))} />
-      </ListGroup>
       <ListGroup hasFields>
-        <SelectRow
-          label="Verificar a cada"
-          value={String(settings.syncIntervalMinutes)}
-          options={SYNC_INTERVAL_OPTIONS}
-          onChange={(minutes) => void run(() => hostApi.setSyncInterval(Number(minutes)))}
-        />
         <SelectRow
           label="Backups guardados"
           value={String(settings.backupLimit)}
@@ -89,6 +73,7 @@ export function SettingsScreen({ account, settings, update, isSessionActive, onA
         />
       </ListGroup>
       <ListGroup title="App">
+        <ToggleRow label="Abrir com o Windows" isOn={settings.opensAtLogin} onChange={(isOn) => void run(() => hostApi.setOpensAtLogin(isOn))} />
         <InfoRow label="Versão" value={appVersion} />
         {update.phase === 'ready' ? (
           <UpdateRow isBlocked={isSessionActive} onInstall={() => void installUpdate()} />

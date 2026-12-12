@@ -27,7 +27,6 @@ export function useDeviceLogin(onLoggedIn: () => void) {
       if (!isMounted.current) return
       setDeviceLogin(started)
       setPhase('waiting')
-      openVerificationPage(started)
       await hostApi.finishLogin()
       if (isMounted.current) onLoggedIn()
     } catch (error) {

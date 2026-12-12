@@ -29,21 +29,21 @@ export function describeSession(status: SessionStatus): SessionView {
   const { phase, message, host } = status
   switch (phase) {
     case 'idle':
-      return { icon: faServer, tone: 'muted', title: STOPPED_TITLE, detail: 'Clique em Jogar' }
+      return { icon: faServer, tone: 'muted', title: STOPPED_TITLE }
     case 'checking':
-      return { icon: faSpinner, tone: 'accent', title: 'Verificando…', detail: message, isSpinning: true }
+      return { icon: faSpinner, tone: 'accent', title: 'Verificando', detail: message, isSpinning: true }
     case 'downloading':
-      return { icon: faDownload, tone: 'accent', title: 'Baixando…', detail: message }
+      return { icon: faDownload, tone: 'accent', title: 'Baixando', detail: message }
     case 'starting':
-      return { icon: faSpinner, tone: 'accent', title: 'Abrindo o servidor…', detail: message, isSpinning: true }
+      return { icon: faSpinner, tone: 'accent', title: 'Abrindo servidor', detail: message, isSpinning: true }
     case 'hosting':
       return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails('Entre pelo Multijogador', sinceLabel(host)), address: host?.radminIp }
     case 'remote-host':
       return describeRemoteHost(status)
     case 'saving':
-      return { icon: faCloudArrowUp, tone: 'accent', title: 'Salvando o mundo…', detail: message }
+      return { icon: faCloudArrowUp, tone: 'accent', title: 'Salvando', detail: message }
     case 'stopping':
-      return { icon: faSpinner, tone: 'accent', title: 'Parando…', detail: message, isSpinning: true }
+      return { icon: faSpinner, tone: 'accent', title: 'Parando', detail: message, isSpinning: true }
     case 'error':
       return { icon: faTriangleExclamation, tone: 'danger', title: STOPPED_TITLE, detail: message }
   }
@@ -51,12 +51,12 @@ export function describeSession(status: SessionStatus): SessionView {
 
 function describeRemoteHost({ host, players, isHostReachable, isHostStarting }: SessionStatus): SessionView {
   const hostName = host?.playerName ?? 'outro jogador'
-  if (host && isUploadLock(host)) return { icon: faCloudArrowUp, tone: 'accent', title: `${hostName} está enviando o mundo`, detail: 'Espere terminar' }
-  if (isHostStarting) return { icon: faSpinner, tone: 'accent', title: `${hostName} está abrindo o servidor`, detail: 'Pode demorar alguns minutos', isSpinning: true }
-  const title = `Servidor de ${hostName}`
+  if (host && isUploadLock(host)) return { icon: faCloudArrowUp, tone: 'accent', title: 'Enviando', detail: `${hostName} está enviando o mundo` }
+  if (isHostStarting) return { icon: faSpinner, tone: 'accent', title: 'Abrindo servidor', detail: `${hostName} está abrindo o servidor`, isSpinning: true }
+  const serverOf = `Servidor de ${hostName}`
   const address = host?.radminIp
   if (isHostReachable === false) {
-    return { icon: faTriangleExclamation, tone: 'warning', title: 'Sem resposta', detail: title, address }
+    return { icon: faTriangleExclamation, tone: 'warning', title: 'Sem resposta', detail: serverOf, address }
   }
-  return { icon: faServer, tone: 'success', title, detail: joinDetails(`${players.length} online`, sinceLabel(host)), address }
+  return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails(serverOf, `${players.length} online`, sinceLabel(host)), address }
 }

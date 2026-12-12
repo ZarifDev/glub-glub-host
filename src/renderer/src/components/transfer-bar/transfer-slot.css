@@ -1,0 +1,7 @@
+.transfer-slot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--size-activity);
+}

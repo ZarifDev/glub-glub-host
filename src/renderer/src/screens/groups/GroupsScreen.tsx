@@ -32,8 +32,7 @@ export function GroupsScreen({ onBack, onChooseCode, onChooseCreate }: GroupsScr
           {onBack && <Button label="Voltar" variant="secondary" isDisabled={isBusy} onClick={onBack} />}
         </>
       }
-    >
-      {nearbyGroups.length > 0 && <NearbyGroupList groups={nearbyGroups} isBusy={isBusy} onJoin={join} />}
-    </StepScreen>
+      bottom={nearbyGroups.length > 0 && <NearbyGroupList groups={nearbyGroups} isBusy={isBusy} onJoin={join} />}
+    />
   )
 }
