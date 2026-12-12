@@ -2,6 +2,9 @@ export type ServerFailure = 'port-in-use' | 'out-of-memory' | 'boot-failed'
 
 export type ServerLogEvent =
   | { kind: 'ready' }
+  | { kind: 'world-loading' }
+  | { kind: 'shutting-down' }
+  | { kind: 'all-saved' }
   | { kind: 'saved' }
   | { kind: 'connected'; playerName: string; address: string }
   | { kind: 'joined'; playerName: string }
@@ -10,6 +13,10 @@ export type ServerLogEvent =
 
 // Anchored right after the log prefix so chat messages ("]: <Bob> ...") never match.
 const READY_PATTERN = /\]: Done \(/
+const WORLD_LOADING_PATTERN = /\]: Preparing level "/
+const SHUTTING_DOWN_PATTERN = /\]: Stopping server$/
+// Also printed by "save-all flush", so it only means the end once the shutdown began.
+const ALL_SAVED_PATTERN = /\]: ThreadedAnvilChunkStorage: All dimensions are saved$/
 const SAVED_PATTERN = /\]: Saved the game$/
 const PLAYER_PATTERN = /\]: ([A-Za-z0-9_]{1,16}) (joined|left) the game$/
 const CONNECTED_PATTERN = /\]: ([A-Za-z0-9_]{1,16})\[\/(.+):\d+\] logged in with entity id /
@@ -20,6 +27,9 @@ const OUT_OF_MEMORY_PATTERN = /OutOfMemoryError|Could not reserve enough space|I
 export function parseServerLine(line: string): ServerLogEvent | undefined {
   if (READY_PATTERN.test(line)) return { kind: 'ready' }
   if (SAVED_PATTERN.test(line)) return { kind: 'saved' }
+  if (WORLD_LOADING_PATTERN.test(line)) return { kind: 'world-loading' }
+  if (SHUTTING_DOWN_PATTERN.test(line)) return { kind: 'shutting-down' }
+  if (ALL_SAVED_PATTERN.test(line)) return { kind: 'all-saved' }
   if (PORT_IN_USE_PATTERN.test(line)) return { kind: 'failure', failure: 'port-in-use' }
   if (OUT_OF_MEMORY_PATTERN.test(line)) return { kind: 'failure', failure: 'out-of-memory' }
   if (BOOT_FAILED_PATTERN.test(line)) return { kind: 'failure', failure: 'boot-failed' }

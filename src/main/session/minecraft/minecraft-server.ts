@@ -8,6 +8,9 @@ import { parseServerLine, type ServerFailure, type ServerLogEvent } from './serv
 
 const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
 const FAILED_BOOT_EXIT_MS = 10_000
+// Some mods keep Java alive long after the world is on disk.
+const SAVED_EXIT_MS = 10_000
+const MAX_BOOT_MS = 10 * 60_000
 const NO_ANSWER_MESSAGE = 'O servidor não respondeu'
 const CLOSED_MESSAGE = 'O servidor fechou'
 
@@ -18,6 +21,10 @@ export class MinecraftServerProcess {
   failure?: ServerFailure
   private readonly child: ChildProcessWithoutNullStreams
   private readonly listeners = new Set<EventListener>()
+  private hasReachedWorld = false
+  private isReady = false
+  private isShuttingDown = false
+  private exitTimer?: NodeJS.Timeout
 
   constructor(launch: ServerLaunch, onEvent: EventListener) {
     this.listeners.add(onEvent)
@@ -56,8 +63,17 @@ export class MinecraftServerProcess {
     }
   }
 
+  /**
+   * While mods are still loading the world is untouched, so Java is simply ended. A server that is
+   * opening the world is let finish first: the timeout only counts once it can obey.
+   */
   async stop(timeoutMs: number): Promise<void> {
+    if (!this.hasReachedWorld) {
+      this.child.kill()
+      return this.exited
+    }
     this.sendCommand('stop')
+    if (!this.isReady) await this.waitFor('ready', MAX_BOOT_MS).catch((error) => console.warn('Servidor parado antes de abrir', error))
     const killTimer = setTimeout(() => this.child.kill(), timeoutMs)
     await this.exited
     clearTimeout(killTimer)
@@ -68,6 +84,7 @@ export class MinecraftServerProcess {
   }
 
   private async cleanUp(launch: ServerLaunch): Promise<void> {
+    clearTimeout(this.exitTimer)
     await clearServerPid().catch((error) => console.warn('PID do servidor não removido', error))
     await rm(universeUserCache(launch), { force: true }).catch((error) => console.warn('Cache de nomes não removido', error))
   }
@@ -91,9 +108,18 @@ export class MinecraftServerProcess {
 
   private emit(event: ServerLogEvent | undefined): void {
     if (!event) return
+    this.trackLifecycle(event)
     if (event.kind === 'failure') this.failure ??= event.failure
     // Mods can keep Java alive after the game gave up, and the session would wait on it forever.
     if (event.kind === 'failure' && event.failure === 'boot-failed') setTimeout(() => this.child.kill(), FAILED_BOOT_EXIT_MS)
     for (const listener of [...this.listeners]) listener(event)
+  }
+
+  private trackLifecycle({ kind }: ServerLogEvent): void {
+    // A world that reaches "ready" was loaded, whether or not a mod changed the line announcing it.
+    if (kind === 'world-loading' || kind === 'ready') this.hasReachedWorld = true
+    if (kind === 'ready') this.isReady = true
+    if (kind === 'shutting-down') this.isShuttingDown = true
+    if (kind === 'all-saved' && this.isShuttingDown) this.exitTimer ??= setTimeout(() => this.child.kill(), SAVED_EXIT_MS)
   }
 }

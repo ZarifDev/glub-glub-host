@@ -4,6 +4,6 @@ export async function timed<Result>(label: string, step: () => Promise<Result>):
   try {
     return await step()
   } finally {
-    console.info(`Abrir servidor: ${label} levou ${Math.round(performance.now() - startedAt)} ms`)
+    console.log(`Tempo: ${label} levou ${Math.round(performance.now() - startedAt)} ms`)
   }
 }

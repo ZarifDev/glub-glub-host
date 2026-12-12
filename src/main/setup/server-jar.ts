@@ -23,18 +23,25 @@ interface ServerJar {
   javaMajorVersion: number
 }
 
-/** The release record beside the jar keeps its sha1, so a verified jar starts without asking Mojang. */
-async function ensureServerJar(minecraftVersion: string, onProgress: ProgressListener, signal: AbortSignal): Promise<ServerJar> {
-  const serverJar = join(getRuntimeDir(), `server-${minecraftVersion}.jar`)
-  const recordPath = serverJar + RELEASE_RECORD_SUFFIX
+const serverJarPath = (minecraftVersion: string): string => join(getRuntimeDir(), `server-${minecraftVersion}.jar`)
+
+/** A published release never changes, so it is asked of Mojang once and kept beside the jar. */
+async function readServerRelease(minecraftVersion: string, signal: AbortSignal): Promise<ServerRelease> {
+  const recordPath = serverJarPath(minecraftVersion) + RELEASE_RECORD_SUFFIX
   const recorded = await readJsonIfExists<ServerRelease>(recordPath)
-  if (recorded && (await hashFile(serverJar, 'sha1')) === recorded.sha1) {
-    return { serverJar, javaMajorVersion: recorded.javaMajorVersion }
-  }
-  const release = recorded ?? (await fetchServerRelease(minecraftVersion, signal))
-  await downloadVerified(release.serverUrl, serverJar, { algorithm: 'sha1', digest: release.sha1 }, onProgress, signal)
+  if (recorded) return recorded
+  const release = await fetchServerRelease(minecraftVersion, signal)
   await writeJsonAtomic(recordPath, release)
-  return { serverJar, javaMajorVersion: release.javaMajorVersion }
+  return release
+}
+
+async function ensureServerJar(minecraftVersion: string, onProgress: ProgressListener, signal: AbortSignal): Promise<ServerJar> {
+  const serverJar = serverJarPath(minecraftVersion)
+  const { serverUrl, sha1, javaMajorVersion } = await readServerRelease(minecraftVersion, signal)
+  if ((await hashFile(serverJar, 'sha1')) !== sha1) {
+    await downloadVerified(serverUrl, serverJar, { algorithm: 'sha1', digest: sha1 }, onProgress, signal)
+  }
+  return { serverJar, javaMajorVersion }
 }
 
 export async function ensureRuntime(
@@ -49,7 +56,7 @@ export async function ensureRuntime(
     const { serverJar, javaMajorVersion } = await ensureServerJar(minecraftVersion, onServer, signal)
     return { javaExecutable: await ensureJava(javaMajorVersion, onJava, signal), launchArgs: ['-jar', serverJar] }
   }
-  const { javaMajorVersion } = await fetchServerRelease(minecraftVersion, signal)
+  const { javaMajorVersion } = await readServerRelease(minecraftVersion, signal)
   const javaExecutable = await ensureJava(javaMajorVersion, onJava, signal)
   onProgress(undefined, COPYING_MODS_MESSAGE)
   await copyModsToServer(mods, syncPathsFor(serverDir).game, serverDir)

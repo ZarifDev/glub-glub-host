@@ -278,7 +278,7 @@ export class WorldSync {
     const layout = await this.layout()
     const files = await holdSaves(async () => {
       const live = await listLayoutFiles(layout)
-      const staged = await stageFiles(findPushCandidates(live, cache, remote.blobs), this.paths.staging)
+      const staged = await stageFiles(findPushCandidates(live, cache, remote.blobs), this.paths.staging, signal)
       return new Map([...live, ...staged])
     })
     const commit = await this.push(files, SNAPSHOT_COMMIT_TITLE, state, signal)

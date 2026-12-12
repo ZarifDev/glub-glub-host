@@ -215,7 +215,7 @@ export class PlaySession {
     for (let hosting = this.hosting; hosting; hosting = this.hosting) {
       hosting.isStopRequested = true
       this.publish('stopping')
-      await hosting.server.stop(SERVER_STOP_TIMEOUT_MS)
+      await timed('parar o Java', () => hosting.server.stop(SERVER_STOP_TIMEOUT_MS))
       await hosting.finished
     }
     const sending = this.sending
@@ -313,7 +313,7 @@ export class PlaySession {
     if (event.kind === 'left') this.players.delete(event.playerName)
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
     if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
-    if (event.kind === 'ready' && this.hosting) console.info(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de iniciar o Java`)
+    if (event.kind === 'ready' && this.hosting) console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de iniciar o Java`)
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
   }
@@ -414,7 +414,7 @@ export class PlaySession {
 
   private async sendOnce(run: SendRun): Promise<SendOutcome> {
     try {
-      await this.worldSync.pushFinal(run.abort.signal)
+      await timed('enviar o mundo', () => this.worldSync.pushFinal(run.abort.signal))
       await this.lease.release()
       return { kind: 'sent' }
     } catch (error) {
