@@ -6,7 +6,7 @@ import { ErrorMessage } from '../error-message/ErrorMessage'
 import './network-fields.css'
 import { NetworkRow } from './NetworkRow'
 
-const HIDDEN_PASSWORD = '••••••'
+const HIDDEN_CHARACTER = '•'
 const NO_NETWORK_LABEL = 'Sem rede'
 
 type NetworkField = 'network' | 'password'
@@ -24,7 +24,7 @@ export function NetworkFields({ group, isEditable, onSaved }: NetworkFieldsProps
 
   const rows = [
     { field: 'network', label: 'Rede', value: group.radminNetwork, shown: group.radminNetwork || NO_NETWORK_LABEL },
-    { field: 'password', label: 'Senha', value: group.radminPassword, shown: group.radminPassword && HIDDEN_PASSWORD }
+    { field: 'password', label: 'Senha', value: group.radminPassword, shown: HIDDEN_CHARACTER.repeat(group.radminPassword.length) }
   ] as const
 
   const edit = (field: NetworkField, value: string) => {

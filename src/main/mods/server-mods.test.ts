@@ -38,6 +38,6 @@ describe('pickServerMods', () => {
 
   it('reads what a Fabric mod declares', () => {
     const declared = parseFabricMetadata('{"id":"sodium","environment":"client","depends":{"fabricloader":"*"}}')
-    expect(declared).toEqual({ provides: ['sodium'], requiresOnServer: ['fabricloader'], isClientOnly: true })
+    expect(declared).toEqual({ provides: ['sodium'], requiresOnServer: ['fabricloader'], requires: ['fabricloader'], isClientOnly: true })
   })
 })

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HostLock } from '../../shared/contract'
 import { GitHubClient } from '../github/client'
-import { HostLease, isLockHeld, LOCK_STALE_AFTER_MS } from './host-lease'
+import { HostLease, isLockHeld, LOCK_STALE_AFTER_MS, UNSENT_WORLD_GRACE_MS } from './host-lease'
 
 const githubNow = new Date('2026-01-01T12:00:00Z')
 const credentials = { token: 't', onUnauthorized: () => undefined }
@@ -22,10 +22,11 @@ afterEach(() => {
 })
 
 describe('isLockHeld', () => {
-  it('expires an old heartbeat unless the world is still owed', () => {
+  it('expires an old heartbeat, giving an owed world longer', () => {
     expect(isLockHeld(lockAt(ago(LOCK_STALE_AFTER_MS)), githubNow)).toBe(true)
     expect(isLockHeld(lockAt(ago(LOCK_STALE_AFTER_MS + 1)), githubNow)).toBe(false)
-    expect(isLockHeld(lockAt(ago(LOCK_STALE_AFTER_MS * 10), true), githubNow)).toBe(true)
+    expect(isLockHeld(lockAt(ago(UNSENT_WORLD_GRACE_MS), true), githubNow)).toBe(true)
+    expect(isLockHeld(lockAt(ago(UNSENT_WORLD_GRACE_MS + 1), true), githubNow)).toBe(false)
   })
 })
 

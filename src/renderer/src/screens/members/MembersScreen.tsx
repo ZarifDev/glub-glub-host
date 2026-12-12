@@ -16,8 +16,8 @@ import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 import { MemberDetailScreen } from './MemberDetailScreen'
 
-const memberStatus = ({ isOwner, permission, isOnline }: GroupMember): string =>
-  [isOwner ? 'Dono' : permission === 'admin' ? 'Admin' : undefined, isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')
+const memberStatus = ({ isOwner, isOperator, isOnline }: GroupMember): string =>
+  [isOwner ? 'Dono' : isOperator ? 'Operador' : undefined, isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')
 
 interface MembersScreenProps {
   isOwner: boolean
@@ -63,16 +63,16 @@ export function MembersScreen({ isOwner, isSessionActive, onLeftGroup, onBack }:
                 isOwner && !member.isOwner ? (
                   <ActionRow
                     key={member.login}
-                    leading={<Avatar login={member.login} />}
-                    label={member.login}
+                    leading={<Avatar login={member.login} nick={member.playerName} photo={member.photo} isGitHubPhoto={member.isGitHubPhoto} />}
+                    label={member.playerName ?? member.login}
                     detail={memberStatus(member)}
                     onClick={() => setSelectedLogin(member.login)}
                   />
                 ) : (
                   <InfoRow
                     key={member.login}
-                    leading={<Avatar login={member.login} />}
-                    label={member.login}
+                    leading={<Avatar login={member.login} nick={member.playerName} photo={member.photo} isGitHubPhoto={member.isGitHubPhoto} />}
+                    label={member.playerName ?? member.login}
                     value={memberStatus(member)}
                     valueTone={member.isOnline ? 'success' : 'muted'}
                   />

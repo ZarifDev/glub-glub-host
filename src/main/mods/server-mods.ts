@@ -1,14 +1,15 @@
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { ModFile } from '../../shared/contract'
+import type { ModFile, ModLoader } from '../../shared/contract'
 import { runConcurrently } from '../storage/run-concurrently'
 import { WINDOWS_TAR } from './pack-archive'
+import { readZipEntry } from './zip-entry'
 
 const execFileAsync = promisify(execFile)
 
-const FORGE_METADATA = 'META-INF/mods.toml'
-const FABRIC_METADATA = 'fabric.mod.json'
+/** Where each loader's mods say what they are. */
+export const METADATA_ENTRIES: Record<ModLoader, string> = { forge: 'META-INF/mods.toml', fabric: 'fabric.mod.json' }
 const EVERY_CLASS = '*.class'
 // A network channel or new game content has to exist on both ends, whatever the mod's page says about it.
 const SHARED_WITH_SERVER =
@@ -20,10 +21,14 @@ export type ReadJarEntry = (jar: string, entry: string) => Promise<string>
 export interface ModMetadata {
   provides: string[]
   requiresOnServer: string[]
+  /** Everything mandatory, whichever side asks for it. */
+  requires: string[]
+  minecraftRange?: string
+  title?: string
   isClientOnly: boolean
 }
 
-const NO_METADATA: ModMetadata = { provides: [], requiresOnServer: [], isClientOnly: false }
+const NO_METADATA: ModMetadata = { provides: [], requiresOnServer: [], requires: [], isClientOnly: false }
 
 const valueOf = (block: string, key: string): string | undefined =>
   new RegExp(`^\\s*${key}\\s*=\\s*["']?([\\w-]+)`, 'm').exec(block)?.[1]
@@ -31,15 +36,19 @@ const valueOf = (block: string, key: string): string | undefined =>
 export function parseForgeMetadata(toml: string): ModMetadata {
   const blocks = toml.split(/^\s*(?=\[\[)/m)
   const provides = blocks.filter((block) => block.startsWith('[[mods]]')).flatMap((block) => valueOf(block, 'modId') ?? [])
-  const requiresOnServer = blocks
-    .filter((block) => block.startsWith('[[dependencies.'))
-    .filter((block) => valueOf(block, 'mandatory') === 'true' && valueOf(block, 'side')?.toUpperCase() !== 'CLIENT')
-    .flatMap((block) => valueOf(block, 'modId') ?? [])
-  return { provides, requiresOnServer, isClientOnly: valueOf(toml, 'clientSideOnly') === 'true' }
+  const dependencies = blocks.filter((block) => block.startsWith('[[dependencies.'))
+  const mandatory = dependencies.filter((block) => valueOf(block, 'mandatory') === 'true')
+  const idsOf = (chosen: string[]) => chosen.flatMap((block) => valueOf(block, 'modId') ?? [])
+  const requiresOnServer = idsOf(mandatory.filter((block) => valueOf(block, 'side')?.toUpperCase() !== 'CLIENT'))
+  const minecraft = mandatory.find((block) => valueOf(block, 'modId') === 'minecraft')
+  const minecraftRange = minecraft && /^\s*versionRange\s*=\s*["']([^"']*)["']/m.exec(minecraft)?.[1]
+  // The name ends at the quote that opened it, so an apostrophe inside stays.
+  const title = blocks.filter((block) => block.startsWith('[[mods]]')).flatMap((block) => /^\s*displayName\s*=\s*(["'])(.+?)\1/m.exec(block)?.[2] ?? [])[0]
+  return { title, provides, requiresOnServer, requires: idsOf(mandatory), minecraftRange, isClientOnly: valueOf(toml, 'clientSideOnly') === 'true' }
 }
 
 export function parseFabricMetadata(json: string): ModMetadata {
-  let mod: { id?: string; provides?: string[]; environment?: string; depends?: Record<string, unknown> }
+  let mod: { id?: string; name?: string; provides?: string[]; environment?: string; depends?: Record<string, unknown> }
   try {
     mod = JSON.parse(json)
   } catch (error) {
@@ -48,12 +57,18 @@ export function parseFabricMetadata(json: string): ModMetadata {
     return NO_METADATA
   }
   const provides = [...(mod.id ? [mod.id] : []), ...(mod.provides ?? [])]
-  return { provides, requiresOnServer: Object.keys(mod.depends ?? {}), isClientOnly: mod.environment === 'client' }
+  const depends = Object.keys(mod.depends ?? {})
+  return { title: mod.name, provides, requiresOnServer: depends, requires: depends, isClientOnly: mod.environment === 'client' }
 }
 
 export const jarEntryReader =
   (modsDir: string): ReadJarEntry =>
   async (jar, entry) => {
+    // Only tar takes a pattern; a single file is read without starting it.
+    if (!entry.includes('*')) {
+      const text = await readZipEntry(join(modsDir, jar), entry)
+      if (text !== undefined) return text
+    }
     try {
       const options = { windowsHide: true, maxBuffer: Infinity }
       return (await execFileAsync(WINDOWS_TAR, ['-xOf', join(modsDir, jar), entry], options)).stdout
@@ -65,9 +80,9 @@ export const jarEntryReader =
   }
 
 async function readMetadata(jar: string, read: ReadJarEntry): Promise<ModMetadata> {
-  const toml = await read(jar, FORGE_METADATA)
+  const toml = await read(jar, METADATA_ENTRIES.forge)
   if (toml) return parseForgeMetadata(toml)
-  const json = await read(jar, FABRIC_METADATA)
+  const json = await read(jar, METADATA_ENTRIES.fabric)
   return json ? parseFabricMetadata(json) : NO_METADATA
 }
 

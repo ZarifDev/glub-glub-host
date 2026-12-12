@@ -1,0 +1,35 @@
+.confirm-dialog {
+  -webkit-app-region: no-drag;
+  width: var(--size-dialog);
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--surface-menu);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  white-space: normal;
+}
+
+.confirm-dialog::backdrop {
+  background: var(--surface-scrim);
+}
+
+/* Covers the dialog, so only a click on the backdrop reaches the dialog itself. */
+.confirm-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+}
+
+.confirm-dialog-title {
+  font-size: var(--font-size-headline);
+  font-weight: var(--font-weight-bold);
+}
+
+.confirm-dialog-warning {
+  color: var(--text-muted);
+  line-height: var(--line-height-message);
+  user-select: text;
+}

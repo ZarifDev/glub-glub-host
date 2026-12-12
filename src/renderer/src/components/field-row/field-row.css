@@ -46,14 +46,66 @@
   color: var(--text-muted);
 }
 
+/* The select fills the control, so the whole box opens it and the list takes its width. */
+.field-row-control:has(select) {
+  padding: 0;
+  background: var(--surface-action-primary);
+}
+
+.field-row select,
+.field-row ::picker(select) {
+  appearance: base-select;
+}
+
 .field-row select {
-  appearance: none;
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  padding: 0 var(--space-xl) 0 var(--space-md);
+  overflow: hidden;
+  border: none;
+  border-radius: inherit;
+  background: transparent;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.field-row select option {
+.field-row select::picker-icon,
+.field-row option::checkmark {
+  display: none;
+}
+
+.field-row ::picker(select) {
+  min-width: anchor-size(width);
+  margin-block: var(--space-xs);
+  padding: var(--space-xs);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-menu);
+  box-shadow: var(--shadow-card);
+}
+
+.field-row option {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--size-field-compact);
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-sm);
   color: var(--text-primary);
-  background: var(--surface-raised);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.field-row option:hover,
+.field-row option:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.field-row option:checked {
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 
 .field-row input[data-mono] {
@@ -61,8 +113,17 @@
 }
 
 .field-row-caret {
-  flex: none;
-  color: var(--text-muted);
+  position: absolute;
+  right: var(--space-md);
+  color: var(--text-primary);
   font-size: var(--size-icon-sm);
   pointer-events: none;
+}
+
+.field-row select:disabled {
+  cursor: default;
+}
+
+.field-row select:disabled + .field-row-caret {
+  visibility: hidden;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { CheckItem, JoinRequest, JoinState, LocalProfile, UpdateState } from '../../../shared/contract'
+import { pictureOf } from '../../../shared/picture'
 import { findActiveGroup } from '../../../shared/world-repo'
 import { ServerLayout } from '../components/server-layout/ServerLayout'
 import { CreateGroupScreen } from '../screens/create-group/CreateGroupScreen'
@@ -8,7 +9,7 @@ import { GroupsScreen } from '../screens/groups/GroupsScreen'
 import { JoinPendingScreen } from '../screens/join-pending/JoinPendingScreen'
 import { JoinWithCodeScreen } from '../screens/join-with-code/JoinWithCodeScreen'
 import { LoginScreen } from '../screens/login/LoginScreen'
-import { MainScreen } from '../screens/main/MainScreen'
+import { MainScreen, type MainView } from '../screens/main/MainScreen'
 import { MinecraftSetupScreen } from '../screens/minecraft-setup/MinecraftSetupScreen'
 import { NicknameScreen } from '../screens/nickname/NicknameScreen'
 import { RadminSetupScreen } from '../screens/radmin-setup/RadminSetupScreen'
@@ -33,12 +34,16 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   const { account } = profile
   const group = findActiveGroup(profile)
   const groupKey = group && `${group.owner}/${group.name}`
+  // The view belongs to the group it was opened in, so switching servers goes back home.
+  const [openedView, setOpenedView] = useState<{ groupKey?: string; view: MainView }>({ view: 'home' })
+  const view = openedView.groupKey === groupKey ? openedView.view : 'home'
+  const setView = (next: MainView) => setOpenedView({ groupKey, view: next })
 
   useEffect(() => setGroupStep(undefined), [groupKey])
 
   if (!profile.hasAcceptedEula) return <WelcomeScreen playerName={profile.playerName} onAccepted={onProfileChanged} />
   if (!account) return <LoginScreen onLoggedIn={onProfileChanged} />
-  if (!profile.playerName) return <NicknameScreen suggestedNickname={account.login} onSaved={onProfileChanged} />
+  if (!profile.playerName) return <NicknameScreen onSaved={onProfileChanged} />
   const isRadminNotInstalled = checks.some((check) => check.id === 'radmin' && check.recovery === 'install-radmin')
   const isMinecraftNotFound = checks.some((check) => check.id === 'minecraft' && check.state === 'missing')
   if (isRadminNotInstalled && !isRadminSetupSkipped) {
@@ -55,6 +60,9 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
     return (
       <ServerLayout
         accountLogin={account.login}
+        playerName={profile.playerName}
+        picture={pictureOf(profile)}
+        onOpenSettings={() => setView('settings')}
         servers={profile.groups}
         activeServer={group}
         onChooseGroupStep={setGroupStep}
@@ -64,7 +72,9 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
           key={groupKey}
           group={group}
           account={account}
-          settings={profile.settings}
+          profile={profile}
+          view={view}
+          onViewChange={setView}
           joinRequests={joinRequests}
           update={update}
           checks={checks}

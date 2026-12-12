@@ -10,7 +10,7 @@ import { MODS_FOLDER } from './pack-folders'
 export type FindLocalMod = (file: ModFile) => Promise<string | undefined>
 
 // Prism keeps the game in `minecraft` or `.minecraft` inside each instance.
-const INSTANCE_GAME_FOLDERS = ['minecraft', '.minecraft']
+export const INSTANCE_GAME_FOLDERS = ['minecraft', '.minecraft']
 
 async function listFolders(parent: string): Promise<string[]> {
   try {

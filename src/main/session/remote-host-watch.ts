@@ -25,7 +25,7 @@ export interface RemoteHostWatchDeps {
   onChange(view: RemoteHostView | undefined): void
 }
 
-/** Shows who hosts while this app is not hosting itself, from app start until the user presses Jogar. */
+/** Shows who hosts while this app is not hosting itself, from app start until the user opens the server. */
 export class RemoteHostWatch {
   private timer?: NodeJS.Timeout
   private isRefreshing = false

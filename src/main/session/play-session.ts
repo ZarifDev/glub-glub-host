@@ -397,7 +397,7 @@ export class PlaySession {
     const startedAt = Date.now()
     let isLockMarked = false
     for (let attempt = 1; ; attempt++) {
-      run.attempt = this.sendOnce(run)
+      run.attempt = this.sendOnce(run, attempt > 1)
       const outcome = await run.attempt
       if (outcome.kind === 'sent') return this.endSending(run, afterwards)
       // A server that ended before creating the world has nothing to send: only its crash, if any, is news.
@@ -414,8 +414,11 @@ export class PlaySession {
     }
   }
 
-  private async sendOnce(run: SendRun): Promise<SendOutcome> {
+  private async sendOnce(run: SendRun, isRetry: boolean): Promise<SendOutcome> {
     try {
+      // After a failure this PC may have been away long enough for someone else to take over.
+      if (isRetry && !(await this.lease.renew())) this.onLeaseLost()
+      run.abort.signal.throwIfAborted()
       await timed('enviar o mundo', () => this.worldSync.pushFinal(run.abort.signal))
       await this.lease.release()
       return { kind: 'sent' }

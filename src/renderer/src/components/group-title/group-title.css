@@ -1,0 +1,36 @@
+.group-title-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: 100%;
+  min-height: var(--size-row);
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.group-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group-title-pencil {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--size-icon-sm);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.group-title-button:hover .group-title-pencil,
+.group-title-button:focus-visible .group-title-pencil {
+  opacity: 1;
+}
+
+.group-title-input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}

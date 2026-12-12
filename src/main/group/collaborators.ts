@@ -1,10 +1,10 @@
-import type { GroupMember, MemberPermission, PendingInvite, WorldRepo } from '../../shared/contract'
+import type { GroupMember, PendingInvite, WorldRepo } from '../../shared/contract'
 import { isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, hasStatus, type GitHubCredentials } from '../github/client'
 import { HttpStatus } from '../github/http-status'
 import { fetchRepoSummary, type RepoSummary } from '../github/repo-summary'
 
-const MEMBER_PERMISSION: MemberPermission = 'push'
+const MEMBER_PERMISSION = 'push'
 const INVITATIONS_PER_PAGE = 100
 const COLLABORATORS_PER_PAGE = 100
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode aceitar'
@@ -17,7 +17,6 @@ interface RepositoryInvitation {
 
 interface Collaborator {
   login: string
-  permissions?: { admin?: boolean }
 }
 
 interface SentInvitation {
@@ -27,16 +26,14 @@ interface SentInvitation {
   expired?: boolean
 }
 
-export type MemberSummary = Omit<GroupMember, 'isOnline' | 'playerName'>
+export type MemberSummary = Omit<GroupMember, 'isOnline' | 'playerName' | 'isOperator'>
 
 export async function listMembers(repo: WorldRepo, credentials: GitHubCredentials): Promise<MemberSummary[]> {
   const client = GitHubClient.forRepo(repo, credentials)
   const members: MemberSummary[] = []
   for (let page = 1; ; page++) {
     const batch = await client.requestJson<Collaborator[]>('GET', `/collaborators?per_page=${COLLABORATORS_PER_PAGE}&page=${page}`)
-    for (const { login, permissions } of batch) {
-      members.push({ login, isOwner: isOwnedBy(repo, login), permission: permissions?.admin ? 'admin' : MEMBER_PERMISSION })
-    }
+    for (const { login } of batch) members.push({ login, isOwner: isOwnedBy(repo, login) })
     if (batch.length < COLLABORATORS_PER_PAGE) return members
   }
 }
@@ -62,15 +59,10 @@ export async function reinvite(repo: WorldRepo, credentials: GitHubCredentials, 
   await addMember(repo, credentials, login)
 }
 
-export async function addMember(
-  repo: WorldRepo,
-  credentials: GitHubCredentials,
-  login: string,
-  permission: MemberPermission = MEMBER_PERMISSION
-): Promise<void> {
+export async function addMember(repo: WorldRepo, credentials: GitHubCredentials, login: string): Promise<void> {
   try {
     await GitHubClient.forRepo(repo, credentials).requestJson('PUT', `/collaborators/${encodeURIComponent(login)}`, {
-      body: { permission }
+      body: { permission: MEMBER_PERMISSION }
     })
   } catch (error) {
     if (hasStatus(error, HttpStatus.forbidden)) throw new Error(OWNER_ONLY_MESSAGE, { cause: error })

@@ -79,6 +79,10 @@ input.network-row-value:focus-visible {
   color: var(--accent);
 }
 
+.network-row-action.tone-danger:hover:not(:disabled) {
+  color: var(--danger-hover);
+}
+
 .network-row-action:disabled {
   opacity: var(--opacity-disabled);
 }

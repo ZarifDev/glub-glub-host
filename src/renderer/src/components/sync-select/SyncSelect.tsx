@@ -6,7 +6,6 @@ import { useAsyncAction } from '../../hooks/use-async-action'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { SelectRow } from '../select-row/SelectRow'
 import { describeSync } from '../server-status/describe-sync'
-import './sync-select.css'
 
 const DISABLED_VALUE = 'disabled'
 
@@ -31,7 +30,7 @@ export function SyncSelect({ settings, status }: SyncSelectProps) {
     })
 
   return (
-    <div className="sync-select">
+    <div>
       <SelectRow
         label={view?.label ?? 'Sincronização'}
         value={settings.isAutoSyncEnabled ? String(settings.syncIntervalMinutes) : DISABLED_VALUE}

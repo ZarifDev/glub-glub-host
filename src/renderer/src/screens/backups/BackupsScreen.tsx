@@ -2,11 +2,11 @@ import { faBoxArchive, faHardDrive } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { BackupEntry } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
-import { ConfirmAction } from '../../components/confirm-action/ConfirmAction'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { InfoRow } from '../../components/info-row/InfoRow'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { LoadedContent } from '../../components/loaded-content/LoadedContent'
+import { RemovableRow } from '../../components/removable-row/RemovableRow'
 import { Screen } from '../../components/screen/Screen'
 import { StatePanel } from '../../components/state-panel/StatePanel'
 import { formatMegabytes } from '../../format/format-bytes'
@@ -42,16 +42,16 @@ export function BackupsScreen({ onBack }: { onBack: () => void }) {
               {local.length > 0 && (
                 <ListGroup title="Neste PC">
                   {local.map((backup) => (
-                    <ConfirmAction
+                    <RemovableRow
                       key={backup.name}
-                      label={backupLabel(backup)}
+                      name={backupLabel(backup)}
                       detail={backupSize(backup)}
                       icon={faHardDrive}
-                      iconTone="muted"
+                      tone="muted"
                       warning="O backup é apagado deste PC e não dá para recuperar."
                       confirmLabel="Apagar backup"
                       isDisabled={deletion.isBusy}
-                      onConfirm={() => void remove(backup.name)}
+                      onRemove={() => void remove(backup.name)}
                     />
                   ))}
                 </ListGroup>

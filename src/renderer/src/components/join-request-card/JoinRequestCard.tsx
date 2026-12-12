@@ -13,9 +13,9 @@ export function JoinRequestCard({ request }: { request: JoinRequest }) {
   const answer = (isAccepted: boolean) => run(() => hostApi.answerJoinRequest(request.login, isAccepted))
   return (
     <ListGroup title="Pedido para entrar">
-      <InfoRow leading={<Avatar login={request.login} />} label={request.playerName} value={request.login} />
+      <InfoRow leading={<Avatar login={request.login} nick={request.playerName} />} label={request.playerName} value={request.login} />
       <div className="join-request-answers">
-        <Button label="Recusar" variant="secondary" isDisabled={isBusy} onClick={() => void answer(false)} />
+        <Button label="Recusar" variant="danger-secondary" isDisabled={isBusy} onClick={() => void answer(false)} />
         <Button label="Aceitar" isDisabled={isBusy} onClick={() => void answer(true)} />
       </div>
       <ErrorMessage message={errorMessage} />

@@ -20,8 +20,11 @@
   --size-field: 48px;
   --size-field-compact: 36px;
   --size-activity: 48px;
+  --size-status-detail: 20px;
   --size-control: 52px;
   --size-action-min: 44px;
+  --size-dialog: 320px;
+  --size-invite: calc((var(--size-sidebar) - var(--space-xl) - var(--size-sidebar-gutter)) / 2);
   --size-icon-mark: 8px;
   --size-icon-sm: 14px;
   --stroke-window-icon: 1px;
@@ -29,8 +32,8 @@
   --size-icon-lg: 28px;
   --size-icon-xl: 36px;
   --size-icon-badge: 56px;
-  --size-state-badge: 88px;
-  --size-state-icon: 40px;
+  --size-state-badge: 104px;
+  --size-state-icon: 48px;
   --size-icon-tile: 32px;
   --size-switch-width: 48px;
   --size-switch-height: 28px;
@@ -39,6 +42,8 @@
   --size-outline: 2px;
   --size-avatar: 32px;
   --size-avatar-compact: 24px;
+  --size-avatar-large: 88px;
+  --size-photo-hint: 24px;
   --size-progress: 6px;
   --size-progress-indeterminate: 40%;
   --size-focus-ring: 2px;
@@ -80,6 +85,7 @@
 
   --opacity-disabled: 0.5;
   --opacity-hint: 0.5;
+  --opacity-hover: 0.8;
   --scale-tooltip-hidden: 0.8;
   --scale-pressed: 0.985;
   --duration-fast: 120ms;
@@ -95,8 +101,10 @@
   --surface-hover: rgba(0, 0, 0, 0.05);
   --surface-pressed: rgba(0, 0, 0, 0.1);
   --surface-track: rgba(120, 120, 128, 0.2);
+  --surface-scrim: rgba(0, 0, 0, 0.5);
   --surface-info: rgba(120, 120, 128, 0.1);
   --surface-field: rgba(255, 255, 255, 0.95);
+  --surface-menu: #ffffff;
   --surface-switch-knob: #ffffff;
   --surface-window: #e6e5eb;
   --surface-stage: #f4f3f8;
@@ -107,11 +115,9 @@
   --text-on-accent: #ffffff;
   --accent: #007aff;
   --accent-hover: #0a6fe0;
-  --accent-soft: rgba(0, 122, 255, 0.12);
   --success: #28a745;
-  --success-soft: rgba(40, 167, 69, 0.14);
+  --success-hover: #218838;
   --warning: #e08a00;
-  --warning-soft: rgba(224, 138, 0, 0.14);
   --danger: #ff3b30;
   --danger-hover: #e0261b;
   --danger-soft: rgba(255, 59, 48, 0.12);
@@ -126,6 +132,7 @@
     --surface-track: rgba(235, 235, 245, 0.18);
     --surface-info: rgba(235, 235, 245, 0.07);
     --surface-field: rgba(0, 0, 0, 0.3);
+    --surface-menu: #2e2b35;
     --surface-window: #1a171c;
     --surface-stage: #232128;
     --surface-action-primary: #3c3946;
@@ -134,11 +141,9 @@
     --text-muted: rgba(235, 235, 245, 0.6);
     --accent: #0a84ff;
     --accent-hover: #3b9bff;
-    --accent-soft: rgba(10, 132, 255, 0.2);
     --success: #30d158;
-    --success-soft: rgba(48, 209, 88, 0.18);
+    --success-hover: #2ab84e;
     --warning: #ff9f0a;
-    --warning-soft: rgba(255, 159, 10, 0.18);
     --danger: #ff453a;
     --danger-hover: #ff6b61;
     --danger-soft: rgba(255, 69, 58, 0.18);

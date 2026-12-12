@@ -6,11 +6,8 @@ const WIDGET_API = 'https://api.cfwidget.com/minecraft/modpacks/'
 const ARCHIVE_CDN = 'https://mediafilez.forgecdn.net/files'
 const MOD_MAVEN = 'https://www.cursemaven.com/curse/maven'
 const FILE_ID_GROUP_SIZE = 1000
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*$/i
-const MODPACK_PAGE_PATTERN = /curseforge\.com\/minecraft\/modpacks\/([a-z0-9-]+)/i
 const MANIFEST_FILE = 'manifest.json'
 export const OVERRIDES_FOLDER = 'overrides'
-const INVALID_LINK_MESSAGE = 'Link do modpack inválido'
 const PACK_NOT_FOUND_MESSAGE = 'Modpack não encontrado no CurseForge'
 const UNSUPPORTED_LOADER_MESSAGE = 'O pack não usa Forge nem Fabric'
 const INVALID_MANIFEST_MESSAGE = 'Lista do pack inválida'
@@ -22,6 +19,8 @@ export interface PackRelease {
 }
 
 export interface PackManifest {
+  name?: string
+  version?: string
   loader: ModLoader
   loaderVersion: string
   minecraftVersion: string
@@ -29,28 +28,35 @@ export interface PackManifest {
 }
 
 interface WidgetResponse {
+  title?: string
   download?: { id: number; name: string }
 }
 
+export interface CurseForgePack {
+  title: string
+  latest: PackRelease
+}
+
 interface RawManifest {
+  name?: string
+  version?: string
   minecraft: { version: string; modLoaders: { id: string; primary?: boolean }[] }
   files: { projectID: number; fileID: number }[]
 }
 
-/** Accepts the pack's page address or only the name in it. */
-export function parsePackSlug(input: string): string {
-  const typed = input.trim()
-  const slug = MODPACK_PAGE_PATTERN.exec(typed)?.[1] ?? typed
-  if (!SLUG_PATTERN.test(slug)) throw new Error(INVALID_LINK_MESSAGE)
-  return slug.toLowerCase()
+/** Undefined when CurseForge has no modpack under this name. */
+export async function findCurseForgePack(slug: string, signal?: AbortSignal): Promise<CurseForgePack | undefined> {
+  const response = await fetch(WIDGET_API + encodeURIComponent(slug), { signal })
+  if (!response.ok) return undefined
+  const { title, download } = (await response.json()) as WidgetResponse
+  if (!title || !download) return undefined
+  return { title, latest: { fileId: download.id, fileName: download.name } }
 }
 
 export async function findLatestRelease(slug: string, signal?: AbortSignal): Promise<PackRelease> {
-  const response = await fetch(WIDGET_API + encodeURIComponent(slug), { signal })
-  if (!response.ok) throw new Error(PACK_NOT_FOUND_MESSAGE)
-  const { download } = (await response.json()) as WidgetResponse
-  if (!download) throw new Error(PACK_NOT_FOUND_MESSAGE)
-  return { fileId: download.id, fileName: download.name }
+  const pack = await findCurseForgePack(slug, signal)
+  if (!pack) throw new Error(PACK_NOT_FOUND_MESSAGE)
+  return pack.latest
 }
 
 export const packArchiveUrl = ({ fileId, fileName }: PackRelease): string =>
@@ -72,6 +78,8 @@ export function parseManifest(json: string): PackManifest {
   const isValid = LOADER_VERSION_PATTERN.test(loaderVersion) && raw.files.every((file) => Number.isSafeInteger(file.projectID) && Number.isSafeInteger(file.fileID))
   if (!isValid) throw new Error(INVALID_MANIFEST_MESSAGE)
   return {
+    name: raw.name,
+    version: raw.version,
     loader: loaderName,
     loaderVersion,
     minecraftVersion: raw.minecraft.version,

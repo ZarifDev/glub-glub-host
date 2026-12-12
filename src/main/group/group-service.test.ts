@@ -8,7 +8,7 @@ vi.mock('./collaborators', () => ({ listMembers: vi.fn() }))
 
 const group = (name: string, radminNetwork: string): Group => ({ owner: 'dono', name, radminNetwork, radminPassword: 'senha' })
 
-const EXISTING_MEMBER = { login: 'amigo', isOwner: false, permission: 'push' } as const
+const EXISTING_MEMBER = { login: 'amigo', isOwner: false, isOperator: false } as const
 
 function setUp(groups: Group[], hasLeft: boolean) {
   let profile: LocalProfile = {
@@ -56,7 +56,7 @@ describe('leaving a group', () => {
 })
 
 describe('listing members', () => {
-  const members = [{ login: 'dono', isOwner: true, permission: 'admin' as const }, EXISTING_MEMBER]
+  const members = [{ login: 'dono', isOwner: true, isOperator: false }, EXISTING_MEMBER]
   const onlineLogins = (list: { login: string; isOnline: boolean }[]) => list.filter((member) => member.isOnline).map((member) => member.login)
 
   it('counts the account as online in the active group', async () => {

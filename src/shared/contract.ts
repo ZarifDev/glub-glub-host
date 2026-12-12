@@ -10,6 +10,8 @@ export interface Group extends WorldRepo {
   worldFolder?: string
   /** Mirrors the group settings, so the world is looked for in the right place before GitHub answers. */
   hasMods?: boolean
+  /** Mirrors the group settings. */
+  operators?: string[]
   /** Owner's PC only: the modpack folder the published mods come from, kept in step with it. */
   modsSource?: ModsSource
 }
@@ -24,6 +26,10 @@ export interface FolderModsSource {
   loader: ModLoader
   /** What the folder looked like when it was last published. */
   signature: string
+}
+
+export interface ModsUpdate {
+  version: string
 }
 
 export interface CurseForgeModsSource {
@@ -42,9 +48,17 @@ export interface ModDownload {
 export interface ModFile extends ModDownload {
   name: string
   isClientOnly: boolean
+  /** Put in by the owner on top of the pack; kept when the pack updates. */
+  isAdded?: boolean
+  /** The name the mod gives itself. */
+  title?: string
+  /** A library that came only because an added mod needs it. */
+  isDependency?: boolean
 }
 
 export interface ModPack {
+  /** The pack's name and version, as the launcher or CurseForge calls it. */
+  name?: string
   loader: ModLoader
   loaderVersion: string
   files: ModFile[]
@@ -59,6 +73,8 @@ export interface GroupSettings {
   radminPassword: string
   /** Same on every host, or player UUIDs (inventories) change between hosts. Missing means true. */
   isOnlineMode?: boolean
+  /** Logins the owner lets change mods, version and world, in lower case. */
+  operators?: string[]
 }
 
 export interface HostLock {
@@ -190,8 +206,19 @@ export interface LocalSettings {
   syncIntervalMinutes: number
 }
 
+export type PhotoSource = 'skin' | 'github' | 'custom'
+
+/** Without either field the Minecraft skin is shown. */
+export interface Picture {
+  photo?: string
+  isGitHubPhoto?: boolean
+}
+
 export interface LocalProfile {
   playerName: string
+  /** Image chosen in the app, kept while another source is in use. */
+  photo?: string
+  photoSource?: PhotoSource
   hasAcceptedEula: boolean
   account?: GitHubAccount
   groups: Group[]
@@ -199,15 +226,15 @@ export interface LocalProfile {
   settings: LocalSettings
 }
 
-export type MemberPermission = 'push' | 'admin'
-
 export interface GroupMember {
   login: string
   isOwner: boolean
-  permission: MemberPermission
+  isOperator: boolean
   isOnline: boolean
   /** Nickname the member's app announces on the Radmin network; it is what the game shows, and it can differ from the login. */
   playerName?: string
+  photo?: string
+  isGitHubPhoto?: boolean
 }
 
 export interface PendingInvite {
@@ -219,10 +246,20 @@ export interface PendingInvite {
 export interface GroupInfo {
   minecraftVersion: string
   isOnlineMode: boolean
-  mods?: { loader: ModLoader; count: number }
+  /** `count` is the pack's own mods; the ones added one by one are listed apart. */
+  mods?: { name?: string; count: number; added: { name: string; fileName: string; sha1: string }[] }
   owner: string
-  /** GitHub only sets collaborator permissions on organization repositories. */
-  canChangePermissions: boolean
+}
+
+export interface InstalledPack {
+  folder: string
+  name: string
+}
+
+export interface PcMod {
+  path: string
+  name: string
+  fileName: string
 }
 
 export type BackupLocation = 'local' | 'github'
@@ -259,6 +296,8 @@ export interface WindowState {
 export interface GlubGlubHostApi {
   getProfile(): Promise<LocalProfile>
   saveProfile(profile: Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>): Promise<void>
+  choosePhoto(): Promise<void>
+  setPhotoSource(source: PhotoSource): Promise<void>
   startLogin(): Promise<DeviceLogin>
   finishLogin(): Promise<GitHubAccount>
   cancelLogin(): Promise<void>
@@ -277,9 +316,19 @@ export interface GlubGlubHostApi {
   removeMember(login: string): Promise<void>
   replaceWorld(folder: string): Promise<void>
   deleteWorld(): Promise<void>
-  publishMods(folder: string, loader: ModLoader): Promise<void>
-  followModpack(link: string): Promise<void>
-  removeMods(): Promise<void>
+  publishMods(folder: string): Promise<void>
+  /** Undefined when the group already has what its source offers. */
+  checkModsUpdate(): Promise<ModsUpdate | undefined>
+  updateMods(): Promise<void>
+  removePack(): Promise<void>
+  /** Modpacks the launchers have installed on this PC. */
+  listInstalledPacks(): Promise<InstalledPack[]>
+  /** Mods on this PC the group could add: same loader and Minecraft, outside the pack. */
+  listPcMods(): Promise<PcMod[]>
+  /** Jars or modpack zips; empty when the dialog is cancelled. */
+  pickModFiles(): Promise<string[]>
+  addMods(paths: string[]): Promise<void>
+  removeAddedMod(sha1: string): Promise<void>
   /** Without a repo, the active group. */
   listMembers(repo?: WorldRepo): Promise<GroupMember[]>
   getGroupInfo(repo?: WorldRepo): Promise<GroupInfo>
@@ -288,12 +337,11 @@ export interface GlubGlubHostApi {
   addMember(login: string): Promise<void>
   listInvites(): Promise<PendingInvite[]>
   reinvite(login: string): Promise<void>
-  setMemberPermission(login: string, permission: MemberPermission): Promise<void>
+  setOperator(login: string, isOperator: boolean): Promise<void>
   setMinecraftVersion(version: string): Promise<void>
   setOnlineMode(isOnlineMode: boolean): Promise<void>
   listBackups(): Promise<BackupEntry[]>
   deleteLocalBackup(name: string): Promise<void>
-  forceReleaseLock(): Promise<void>
   cancelTransfer(): Promise<void>
   setAutoSync(isEnabled: boolean): Promise<void>
   setOpensAtLogin(opensAtLogin: boolean): Promise<void>

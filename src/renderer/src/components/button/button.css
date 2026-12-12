@@ -39,6 +39,15 @@
   background: var(--accent-hover);
 }
 
+.button[data-variant='success'] {
+  background: var(--success);
+  color: var(--text-on-accent);
+}
+
+.button[data-variant='success']:hover:not(:disabled) {
+  background: var(--success-hover);
+}
+
 .button[data-variant='secondary'] {
   box-shadow: inset 0 0 0 var(--size-border) var(--accent);
   color: var(--accent);

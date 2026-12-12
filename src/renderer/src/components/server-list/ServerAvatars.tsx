@@ -18,7 +18,7 @@ export function ServerAvatars({ members, loginsInGame }: ServerAvatarsProps) {
     <span className="server-avatars">
       {visible.map((member, index) => (
         <span key={member.login} className="server-avatar" style={{ zIndex: visible.length - index }} data-in-game={isInGame(member) || undefined}>
-          <Avatar login={member.login} isCompact />
+          <Avatar login={member.login} nick={member.playerName} photo={member.photo} isGitHubPhoto={member.isGitHubPhoto} size="compact" />
         </span>
       ))}
       {hiddenCount > 0 && <span className="server-avatar server-avatar-overflow">+{hiddenCount}</span>}

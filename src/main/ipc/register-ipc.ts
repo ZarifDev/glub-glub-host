@@ -1,15 +1,17 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, LocalProfile, MemberPermission, ModLoader, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, LocalProfile, PhotoSource, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
+import { pickPhoto } from '../account/pick-photo'
 import type { ProfileStore } from '../account/profile-store'
 import { getServerDir } from '../app/app-paths'
 import type { AutoUpdate } from '../app/auto-update'
 import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
+import { listInstalledPacks } from '../mods/installed-packs'
 import type { SessionController } from '../session/session-controller'
 import { changeAutoSync, changeBackupLimit, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
 import { runChecks } from '../setup/checks'
@@ -67,6 +69,12 @@ async function pickFolder(window: BrowserWindow | undefined): Promise<string | u
   return result.canceled ? undefined : result.filePaths[0]
 }
 
+async function pickModFiles(window: BrowserWindow | undefined): Promise<string[]> {
+  const options = { properties: ['openFile' as const, 'multiSelections' as const], filters: [{ name: 'Mod ou modpack', extensions: ['jar', 'zip'] }] }
+  const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+  return result.canceled ? [] : result.filePaths
+}
+
 async function pickMinecraftFolder({ getWindow, profiles, sessions, hasUnsentWorld }: IpcDeps): Promise<void> {
   sessions.assertIdle()
   const picked = await pickFolder(getWindow())
@@ -79,6 +87,15 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.saveProfile, async (_event, settings: ProfileSettings) => {
     const { playerName, hasAcceptedEula } = settings
     await profiles.update((profile) => ({ ...profile, playerName, hasAcceptedEula }))
+  })
+
+  ipcMain.handle(IpcChannel.setPhotoSource, async (_event, photoSource: PhotoSource) => {
+    await profiles.update((profile) => ({ ...profile, photoSource }))
+  })
+
+  ipcMain.handle(IpcChannel.choosePhoto, async () => {
+    const photo = await pickPhoto(getWindow())
+    if (photo) await profiles.update((profile) => ({ ...profile, photo, photoSource: 'custom' }))
   })
 
   ipcMain.handle(IpcChannel.startLogin, () => loginFlow.start())
@@ -102,18 +119,30 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.removeMember, (_event, login: string) => groups.removeMember(login))
   ipcMain.handle(IpcChannel.replaceWorld, (_event, folder: string) => groups.replaceWorld(folder))
   ipcMain.handle(IpcChannel.deleteWorld, () => groups.deleteWorld())
-  ipcMain.handle(IpcChannel.publishMods, async (_event, folder: string, loader: ModLoader) => {
-    await groups.publishMods(folder, loader)
+  ipcMain.handle(IpcChannel.publishMods, async (_event, folder: string) => {
+    await groups.publishMods(folder)
     sessions.wakeSync()
   })
-  ipcMain.handle(IpcChannel.followModpack, async (_event, link: string) => {
-    await groups.followModpack(link)
+  ipcMain.handle(IpcChannel.checkModsUpdate, () => groups.checkModsUpdate())
+  ipcMain.handle(IpcChannel.updateMods, async () => {
+    await groups.updateMods()
     sessions.wakeSync()
   })
-  ipcMain.handle(IpcChannel.removeMods, async () => {
-    await groups.removeMods()
+  ipcMain.handle(IpcChannel.pickModFiles, () => pickModFiles(getWindow()))
+  ipcMain.handle(IpcChannel.addMods, async (_event, paths: string[]) => {
+    await groups.addMods(paths)
     sessions.wakeSync()
   })
+  ipcMain.handle(IpcChannel.removeAddedMod, async (_event, sha1: string) => {
+    await groups.removeAddedMod(sha1)
+    sessions.wakeSync()
+  })
+  ipcMain.handle(IpcChannel.removePack, async () => {
+    await groups.removePack()
+    sessions.wakeSync()
+  })
+  ipcMain.handle(IpcChannel.listInstalledPacks, () => listInstalledPacks())
+  ipcMain.handle(IpcChannel.listPcMods, () => groups.listPcMods())
   ipcMain.handle(IpcChannel.listMembers, (_event, repo?: WorldRepo) => groups.listMembers(repo))
   ipcMain.handle(IpcChannel.getGroupInfo, (_event, repo?: WorldRepo) => groups.getGroupInfo(repo))
   ipcMain.handle(IpcChannel.joinRadmin, () => groups.joinRadmin())
@@ -124,14 +153,11 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.addMember, (_event, login: string) => groups.addMember(login))
   ipcMain.handle(IpcChannel.listInvites, () => groups.listInvites())
   ipcMain.handle(IpcChannel.reinvite, (_event, login: string) => groups.reinvite(login))
-  ipcMain.handle(IpcChannel.setMemberPermission, (_event, login: string, permission: MemberPermission) =>
-    groups.setMemberPermission(login, permission)
-  )
+  ipcMain.handle(IpcChannel.setOperator, (_event, login: string, isOperator: boolean) => groups.setOperator(login, isOperator))
   ipcMain.handle(IpcChannel.setMinecraftVersion, (_event, version: string) => groups.setMinecraftVersion(version))
   ipcMain.handle(IpcChannel.setOnlineMode, (_event, isOnlineMode: boolean) => groups.setOnlineMode(isOnlineMode))
   ipcMain.handle(IpcChannel.listBackups, () => groups.listBackups())
   ipcMain.handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
-  ipcMain.handle(IpcChannel.forceReleaseLock, () => groups.forceReleaseLock())
 
   ipcMain.handle(IpcChannel.runChecks, () => runChecks(() => deps.worldLocation.findSavesDir()))
   ipcMain.handle(IpcChannel.play, () => sessions.play())

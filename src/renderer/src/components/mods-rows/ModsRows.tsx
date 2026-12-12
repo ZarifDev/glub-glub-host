@@ -1,101 +1,94 @@
-import { faFileArrowUp, faLink, faTrash } from '@fortawesome/free-solid-svg-icons'
-import { useState } from 'react'
-import type { GroupInfo, ModLoader } from '../../../../shared/contract'
-import { hostApi } from '../../app/glub-glub-host'
-import { useAsyncAction } from '../../hooks/use-async-action'
-import { useLoadedValue } from '../../hooks/use-loaded-value'
-import { useSubscription } from '../../hooks/use-subscription'
+import { faCheck, faCubes, faPlus, faPuzzlePiece } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { GroupInfoState } from '../../hooks/use-group-info'
+import { useGroupMods } from '../../hooks/use-group-mods'
 import { ActionRow } from '../action-row/ActionRow'
-import { ConfirmAction } from '../confirm-action/ConfirmAction'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { InfoRow } from '../info-row/InfoRow'
 import { ListGroup } from '../list-group/ListGroup'
-import { SelectRow } from '../select-row/SelectRow'
-import { TextFieldRow } from '../text-field-row/TextFieldRow'
-import { TransferSlot } from '../transfer-bar/TransferSlot'
+import { RemovableRow } from '../removable-row/RemovableRow'
+import { Spinner } from '../spinner/Spinner'
+import { TransferBar } from '../transfer-bar/TransferBar'
 
-const LOADER_OPTIONS: { value: ModLoader; label: string }[] = [
-  { value: 'forge', label: 'Forge' },
-  { value: 'fabric', label: 'Fabric' }
-]
+const UNNAMED_PACK_LABEL = 'Modpack'
+const SENDING_LABEL = 'Enviando'
 
-const loadGroupInfo = () => hostApi.getGroupInfo()
-
-const describeMods = (mods: GroupInfo['mods']): string =>
-  mods ? `${mods.count} · ${LOADER_OPTIONS.find((option) => option.value === mods.loader)?.label}` : 'Nenhum'
+const SentMark = () => (
+  <span className="tone-success">
+    <FontAwesomeIcon icon={faCheck} /> Enviado
+  </span>
+)
 
 interface ModsRowsProps {
-  isOwner: boolean
+  groupInfo: GroupInfoState
+  canEdit: boolean
   isDisabled: boolean
 }
 
-/** The owner points at a modpack folder; everyone else only sees how many mods the group has. */
-export function ModsRows({ isOwner, isDisabled }: ModsRowsProps) {
-  const { value: info } = useLoadedValue(loadGroupInfo)
-  const [loader, setLoader] = useState<ModLoader>('forge')
-  const [modpackLink, setModpackLink] = useState('')
-  // Shown from what was just done: reading it back right after the write can still answer the old value.
-  const [saved, setSaved] = useState<{ mods: GroupInfo['mods'] }>()
-  const { isBusy, errorMessage, run } = useAsyncAction()
-  const mods = saved ? saved.mods : info?.mods
-  const progress = useSubscription(hostApi.onModsProgress, undefined)
-  // The upload goes on if this screen is left, so coming back still shows it.
-  const isSending = isBusy || progress !== undefined
-
-  const send = async () => {
-    const folder = await hostApi.pickWorldFolder()
-    if (!folder) return
-    await run(async () => {
-      await hostApi.publishMods(folder, loader)
-      setSaved({ mods: (await hostApi.getGroupInfo()).mods })
-    })
-  }
-  const follow = () =>
-    run(async () => {
-      await hostApi.followModpack(modpackLink)
-      setSaved({ mods: (await hostApi.getGroupInfo()).mods })
-    })
-  const remove = () =>
-    run(async () => {
-      await hostApi.removeMods()
-      setSaved({ mods: undefined })
-    })
+/** One list for everything the group plays with: the pack and the mods added one by one. */
+export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
+  const group = useGroupMods(groupInfo, canEdit)
+  const { mods, added, sending, outside, packs, progress } = group
+  const isLocked = isDisabled || group.isLocked
+  // Only a group with nothing yet is offered what this PC already has; after that, one button does it all.
+  const isOfferingPacks = canEdit && group.isLoaded && mods === undefined && sending.length === 0 && packs.length > 0
 
   return (
     <>
-      <ListGroup title="Mods" hasFields={isOwner}>
-        <InfoRow label="No grupo" value={describeMods(mods)} />
-        {isOwner && (
-          <>
-            <SelectRow label="Tipo" value={loader} options={LOADER_OPTIONS} onChange={(chosen) => setLoader(chosen as ModLoader)} />
-            <ActionRow
-              label={isSending ? 'Enviando mods...' : 'Escolher pasta do modpack'}
-              icon={faFileArrowUp}
-              isDisabled={isDisabled || isSending}
-              onClick={() => void send()}
-            />
-            <TextFieldRow label="Modpack" value={modpackLink} placeholder="Link do CurseForge" onChange={setModpackLink} />
-            <ActionRow
-              label={isSending ? 'Enviando mods...' : 'Seguir modpack'}
-              icon={faLink}
-              isDisabled={isDisabled || isSending || modpackLink.trim() === ''}
-              onClick={() => void follow()}
-            />
-            <TransferSlot isActive={isSending} progress={progress} />
-            {mods && (
-              <ConfirmAction
-                label="Remover mods"
-                icon={faTrash}
-                warning="O grupo volta a jogar sem mods."
-                confirmLabel="Remover mods"
-                isDisabled={isDisabled || isSending}
-                onConfirm={() => void remove()}
-              />
-            )}
-          </>
+      <ListGroup>
+        {!group.isLoaded && <InfoRow label="Carregando" leading={<Spinner />} />}
+        {group.isLoaded && !group.hasPack && added.length === 0 && sending.length === 0 && <InfoRow label="Sem mods" />}
+        {mods && group.hasPack && (
+          <RemovableRow
+            name={mods.name ?? UNNAMED_PACK_LABEL}
+            detail={group.wasSent(mods.name) ? <SentMark /> : `${mods.count} mods`}
+            icon={faCubes}
+            tone="accent"
+            confirmLabel="Tirar"
+            warning="O modpack sai do grupo para todos."
+            isDisabled={isLocked}
+            onRemove={canEdit ? () => void group.removePack() : undefined}
+          />
         )}
+        {added.map((mod) => (
+          <RemovableRow
+            key={mod.sha1}
+            name={mod.name}
+            detail={group.wasSent(mod.sha1) ? <SentMark /> : undefined}
+            icon={faPuzzlePiece}
+            tone="muted"
+            confirmLabel="Tirar"
+            warning="O mod sai do grupo para todos."
+            isDisabled={isLocked}
+            onRemove={canEdit ? () => void group.removeMod(mod.sha1) : undefined}
+          />
+        ))}
+        {sending.map((name) => (
+          <InfoRow key={name} label={name} value={SENDING_LABEL} leading={<Spinner />} />
+        ))}
+        {progress && progress.totalBytes > 0 && <TransferBar progress={progress} />}
+        {canEdit && <ActionRow label="Adicionar" detail="Mod ou modpack" icon={faPlus} isBusy={group.isPicking} isDisabled={isLocked} onClick={() => void group.pickFiles()} />}
       </ListGroup>
-      <ErrorMessage message={errorMessage} />
+      {isOfferingPacks && (
+        <ListGroup title="Modpacks deste PC">
+          {packs.map((pack) => (
+            <ActionRow key={pack.folder} label={pack.name} icon={faCubes} trailingIcon={faPlus} isDisabled={isLocked} onClick={() => void group.addPack(pack)} />
+          ))}
+        </ListGroup>
+      )}
+      <ErrorMessage message={group.errorMessage} />
+      {group.isSearching && (
+        <ListGroup title="Fora do servidor">
+          <InfoRow label="Procurando mods" leading={<Spinner />} />
+        </ListGroup>
+      )}
+      {canEdit && outside.length > 0 && (
+        <ListGroup title="Fora do servidor">
+          {outside.map((mod) => (
+            <ActionRow key={mod.path} label={mod.name} icon={faPuzzlePiece} tone="muted" trailingIcon={faPlus} isDisabled={isLocked} onClick={() => void group.addPcMod(mod)} />
+          ))}
+        </ListGroup>
+      )}
     </>
   )
 }

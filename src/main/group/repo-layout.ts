@@ -1,5 +1,7 @@
 export const WORLD_BRANCH = 'main'
 export const LOCK_BRANCH = 'lock'
+export const PLAYERS_BRANCH = 'players'
 export const SETTINGS_FILE = 'glub-glub-host.json'
 export const LOCK_FILE = 'host.json'
+export const PLAYERS_FOLDER = 'players'
 export const WORLD_FOLDER = 'world'

@@ -1,6 +1,6 @@
 import { faCircleUp, faFileLines, faFolderOpen, faRightLeft } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
-import type { GitHubAccount, LocalSettings, UpdateState } from '../../../../shared/contract'
+import type { GitHubAccount, LocalProfile, UpdateState } from '../../../../shared/contract'
 import { MAX_BACKUP_LIMIT, MIN_BACKUP_LIMIT } from '../../../../shared/initial-states'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
@@ -8,6 +8,7 @@ import { Avatar } from '../../components/avatar/Avatar'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { InfoRow } from '../../components/info-row/InfoRow'
 import { ListGroup } from '../../components/list-group/ListGroup'
+import { ProfileSection } from '../../components/profile-section/ProfileSection'
 import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { ToggleRow } from '../../components/toggle-row/ToggleRow'
@@ -30,14 +31,15 @@ const updateCheckLabel = (hasUpdate: boolean | undefined, phase: UpdateState['ph
 
 interface SettingsScreenProps {
   account: GitHubAccount
-  settings: LocalSettings
+  profile: LocalProfile
   update: UpdateState
   isSessionActive: boolean
   onAccountSwitched: () => void
   onBack: () => void
 }
 
-export function SettingsScreen({ account, settings, update, isSessionActive, onAccountSwitched, onBack }: SettingsScreenProps) {
+export function SettingsScreen({ account, profile, update, isSessionActive, onAccountSwitched, onBack }: SettingsScreenProps) {
+  const { settings } = profile
   const { isBusy, errorMessage, run } = useAsyncAction()
   const { value: appVersion } = useLoadedValue(loadAppVersion)
   const [hasUpdate, setHasUpdate] = useState<boolean>()
@@ -50,8 +52,9 @@ export function SettingsScreen({ account, settings, update, isSessionActive, onA
     })
   return (
     <Screen title="Ajustes" onBack={onBack}>
-      <ListGroup title="Conta">
-        <InfoRow leading={<Avatar login={account.login} />} label={account.login} />
+      <ProfileSection profile={profile} login={account.login} />
+      <ListGroup title="Conta do GitHub">
+        <InfoRow leading={<Avatar login={account.login} isGitHubPhoto />} label={account.login} />
         <ActionRow label="Trocar de conta" icon={faRightLeft} isDisabled={isSessionActive || isBusy} onClick={() => void switchAccount()} />
       </ListGroup>
       <ListGroup title="Minecraft">

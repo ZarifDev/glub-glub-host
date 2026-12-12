@@ -1,14 +1,18 @@
-import { faGear, faGlobe, faSliders, faUserGroup } from '@fortawesome/free-solid-svg-icons'
+import { faEarthAmericas, faPuzzlePiece, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
-import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalSettings, UpdateState } from '../../../../shared/contract'
+import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalProfile, UpdateState } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
-import { isOwnedBy } from '../../../../shared/world-repo'
+import { canManage, isOwnedBy, repoUrl } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
+import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
+import { GroupTitle } from '../../components/group-title/GroupTitle'
+import { InviteButton } from '../../components/invite-button/InviteButton'
 import { IconButton } from '../../components/icon-button/IconButton'
 import { JoinRequestCard } from '../../components/join-request-card/JoinRequestCard'
 import { ListGroup } from '../../components/list-group/ListGroup'
+import { ModsUpdateRow } from '../../components/mods-update-row/ModsUpdateRow'
 import { NetworkFields } from '../../components/network-fields/NetworkFields'
 import { PlayButton } from '../../components/play-button/PlayButton'
 import { ProblemList } from '../../components/problem-list/ProblemList'
@@ -17,21 +21,25 @@ import { ServerNotices } from '../../components/server-status/ServerNotices'
 import { ServerStatus } from '../../components/server-status/ServerStatus'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
 import { UpdateRow } from '../../components/update-row/UpdateRow'
+import { VersionSelect } from '../../components/version-select/VersionSelect'
 import { useAsyncAction } from '../../hooks/use-async-action'
+import { useGroupInfo } from '../../hooks/use-group-info'
 import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
-import { ManageScreen } from '../manage/ManageScreen'
 import { MembersScreen } from '../members/MembersScreen'
+import { ModsScreen } from '../mods/ModsScreen'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
 
-type MainView = 'home' | 'world' | 'backups' | 'members' | 'manage' | 'settings'
+export type MainView = 'home' | 'mods' | 'world' | 'backups' | 'members' | 'settings'
 
 interface MainScreenProps {
   group: Group
   account: GitHubAccount
-  settings: LocalSettings
+  profile: LocalProfile
+  view: MainView
+  onViewChange: (view: MainView) => void
   joinRequests: JoinRequest[]
   update: UpdateState
   checks: CheckItem[]
@@ -41,15 +49,17 @@ interface MainScreenProps {
 
 /** Keyed by group in the router, so every per-group screen starts fresh after a switch. */
 export function MainScreen(props: MainScreenProps) {
-  const { group, account, settings, joinRequests, update, checks, onRefreshChecks, onProfileChanged } = props
-  const [view, setView] = useState<MainView>('home')
+  const { group, account, profile, view, onViewChange: setView, joinRequests, update, checks, onRefreshChecks, onProfileChanged } = props
+  const { settings } = profile
   const status = useSessionStatus()
   const sync = useSyncStatus()
+  const groupInfo = useGroupInfo()
   const { isBusy, errorMessage, run } = useAsyncAction()
 
   useEffect(onRefreshChecks, [status.phase, onRefreshChecks])
 
   const isOwner = isOwnedBy(group, account.login)
+  const isManager = canManage(group, account.login)
   const isSessionActive = isActivePhase(status.phase)
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
@@ -59,38 +69,75 @@ export function MainScreen(props: MainScreenProps) {
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
   const goHome = () => setView('home')
+  // Looked up before the Mods screen is asked for, since opening every jar takes a while.
+  useEffect(() => {
+    if (isManager) hostApi.listPcMods().catch((error: unknown) => console.warn('Mods do PC não lidos', error))
+  }, [isManager])
+  const [isDeleting, setIsDeleting] = useState(false)
+  const rename = (name: string) =>
+    run(async () => {
+      await hostApi.renameGroup(name)
+      onProfileChanged()
+    })
+  // The app token cannot delete repositories, so the owner finishes on GitHub's settings page.
+  const deleteGroup = () => {
+    setIsDeleting(false)
+    void run(async () => {
+      await hostApi.leaveGroup()
+      await hostApi.openExternal(`${repoUrl(group)}/settings`)
+      onProfileChanged()
+    })
+  }
 
   switch (view) {
+    case 'mods':
+      return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
     case 'world':
-      return <WorldScreen group={group} isOwner={isOwner} isSessionActive={isSessionActive} onOpenBackups={() => setView('backups')} onBack={goHome} />
+      return <WorldScreen group={group} groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onOpenBackups={() => setView('backups')} onBack={goHome} />
     case 'backups':
       return <BackupsScreen onBack={() => setView('world')} />
     case 'members':
       return <MembersScreen isOwner={isOwner} isSessionActive={isSessionActive} onLeftGroup={onProfileChanged} onBack={goHome} />
-    case 'manage':
-      return <ManageScreen group={group} isBlocked={isSessionActive} onChanged={onProfileChanged} onBack={goHome} />
     case 'settings':
       return (
-        <SettingsScreen account={account} settings={settings} update={update} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
+        <SettingsScreen account={account} profile={profile} update={update} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
       )
     case 'home':
       break
   }
   return (
     <Screen
-      title={group.name}
-      headerAction={<IconButton icon={faGear} label="Ajustes" onClick={() => setView('settings')} />}
-      footer={update.phase === 'ready' && <UpdateRow isBlocked={isSessionActive} onInstall={() => void installUpdate()} />}
+      title={<GroupTitle name={group.name} isEditable={isOwner && !isSessionActive} isBusy={isBusy} onRename={rename} />}
+      headerAction={isOwner && !isSessionActive && <IconButton icon={faTrashCan} label="Excluir grupo" isDestructive onClick={() => setIsDeleting(true)} />}
+      footer={
+        <>
+          {isManager && <ModsUpdateRow isBlocked={isSessionActive} />}
+          {update.phase === 'ready' && <UpdateRow isBlocked={isSessionActive} onInstall={() => void installUpdate()} />}
+          {isOwner && <InviteButton />}
+        </>
+      }
     >
+      {isDeleting && (
+        <ConfirmDialog
+          title="Excluir grupo"
+          warning="O grupo e a rede do Radmin somem para todos. Termine no GitHub."
+          confirmLabel="Excluir grupo"
+          onConfirm={deleteGroup}
+          onCancel={() => setIsDeleting(false)}
+        />
+      )}
       <ServerStatus status={status} sync={sync}>
         <NetworkFields group={group} isEditable={isOwner && !isSessionActive} onSaved={onProfileChanged} />
-        <SyncSelect settings={settings} status={sync} />
+        <div className="server-status-pair">
+          <SyncSelect settings={settings} status={sync} />
+          <VersionSelect groupInfo={groupInfo} isEditable={isManager && !isSessionActive} />
+        </div>
       </ServerStatus>
       <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} onCopyAddress={() => void joinNetwork()} />
       <ListGroup>
-        <ActionRow label="Mundo" icon={faGlobe} onClick={() => setView('world')} />
+        <ActionRow label="Mundo" icon={faEarthAmericas} onClick={() => setView('world')} />
+        <ActionRow label="Mods" icon={faPuzzlePiece} onClick={() => setView('mods')} />
         <ActionRow label="Membros" icon={faUserGroup} onClick={() => setView('members')} />
-        {isOwner && <ActionRow label="Gerenciar" icon={faSliders} onClick={() => setView('manage')} />}
       </ListGroup>
       {/* Whatever appears on its own goes last, so it never moves the controls above. */}
       {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}

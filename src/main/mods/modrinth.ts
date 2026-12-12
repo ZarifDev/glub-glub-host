@@ -5,7 +5,9 @@ const SERVER_UNSUPPORTED = 'unsupported'
 
 interface ModrinthVersion {
   project_id: string
-  files: { url: string; hashes: { sha1: string } }[]
+  date_published: string
+  files: { url: string; filename: string; size: number; primary: boolean; hashes: { sha1: string } }[]
+  dependencies?: { project_id?: string; dependency_type: string }[]
 }
 
 interface ModrinthProject {
@@ -26,6 +28,53 @@ async function requestModrinth<T>(path: string, body?: unknown): Promise<T> {
   })
   if (!response.ok) throw new Error(`Modrinth respondeu ${response.status}`)
   return (await response.json()) as T
+}
+
+export interface ModrinthFile {
+  name: string
+  url: string
+  sha1: string
+  size: number
+}
+
+/** The newest file, for this loader and game version, of every project the given files declare as required. */
+export async function findRequiredFiles(hashes: string[], loader: string, minecraftVersion: string): Promise<ModrinthFile[]> {
+  if (hashes.length === 0) return []
+  const known = await requestModrinth<Record<string, ModrinthVersion>>('/version_files', { hashes, algorithm: 'sha1' })
+  const projects = new Set(
+    Object.values(known).flatMap((version) =>
+      (version.dependencies ?? []).flatMap((needed) => (needed.dependency_type === 'required' && needed.project_id ? [needed.project_id] : []))
+    )
+  )
+  const query = `loaders=${encodeURIComponent(JSON.stringify([loader]))}&game_versions=${encodeURIComponent(JSON.stringify([minecraftVersion]))}`
+  const found: ModrinthFile[] = []
+  for (const project of projects) {
+    const [newest] = await requestModrinth<ModrinthVersion[]>(`/project/${encodeURIComponent(project)}/version?${query}`)
+    const file = newest?.files.find((candidate) => candidate.primary) ?? newest?.files[0]
+    if (file) found.push({ name: file.filename, url: file.url, sha1: file.hashes.sha1, size: file.size })
+  }
+  return found
+}
+
+/** By the sha1 of each given file, the release published after it for this loader and game version. */
+export async function findNewerFiles(hashes: string[], loader: string, minecraftVersion: string): Promise<Map<string, ModrinthFile>> {
+  if (hashes.length === 0) return new Map()
+  const query = { hashes, algorithm: 'sha1' }
+  const current = await requestModrinth<Record<string, ModrinthVersion>>('/version_files', query)
+  const latest = await requestModrinth<Record<string, ModrinthVersion>>('/version_files/update', {
+    ...query,
+    loaders: [loader],
+    game_versions: [minecraftVersion],
+    version_types: ['release']
+  })
+  const newer = new Map<string, ModrinthFile>()
+  for (const [sha1, version] of Object.entries(latest)) {
+    // Someone on a beta newer than the last release is not sent back.
+    if (!current[sha1] || version.date_published <= current[sha1].date_published) continue
+    const file = version.files.find((candidate) => candidate.primary) ?? version.files[0]
+    newer.set(sha1, { name: file.filename, url: file.url, sha1: file.hashes.sha1, size: file.size })
+  }
+  return newer
 }
 
 /** Where each file can be downloaded from, by its sha1. Files Modrinth does not know are left out. */

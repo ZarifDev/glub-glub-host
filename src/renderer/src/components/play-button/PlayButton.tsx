@@ -35,6 +35,6 @@ export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onP
     return <Button label="Parar" icon={faStop} variant="danger" isBusy={isBusy} isDisabled={!STOPPABLE_PHASES.includes(status.phase)} onClick={onStop} />
   }
   const transferLabel = TRANSFER_LABELS[syncPhase]
-  if (transferLabel) return <Button label={transferLabel} icon={faPlay} isBusy onClick={onPlay} />
-  return <Button label="Jogar" icon={faPlay} isBusy={isBusy} isDisabled={isPlayBlocked} onClick={onPlay} />
+  if (transferLabel) return <Button label={transferLabel} icon={faPlay} variant="success" isBusy onClick={onPlay} />
+  return <Button label="Abrir servidor" icon={faPlay} variant="success" isBusy={isBusy} isDisabled={isPlayBlocked} onClick={onPlay} />
 }

@@ -8,12 +8,11 @@ import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
 import { useAsyncAction } from '../../hooks/use-async-action'
 
 interface NicknameScreenProps {
-  suggestedNickname: string
   onSaved: () => void
 }
 
-export function NicknameScreen({ suggestedNickname, onSaved }: NicknameScreenProps) {
-  const [nickname, setNickname] = useState(suggestedNickname)
+export function NicknameScreen({ onSaved }: NicknameScreenProps) {
+  const [nickname, setNickname] = useState('')
   const { isBusy, errorMessage, run } = useAsyncAction()
   const save = () =>
     run(async () => {
@@ -23,7 +22,7 @@ export function NicknameScreen({ suggestedNickname, onSaved }: NicknameScreenPro
 
   return (
     <Screen
-      title="Nick"
+      title="Nick do Minecraft"
       onSubmit={save}
       footer={
         <>

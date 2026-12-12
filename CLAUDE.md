@@ -44,10 +44,14 @@ Estas regras valem para todo o projeto: código, arquivos, UI, testes e document
 
 Linguagem visual da Apple (HIG): fonte do sistema, títulos grandes, listas agrupadas, cantos arredondados, materiais translúcidos. Estilo: minimalista, limpo, em "shapes". A separação vem de cor de fundo, espaço e hierarquia, não de linhas.
 
+- **Sem card à toa:** carregando, vazio e erro ficam direto na página, sem fundo, sombra nem caixa em volta. Card dentro de card é proibido.
+- **Confirmação é pop-up:** nada que o usuário abre para confirmar empurra o conteúdo da tela.
 - **Sem bordas** por padrão. Borda só em botão secundário ou elemento equivalente. Borda em tudo é o visual típico de IA e está proibido.
-- **Ícones:** Font Awesome, estilo preenchido (solid), um único conjunto. Não misturar estilos nem bibliotecas.
+- **Ícones:** Font Awesome, estilo preenchido (solid), um único conjunto. Não misturar estilos nem bibliotecas. Única exceção: logo de marca vem do conjunto de marcas do Font Awesome.
+- **Ícone sem fundo:** o ícone aparece sozinho, na cor do texto. Proibido card, círculo ou quadrado translúcido atrás dele. Cor só quando indica estado (sucesso, aviso, perigo).
 - **Área clicável inteira:** todo botão e ícone clicável ocupa o espaço que lhe cabe de borda a borda (a barra, a linha, a célula), sem folga nem envelope em volta; hover e clique valem a área toda. Proibido botão pequeno boiando numa barra ou card dentro de card, que encolhem a área clicável.
 - Mesmo tipo de elemento tem sempre a mesma aparência em todas as telas.
+- Ação negativa (cancelar, parar, recusar, tirar, apagar, sair) é sempre vermelha.
 - **Textos curtos:** títulos, rótulos, botões, dicas e mensagens são curtos, enxutos e diretos. Nunca passam para a segunda linha dentro de botão, campo, aba ou rótulo; se não cabe, o texto é que encurta.
 
 ### Design tokens

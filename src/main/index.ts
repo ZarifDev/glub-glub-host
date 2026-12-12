@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import type { LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
 import { IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
+import { detectPlayerName } from './account/detect-player-name'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
@@ -36,8 +37,9 @@ import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
 import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
+import { MODS_FOLDER } from './mods/pack-folders'
 
-const MODS_SOURCE_CHECK_INTERVAL_MS = 10 * MS_PER_MINUTE
+const GROUP_SETTINGS_REFRESH_MS = 10 * MS_PER_MINUTE
 
 async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
   const source = getServerDir(from)
@@ -129,6 +131,7 @@ function startApp(): void {
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
+    installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),
     isSessionActive: () => sessions.isActive,
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
@@ -184,22 +187,27 @@ function startApp(): void {
     events.send(IpcChannel.joinState, IDLE_JOIN_STATE)
     await killOrphanServer().catch((error) => console.warn('Servidor antigo não encerrado', error))
     beacon.start()
+    await adoptGameNick().catch((error) => console.warn('Nick do jogo não detectado', error))
     const profile = await profiles.load()
     applyLoginItem(profile.settings.opensAtLogin)
     await applyProfile(profile)
     watchConnectivity(() => sessions.wakeSync())
     await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
     autoUpdate.start()
-    await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
-    watchModsSource()
+    const refreshSettings = (): Promise<void> =>
+      groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
+    // A role the owner gives shows up without reopening the app.
+    setInterval(() => void refreshSettings(), GROUP_SETTINGS_REFRESH_MS)
+    await refreshSettings()
   }
 
-  function watchModsSource(): void {
-    const republish = (): void => {
-      groups.republishModsIfChanged().catch((error) => console.warn('Mods não atualizados pela pasta', error))
-    }
-    republish()
-    setInterval(republish, MODS_SOURCE_CHECK_INTERVAL_MS)
+  /** The name the game uses wins over a typed one, so the skin and the in-game marks match. */
+  async function adoptGameNick(): Promise<void> {
+    const { playerName, settings } = await profiles.load()
+    // A launcher with its own folder is only known through the saves folder.
+    const extraGameDirs = settings.savesDir ? [dirname(settings.savesDir)] : []
+    const detected = await detectPlayerName(app.getPath('appData'), extraGameDirs)
+    if (detected && detected !== playerName) await profiles.update((profile) => ({ ...profile, playerName: detected }))
   }
 
   /** Windows sign-in: no window, tray or LAN beacon; one pass over every group, then the process exits. */

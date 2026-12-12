@@ -47,7 +47,7 @@
   flex-direction: column;
   gap: var(--space-md);
   min-height: 0;
-  padding: var(--screen-top, var(--space-sm)) var(--screen-gutter, var(--space-md)) var(--space-md);
+  padding: var(--screen-body-top, var(--space-sm)) var(--screen-gutter, var(--space-md)) var(--space-md);
   overflow-y: auto;
 }
 
@@ -56,5 +56,5 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--screen-gutter, var(--space-md)) var(--space-md);
+  padding: var(--space-sm) var(--screen-gutter, var(--space-md)) var(--screen-footer-bottom, var(--space-md));
 }

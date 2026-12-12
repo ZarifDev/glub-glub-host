@@ -6,6 +6,7 @@ import type { GitHubCredentials } from '../github/client'
 import { openReleaseStore, type ReleaseStore } from '../github/release-assets'
 import { hashFile, type ProgressListener } from '../setup/download-file'
 import { pathExists } from '../storage/stored-file'
+import { packTitle, readInstalledModpack } from './detect-modpack'
 import { findGameFolder } from './game-folder'
 import { latestLoaderVersion } from './mod-loader'
 import { findModSources } from './modrinth'
@@ -93,7 +94,8 @@ export async function publishMods({ repo, credentials, folder, loader, minecraft
   const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG)
   const workDir = await mkdtemp(join(tmpdir(), 'glub-glub-mods-'))
   try {
-    return { loader, loaderVersion, ...(await uploadAll(jars, await zipExtras(gameDir, workDir), store, onProgress)) }
+    const installed = await readInstalledModpack(folder)
+    return { name: installed ? packTitle(installed) : basename(folder), loader, loaderVersion, ...(await uploadAll(jars, await zipExtras(gameDir, workDir), store, onProgress)) }
   } finally {
     await rm(workDir, { recursive: true, force: true })
   }

@@ -7,27 +7,35 @@ import type {
   GroupSettings,
   JoinState,
   LocalProfile,
-  MemberPermission,
   ModLoader,
   ModPack,
   ModsSource,
+  ModsUpdate,
+  PcMod,
   PendingInvite,
   TransferProgress,
   WorldRepo
 } from '../../shared/contract'
-import { findActiveGroup, isOwnedBy, isSameRepo } from '../../shared/world-repo'
-import { findLatestRelease, parsePackSlug } from '../mods/curseforge-pack'
+import { findActiveGroup, canManage, isOwnedBy, isSameRepo } from '../../shared/world-repo'
+import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
+import { findLatestRelease } from '../mods/curseforge-pack'
 import { readModsSignature } from '../mods/mods-signature'
-import { publishCurseForgePack } from '../mods/publish-curseforge'
+import { listPcMods } from '../mods/pc-mods'
+import { publishCurseForgePack, publishPackArchive } from '../mods/publish-curseforge'
+import { findNewerRelease, findPackFolder, packTitle, readInstalledModpack } from '../mods/detect-modpack'
+import { findGameFolder } from '../mods/game-folder'
+import { listLauncherModFolders } from '../mods/local-mod-finder'
+import { detectPackLoader } from '../mods/pack-loader-version'
 import { publishMods } from '../mods/publish-mods'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
-import { forceReleaseLock } from '../session/host-lease'
 import { SESSION_ACTIVE_MESSAGE } from '../session/session-controller'
 import type { RadminNetworks } from '../setup/radmin-network'
-import { backUpWorldBranch } from './backup-branches'
+import { pictureOf } from '../../shared/picture'
+import { SerialQueue } from '../storage/serial-queue'
+import { publishPlayerProfile, readPlayerProfile, type PlayerProfile } from './player-profiles'
 import { addMember, listInvites, listMembers, reinvite, removeMember } from './collaborators'
 import { createGroup, listWorldRepos } from './create-group'
 import { readGroupSettings, requireGroupSettings, updateGroupSettings } from './group-settings'
@@ -43,7 +51,6 @@ const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
 const MANUAL_JOIN_MESSAGE = 'Entre na rede pelo Radmin'
 const MANUAL_LEAVE_MESSAGE = 'Saia da rede pelo Radmin antes'
 const MANUAL_PASSWORD_MESSAGE = 'Não mudei a senha no Radmin'
-const WORLD_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode trocar o mundo'
 const UNKNOWN_GROUP_MESSAGE = 'Grupo não encontrado'
 const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
 const NAME_REQUIRED_MESSAGE = 'Digite um nome'
@@ -51,7 +58,9 @@ const OWNER_STAYS_MESSAGE = 'O dono não sai do grupo'
 const UNSENT_WORLD_MESSAGE = 'Envie o mundo pendente antes'
 const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Digite o login do GitHub'
 const MODS_PIN_VERSION_MESSAGE = 'Remova os mods antes'
-const ORGANIZATION_ONLY_MESSAGE = 'O GitHub só muda permissão em grupos de organização'
+const MANAGERS_ONLY_MESSAGE = 'Só o dono ou um operador'
+const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
+const NO_PACK_MESSAGE = 'O grupo não tem mods'
 
 interface PackRequest {
   group: Group
@@ -72,6 +81,7 @@ export interface GroupServiceDeps {
   publishJoinState(state: JoinState): void
   /** Where the mods' digests are kept between publishes. */
   modDigestCachePath: string
+  installedModsDirOf(repo: WorldRepo): string
   /** Undefined once the upload is over. */
   publishModsProgress(progress: TransferProgress | undefined): void
   isSessionActive(): boolean
@@ -88,11 +98,22 @@ interface SignedIn {
   group?: Group
 }
 
+interface ModsChange extends PackRequest {
+  mods?: ModPack
+  installedModsDir: string
+}
+
+interface PendingUpdate {
+  update: ModsUpdate
+  apply(): Promise<void>
+}
+
 export class GroupService {
   private joinFlow?: JoinFlow
-  private isRepublishingMods = false
-  /** A source that failed is not tried again until it changes, so a broken pack is not downloaded every few minutes. */
-  private failedModsVersion?: string
+  private isPublishingMods = false
+  private readonly publishedProfiles = new Map<string, string>()
+  // In order, so an older picture never lands after a newer one.
+  private readonly profileQueue = new SerialQueue()
 
   constructor(private readonly deps: GroupServiceDeps) {}
 
@@ -105,6 +126,19 @@ export class GroupService {
     const repo = { owner: group.owner, name: group.name }
     const isOwner = isOwnedBy(group, account.login)
     this.deps.beacon.announce({ repo, radminNetwork: group.radminNetwork, playerName, isOwner, login: account.login })
+    if (playerName) this.shareProfile(repo, credentials, account.login, { nick: playerName, ...pictureOf(profile) })
+  }
+
+  /** Lets the other members see this player's nick and picture, even while offline. */
+  private shareProfile(repo: WorldRepo, credentials: GitHubCredentials, login: string, shared: PlayerProfile): void {
+    const key = `${repo.owner}/${repo.name}`
+    const version = JSON.stringify([login, shared])
+    if (this.publishedProfiles.get(key) === version) return
+    this.publishedProfiles.set(key, version)
+    this.profileQueue.run(() => publishPlayerProfile(GitHubClient.forRepo(repo, credentials), login, shared)).catch((error: unknown) => {
+      this.publishedProfiles.delete(key)
+      console.warn('Perfil não publicado no grupo', error)
+    })
   }
 
   async listWorldRepos(): Promise<WorldRepo[]> {
@@ -115,7 +149,7 @@ export class GroupService {
     const { credentials, profile } = await this.requireSignedIn()
     const group = await createGroup(request, profile.account.login, credentials)
     await this.saveGroup(group)
-    // Created now, so the invite code works as soon as it is shared; Jogar tries again if this fails.
+    // Created now, so the invite code works as soon as it is shared; opening the server tries again if this fails.
     this.deps.radmin.join(group, true).catch((error: unknown) => console.warn('Rede do grupo não criada', error))
     return encodeInvite(group)
   }
@@ -160,7 +194,7 @@ export class GroupService {
 
   async updateRadmin(radminNetwork: string, radminPassword: string): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, profile, group } = await this.requireOwnedGroup(OWNER_ONLY_MESSAGE)
+    const { credentials, group } = await this.requireOwnedGroup(OWNER_ONLY_MESSAGE)
     const next = { radminNetwork, radminPassword }
     const isRenamed = radminNetwork !== group.radminNetwork
     // Radmin goes first, so a failure there leaves the group pointing at a network that still works.
@@ -183,8 +217,10 @@ export class GroupService {
     // GitHub redirects requests for a renamed repository, so the old name still reaches it.
     const client = GitHubClient.forRepo(group, credentials)
     const settings = await readGroupSettings(client)
-    if (settings && (settings.radminNetwork !== group.radminNetwork || settings.radminPassword !== group.radminPassword)) {
-      await this.saveGroup({ ...group, radminNetwork: settings.radminNetwork, radminPassword: settings.radminPassword })
+    if (settings) {
+      const { radminNetwork, radminPassword, operators = [] } = settings
+      const isSame = radminNetwork === group.radminNetwork && radminPassword === group.radminPassword && String(operators) === String(group.operators ?? [])
+      if (!isSame) await this.saveGroup({ ...group, radminNetwork, radminPassword, operators })
     }
     const summary = await fetchRepoSummary(client)
     if (summary && !this.deps.isSessionActive()) await this.applyRename(group, summary)
@@ -224,12 +260,14 @@ export class GroupService {
   async removeMember(login: string): Promise<void> {
     const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
     if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
+    const { operators = [] } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    if (operators.includes(login.toLowerCase())) await this.setOperator(login, false)
     await removeMember(group, credentials, login)
   }
 
   async replaceWorld(folder: string): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, profile, group } = await this.requireOwnedGroup(WORLD_OWNER_ONLY_MESSAGE)
+    const { credentials, profile, group } = await this.requireManagedGroup()
     await this.assertNoUnsentWorld(group)
     await replaceWorld(group, folder, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
@@ -237,7 +275,7 @@ export class GroupService {
 
   async deleteWorld(): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, profile, group } = await this.requireOwnedGroup(WORLD_OWNER_ONLY_MESSAGE)
+    const { credentials, profile, group } = await this.requireManagedGroup()
     await this.assertNoUnsentWorld(group)
     await deleteWorld(group, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
@@ -248,10 +286,20 @@ export class GroupService {
     const { credentials, group, profile, isActive } = await this.requireGroup(repo)
     const playerNames = this.deps.beacon.onlinePlayerNames(group)
     if (isActive) playerNames.set(profile.account.login.toLowerCase(), profile.playerName)
-    return (await listMembers(group, credentials)).map((member) => {
-      const playerName = playerNames.get(member.login.toLowerCase())
-      return { ...member, isOnline: playerName !== undefined, playerName }
-    })
+    const client = GitHubClient.forRepo(group, credentials)
+    const settings = await readGroupSettings(client).catch((error: unknown) => void console.warn('Operadores não lidos', error))
+    const operators = settings?.operators ?? []
+    return Promise.all(
+      (await listMembers(group, credentials)).map(async (member) => {
+        const announced = playerNames.get(member.login.toLowerCase())
+        const isSelf = member.login.toLowerCase() === profile.account.login.toLowerCase()
+        const shared = isSelf
+          ? { nick: profile.playerName, ...pictureOf(profile) }
+          : await readPlayerProfile(client, member.login).catch((error: unknown) => void console.warn('Perfil de membro não lido', error))
+        const isOperator = operators.includes(member.login.toLowerCase())
+        return { ...member, isOperator, isOnline: announced !== undefined, playerName: announced ?? shared?.nick, photo: shared?.photo, isGitHubPhoto: shared?.isGitHubPhoto }
+      })
+    )
   }
 
   async addMember(login: string): Promise<void> {
@@ -271,12 +319,14 @@ export class GroupService {
     await reinvite(group, credentials, login)
   }
 
-  async setMemberPermission(login: string, permission: MemberPermission): Promise<void> {
+  async setOperator(login: string, isOperator: boolean): Promise<void> {
     const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
     if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
-    const summary = await fetchRepoSummary(GitHubClient.forRepo(group, credentials))
-    if (!summary?.isOrganization) throw new Error(ORGANIZATION_ONLY_MESSAGE)
-    await addMember(group, credentials, login, permission)
+    const { operators = [] } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    const others = operators.filter((operator) => operator !== login.toLowerCase())
+    const next = isOperator ? [...others, login.toLowerCase()] : others
+    await updateGroupSettings(group, { operators: next }, credentials)
+    await this.saveGroup({ ...group, operators: next })
   }
 
   /** Mods are built for one game version, so it only changes without them. */
@@ -287,18 +337,17 @@ export class GroupService {
     return this.changeGroupSettings({ minecraftVersion })
   }
 
-  publishMods(folder: string, loader: ModLoader): Promise<void> {
+  publishMods(folder: string): Promise<void> {
     return this.publishPack(async ({ group, credentials, minecraftVersion, onProgress }) => {
+      const loader = await detectPackLoader(await findGameFolder(folder))
       const signature = await readModsSignature(folder)
       const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress })
       return { mods, source: { kind: 'folder', folder, loader, signature } }
     })
   }
 
-  /** The pack's page on CurseForge is the source, like a launcher following a modpack. */
-  async followModpack(link: string): Promise<void> {
-    const slug = parsePackSlug(link)
-    await this.publishPack(async ({ group, credentials, minecraftVersion }) => {
+  private followPack(slug: string): Promise<void> {
+    return this.publishPack(async ({ group, credentials, minecraftVersion }) => {
       const { pack, release } = await publishCurseForgePack({
         repo: group,
         credentials,
@@ -311,54 +360,129 @@ export class GroupService {
     })
   }
 
-  private async publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source: ModsSource }>): Promise<void> {
-    this.assertNoActiveSession()
-    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
-    const { minecraftVersion } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
-    const onProgress = (progress: TransferProgress) => this.deps.publishModsProgress(progress)
-    onProgress({ doneBytes: 0, totalBytes: 0 })
-    try {
+  private publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source?: ModsSource }>): Promise<void> {
+    return this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods: current, onProgress }) => {
       const { mods, source } = await build({ group, credentials, minecraftVersion, onProgress })
-      await this.changeGroupSettings({ mods })
+      const added = current ? addedFiles(current) : []
+      const composed = await composePack({ repo: group, credentials, minecraftVersion, installedModsDir }, mods, added)
+      await this.changeGroupSettings({ mods: composed })
       await this.saveGroup({ ...group, modsSource: source })
+    })
+  }
+
+  /** One change to the mod list at a time: each one starts from what the last left. */
+  private async changeMods(change: (request: ModsChange) => Promise<void>): Promise<void> {
+    this.assertNoActiveSession()
+    if (this.isPublishingMods) throw new Error(MODS_BUSY_MESSAGE)
+    this.isPublishingMods = true
+    const onProgress = (progress: TransferProgress) => this.deps.publishModsProgress(progress)
+    try {
+      const { credentials, group } = await this.requireManagedGroup()
+      const { minecraftVersion, mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+      const installedModsDir = this.deps.installedModsDirOf(group)
+      await change({ group, credentials, minecraftVersion, mods, installedModsDir, onProgress })
     } catch (error) {
       console.warn('Mods não enviados', error)
       throw error
     } finally {
+      this.isPublishingMods = false
       this.deps.publishModsProgress(undefined)
     }
   }
 
-  async removeMods(): Promise<void> {
-    await this.changeGroupSettings({ mods: undefined })
+  /** A zip is a whole pack and goes first, so the jars picked with it land on top. */
+  async addMods(paths: string[]): Promise<void> {
+    const archives = paths.filter((path) => path.toLowerCase().endsWith('.zip'))
+    const jars = paths.filter((path) => !archives.includes(path))
+    for (const archive of archives) await this.addPackArchive(archive)
+    if (jars.length === 0) return
+    await this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods }) => {
+      const pack = mods ?? (await emptyPack(jars[0], minecraftVersion))
+      const next = await addJarsToPack({ repo: group, credentials, minecraftVersion, installedModsDir }, pack, jars)
+      await this.changeGroupSettings({ mods: next })
+    })
+  }
+
+  private addPackArchive(path: string): Promise<void> {
+    return this.publishPack(async ({ group, credentials, minecraftVersion }) => {
+      const request = { repo: group, credentials, minecraftVersion, digestCachePath: this.deps.modDigestCachePath, signal: new AbortController().signal }
+      return { mods: await publishPackArchive(path, request) }
+    })
+  }
+
+  removeAddedMod(sha1: string): Promise<void> {
+    return this.changeAddedMods(async (target, pack) => {
+      const next = await removeFromPack(target, pack, sha1)
+      // With nothing left the group is vanilla again, and its version can change.
+      return next.files.length === 0 ? undefined : next
+    })
+  }
+
+  private changeAddedMods(compose: (target: ModGroup, pack: ModPack) => Promise<ModPack | undefined>): Promise<void> {
+    return this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods }) => {
+      if (!mods) throw new Error(NO_PACK_MESSAGE)
+      await this.changeGroupSettings({ mods: await compose({ repo: group, credentials, minecraftVersion, installedModsDir }, mods) })
+    })
+  }
+
+  async listPcMods(): Promise<PcMod[]> {
+    const { credentials, group } = await this.requireManagedGroup()
+    const { minecraftVersion, mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    return listPcMods(mods, minecraftVersion)
+  }
+
+  /** The mods added one by one stay; without any, the group goes back to vanilla. */
+  async removePack(): Promise<void> {
+    await this.changeMods(async ({ mods }) => {
+      if (!mods) return
+      const added = addedFiles(mods)
+      const kept = { loader: mods.loader, loaderVersion: mods.loaderVersion, files: added }
+      await this.changeGroupSettings({ mods: added.length === 0 ? undefined : kept })
+    })
     const { group } = await this.requireActiveGroup()
     await this.saveGroup({ ...group, modsSource: undefined })
   }
 
-  /** The pack or folder the mods came from is the source: when it changed since the last publish, the group gets the new list. */
-  async republishModsIfChanged(): Promise<void> {
-    if (this.deps.isSessionActive() || this.isRepublishingMods) return
-    const { profile, group } = await this.requireSignedIn()
-    const source = group?.modsSource
-    if (!group || !source || !isOwnedBy(group, profile.account.login)) return
-    this.isRepublishingMods = true
-    try {
-      await this.republishFrom(source)
-    } finally {
-      this.isRepublishingMods = false
-    }
+  /** Only tells: the owner decides when the group changes. */
+  async checkModsUpdate(): Promise<ModsUpdate | undefined> {
+    return (await this.findModsUpdate())?.update
   }
 
-  private async republishFrom(source: ModsSource): Promise<void> {
-    const isPack = source.kind === 'curseforge'
-    const version = isPack ? String((await findLatestRelease(source.slug)).fileId) : await readModsSignature(source.folder)
-    if (version === (isPack ? String(source.fileId) : source.signature) || version === this.failedModsVersion) return
-    try {
-      await (isPack ? this.followModpack(source.slug) : this.publishMods(source.folder, source.loader))
-    } catch (error) {
-      this.failedModsVersion = version
-      throw error
+  async updateMods(): Promise<void> {
+    await (await this.findModsUpdate())?.apply()
+  }
+
+  private async findModsUpdate(): Promise<PendingUpdate | undefined> {
+    const { group, profile } = await this.requireSignedIn()
+    if (!group || !canManage(group, profile.account.login)) return undefined
+    // The pack first: it may bring what was added by hand.
+    return (await this.findPackUpdate(group)) ?? this.findAddedModsUpdate(group)
+  }
+
+  private async findPackUpdate(group: Group): Promise<PendingUpdate | undefined> {
+    const source = group.modsSource
+    if (!source) return undefined
+    const newer =
+      source.kind === 'folder'
+        ? await findNewerRelease(source.folder)
+        : { slug: source.slug, release: await findLatestRelease(source.slug) }
+    if (newer && !(source.kind === 'curseforge' && source.fileId === newer.release.fileId)) {
+      const version = newer.release.fileName.replace(/\.zip$/i, '')
+      return { update: { version }, apply: () => this.followPack(newer.slug) }
     }
+    if (source.kind === 'folder' && (await readModsSignature(source.folder)) !== source.signature) {
+      return { update: { version: 'Pasta alterada' }, apply: () => this.publishMods(source.folder) }
+    }
+    return undefined
+  }
+
+  private async findAddedModsUpdate(group: Group): Promise<PendingUpdate | undefined> {
+    const { credentials } = await this.requireSignedIn()
+    const { mods, minecraftVersion } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    const updates = mods ? await findAddedUpdates(mods, minecraftVersion) : []
+    if (updates.length === 0) return undefined
+    const version = updates.length === 1 ? updates[0].file.name.replace(/\.jar$/i, '') : `${updates.length} mods`
+    return { update: { version }, apply: () => this.changeAddedMods((target, pack) => applyAddedUpdates(target, pack, updates)) }
   }
 
   setOnlineMode(isOnlineMode: boolean): Promise<void> {
@@ -381,26 +505,51 @@ export class GroupService {
     await deleteLocalBackup(this.deps.backupsDirOf(group), name)
   }
 
-  /** For a lock left by a PC that is not coming back; the world on GitHub goes to a backup branch first. */
-  async forceReleaseLock(): Promise<void> {
-    this.assertNoActiveSession()
-    const { credentials, profile, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
-    const client = GitHubClient.forRepo(group, credentials)
-    await backUpWorldBranch(client, profile.settings.backupLimit, new AbortController().signal)
-    await forceReleaseLock(client)
-  }
-
   async getGroupInfo(repo?: WorldRepo): Promise<GroupInfo> {
     const { credentials, group } = await this.requireGroup(repo)
     const client = GitHubClient.forRepo(group, credentials)
-    const [settings, summary] = await Promise.all([requireGroupSettings(client), fetchRepoSummary(client)])
+    const settings = await requireGroupSettings(client)
     return {
       minecraftVersion: settings.minecraftVersion,
       isOnlineMode: settings.isOnlineMode ?? true,
-      mods: settings.mods && { loader: settings.mods.loader, count: settings.mods.files.length },
-      owner: group.owner,
-      canChangePermissions: summary?.isOrganization === true
+      mods: settings.mods && {
+        name: settings.mods.name ?? (await this.localPackName(group, settings.mods)),
+        count: settings.mods.files.filter((file) => !file.isAdded).length,
+        added: addedFiles(settings.mods)
+          .filter((file) => !file.isDependency)
+          .map(({ name, title, sha1 }) => ({ name: title ?? name.replace(/\.jar$/i, ''), fileName: name, sha1 }))
+      },
+      owner: group.owner
     }
+  }
+
+  /** For a pack published before names were kept: only a PC that has it installed can still tell. */
+  private async localPackName(group: Group, mods: ModPack): Promise<string | undefined> {
+    try {
+      const { modsSource } = group
+      if (modsSource?.kind === 'curseforge') return undefined
+      if (modsSource) {
+        const installed = await readInstalledModpack(modsSource.folder)
+        return installed && packTitle(installed)
+      }
+      const packNames = mods.files.filter((file) => !file.isAdded).map((file) => file.name)
+      const found = await findPackFolder(packNames, await listLauncherModFolders())
+      if (!found) return undefined
+      await this.rememberPackFolder(group, found.folder, mods.loader)
+      return packTitle(found.pack)
+    } catch (error) {
+      console.warn('Nome do pack não lido', error)
+      return undefined
+    }
+  }
+
+  /** With the folder known, the app can tell when the pack has an update. */
+  private async rememberPackFolder(group: Group, folder: string, loader: ModLoader): Promise<void> {
+    const modsSource: ModsSource = { kind: 'folder', folder, loader, signature: await readModsSignature(folder) }
+    await this.deps.profiles.update((profile) => ({
+      ...profile,
+      groups: profile.groups.map((known) => (isSameRepo(known, group) ? { ...known, modsSource } : known))
+    }))
   }
 
   async logout(): Promise<void> {
@@ -411,7 +560,7 @@ export class GroupService {
 
   private async changeGroupSettings(change: Partial<GroupSettings>): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    const { credentials, group } = await this.requireManagedGroup()
     await updateGroupSettings(group, change, credentials)
   }
 
@@ -457,6 +606,16 @@ export class GroupService {
   private async requireOwnedGroup(notOwnerMessage: string): Promise<SignedIn & { group: Group }> {
     const signedIn = await this.requireActiveGroup()
     if (!isOwnedBy(signedIn.group, signedIn.profile.account.login)) throw new Error(notOwnerMessage)
+    return signedIn
+  }
+
+  /** Operators are read from GitHub each time, so a role taken back stops working at once. */
+  private async requireManagedGroup(): Promise<SignedIn & { group: Group }> {
+    const signedIn = await this.requireActiveGroup()
+    const { credentials, profile, group } = signedIn
+    if (isOwnedBy(group, profile.account.login)) return signedIn
+    const { operators } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    if (!canManage({ ...group, operators }, profile.account.login)) throw new Error(MANAGERS_ONLY_MESSAGE)
     return signedIn
   }
 

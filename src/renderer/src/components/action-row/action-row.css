@@ -5,7 +5,7 @@
   width: 100%;
   min-height: var(--size-row);
   padding: 0 var(--space-md);
-  background: var(--action-row-background, var(--surface-raised));
+  background: var(--surface-raised);
   font-weight: var(--font-weight-semibold);
   white-space: nowrap;
   transition: background var(--duration-fast) var(--ease-standard);

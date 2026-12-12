@@ -1,18 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { assertSafePack } from './install-mods'
-import { modDownloadUrl, modFileName, packArchiveUrl, parseManifest, parsePackSlug } from './curseforge-pack'
-
-describe('parsePackSlug', () => {
-  it('takes the name from the page address or from the name alone', () => {
-    expect(parsePackSlug('https://www.curseforge.com/minecraft/modpacks/linggango/files')).toBe('linggango')
-    expect(parsePackSlug('  Linggango ')).toBe('linggango')
-  })
-
-  it('refuses text that is not a pack name', () => {
-    expect(() => parsePackSlug('https://example.com/a b')).toThrow()
-    expect(() => parsePackSlug('')).toThrow()
-  })
-})
+import { modDownloadUrl, modFileName, packArchiveUrl, parseManifest } from './curseforge-pack'
 
 describe('addresses', () => {
   it('splits the file id the way the download network does', () => {

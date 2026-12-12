@@ -6,12 +6,13 @@ import './icon-button.css'
 interface IconButtonProps {
   icon: IconDefinition
   label: string
+  isDestructive?: boolean
   onClick: () => void
 }
 
-export function IconButton({ icon, label, onClick }: IconButtonProps) {
+export function IconButton({ icon, label, isDestructive, onClick }: IconButtonProps) {
   return (
-    <button className="icon-button" type="button" aria-label={label} title={label} onMouseDown={skipMouseFocus} onClick={onClick}>
+    <button className="icon-button" data-destructive={isDestructive || undefined} type="button" aria-label={label} title={label} onMouseDown={skipMouseFocus} onClick={onClick}>
       <FontAwesomeIcon icon={icon} />
     </button>
   )

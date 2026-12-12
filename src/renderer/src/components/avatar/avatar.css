@@ -6,7 +6,12 @@
   background: var(--surface-track);
 }
 
-.avatar[data-compact] {
+.avatar[data-size='large'] {
+  width: var(--size-avatar-large);
+  height: var(--size-avatar-large);
+}
+
+.avatar[data-size='compact'] {
   width: var(--size-avatar-compact);
   height: var(--size-avatar-compact);
 }

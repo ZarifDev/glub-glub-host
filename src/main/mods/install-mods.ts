@@ -40,7 +40,7 @@ export function assertSafePack({ files, extras }: ModPack): void {
 }
 
 /** The login goes only to the group's own assets, never to another site named in the list. */
-function requestFor(url: string, { repo, credentials }: ModAccess): string | Request {
+export function requestFor(url: string, { repo, credentials }: ModAccess): string | Request {
   const ownAssets = `https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase()
   if (!url.toLowerCase().startsWith(ownAssets)) return url
   return new Request(url, { headers: { Authorization: `Bearer ${credentials.token}`, Accept: 'application/octet-stream' } })

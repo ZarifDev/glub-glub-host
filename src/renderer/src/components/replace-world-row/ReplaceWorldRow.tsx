@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { hostApi } from '../../app/glub-glub-host'
 import { lastPathSegment } from '../../format/last-path-segment'
 import { ActionRow } from '../action-row/ActionRow'
-import { ConfirmPanel } from '../confirm-action/ConfirmPanel'
+import { ConfirmDialog } from '../confirm-action/ConfirmDialog'
 
 interface ReplaceWorldRowProps {
   isDisabled: boolean
@@ -18,16 +18,18 @@ export function ReplaceWorldRow({ isDisabled, onReplace }: ReplaceWorldRowProps)
     if (folder) onReplace(folder)
     setFolder(undefined)
   }
-  if (folder) {
-    return (
-      <ConfirmPanel
-        title={`Trocar pelo mundo ${lastPathSegment(folder)}?`}
-        warning="O mundo atual é substituído para todo o grupo. Uma cópia fica nos backups."
-        confirmLabel="Trocar mundo"
-        onConfirm={confirm}
-        onCancel={() => setFolder(undefined)}
-      />
-    )
-  }
-  return <ActionRow label="Trocar mundo" icon={faFileImport} isDisabled={isDisabled} onClick={() => void chooseFolder()} />
+  return (
+    <>
+      <ActionRow label="Trocar mundo" icon={faFileImport} isDisabled={isDisabled} onClick={() => void chooseFolder()} />
+      {folder && (
+        <ConfirmDialog
+          title={`Trocar pelo mundo ${lastPathSegment(folder)}?`}
+          warning="O mundo atual é substituído para todo o grupo. Uma cópia fica nos backups."
+          confirmLabel="Trocar mundo"
+          onConfirm={confirm}
+          onCancel={() => setFolder(undefined)}
+        />
+      )}
+    </>
+  )
 }

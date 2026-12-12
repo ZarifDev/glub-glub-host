@@ -1,16 +1,14 @@
-import { faUserMinus } from '@fortawesome/free-solid-svg-icons'
+import { faUserMinus, faUserShield } from '@fortawesome/free-solid-svg-icons'
+import { useState } from 'react'
 import type { GroupMember } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
-import { Button } from '../../components/button/Button'
+import { ActionRow } from '../../components/action-row/ActionRow'
 import { ConfirmAction } from '../../components/confirm-action/ConfirmAction'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { InfoRow } from '../../components/info-row/InfoRow'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { Screen } from '../../components/screen/Screen'
 import { useAsyncAction } from '../../hooks/use-async-action'
-import { useLoadedValue } from '../../hooks/use-loaded-value'
-
-const loadGroupInfo = () => hostApi.getGroupInfo()
 
 interface MemberDetailScreenProps {
   member: GroupMember
@@ -20,13 +18,14 @@ interface MemberDetailScreenProps {
 }
 
 export function MemberDetailScreen({ member, isRemoveBlocked, onChanged, onBack }: MemberDetailScreenProps) {
-  const { value: info } = useLoadedValue(loadGroupInfo)
   const { isBusy, errorMessage, run } = useAsyncAction()
-  const isAdmin = member.permission === 'admin'
+  // Shown from what was just done: the list above still holds the member as it was.
+  const [isOperator, setIsOperator] = useState(member.isOperator)
 
-  const togglePermission = () =>
+  const toggleOperator = () =>
     run(async () => {
-      await hostApi.setMemberPermission(member.login, isAdmin ? 'push' : 'admin')
+      await hostApi.setOperator(member.login, !isOperator)
+      setIsOperator(!isOperator)
       onChanged()
     })
   const remove = () =>
@@ -37,15 +36,13 @@ export function MemberDetailScreen({ member, isRemoveBlocked, onChanged, onBack 
     })
 
   return (
-    <Screen title={member.login} onBack={onBack}>
+    <Screen title={member.playerName ?? member.login} onBack={onBack}>
       <ListGroup>
-        <InfoRow label="Função" value={isAdmin ? 'Admin' : 'Jogador'} />
+        <InfoRow label="Função" value={isOperator ? 'Operador' : 'Jogador'} />
         <InfoRow label="Estado" value={member.isOnline ? 'Online' : 'Offline'} valueTone={member.isOnline ? 'success' : 'muted'} />
       </ListGroup>
-      {info?.canChangePermissions && (
-        <Button label={isAdmin ? 'Tirar admin' : 'Tornar admin'} variant="secondary" isDisabled={isBusy} onClick={() => void togglePermission()} />
-      )}
       <ListGroup>
+        <ActionRow label={isOperator ? 'Tirar operador' : 'Tornar operador'} icon={faUserShield} tone={isOperator ? 'danger' : 'accent'} isBusy={isBusy} onClick={() => void toggleOperator()} />
         <ConfirmAction
           label="Remover do grupo"
           icon={faUserMinus}

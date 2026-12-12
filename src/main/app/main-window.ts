@@ -30,6 +30,10 @@ export function createMainWindow(): BrowserWindow {
     }
   })
   window.removeMenu()
+  // Kept in the app's log, so a screen that failed can be explained afterwards.
+  window.webContents.on('console-message', ({ level, message }) => {
+    if (level === 'error') console.error('Tela:', message)
+  })
   window.once('ready-to-show', () => window.show())
 
   window.webContents.setWindowOpenHandler(({ url }) => {

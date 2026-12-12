@@ -12,11 +12,12 @@ interface ServerListProps {
   selectedServer: WorldRepo
   selectedActivity: ServerActivity
   loginsInGame: string[]
+  pictureKey: string
   isDisabled: boolean
   onSelect: (server: WorldRepo) => void
 }
 
-export function ServerList({ servers, selectedServer, selectedActivity, loginsInGame, isDisabled, onSelect }: ServerListProps) {
+export function ServerList({ servers, selectedServer, selectedActivity, loginsInGame, pictureKey, isDisabled, onSelect }: ServerListProps) {
   const selectedIndex = servers.findIndex((server) => isSameRepo(server, selectedServer))
   return (
     <nav className="server-list" aria-label="Servidores">
@@ -30,6 +31,7 @@ export function ServerList({ servers, selectedServer, selectedActivity, loginsIn
             isActive={isActive}
             activity={isActive ? selectedActivity : 'closed'}
             loginsInGame={isActive ? loginsInGame : NO_LOGINS}
+            pictureKey={pictureKey}
             isDisabled={isDisabled && !isActive}
             onSelect={() => onSelect(server)}
           />

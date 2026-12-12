@@ -14,12 +14,14 @@ interface ServerItemProps {
   isActive: boolean
   activity: ServerActivity
   loginsInGame: string[]
+  /** Changes with this player's picture, so the card loads again. */
+  pictureKey: string
   isDisabled: boolean
   onSelect: () => void
 }
 
-export function ServerItem({ server, isActive, activity, loginsInGame, isDisabled, onSelect }: ServerItemProps) {
-  const summary = useServerSummary(server, loginsInGame.join())
+export function ServerItem({ server, isActive, activity, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
+  const summary = useServerSummary(server, [pictureKey, ...loginsInGame].join())
   const hasMods = summary ? summary.info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
   return (

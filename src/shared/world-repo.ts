@@ -9,5 +9,8 @@ export const repoUrl = ({ owner, name }: WorldRepo): string => `${GITHUB_URL}/${
 
 export const isOwnedBy = (repo: WorldRepo, login: string): boolean => repo.owner.toLowerCase() === login.toLowerCase()
 
+export const canManage = (group: WorldRepo & { operators?: string[] }, login: string): boolean =>
+  isOwnedBy(group, login) || (group.operators ?? []).includes(login.toLowerCase())
+
 export const findActiveGroup = ({ groups, activeGroup }: Pick<LocalProfile, 'groups' | 'activeGroup'>): LocalProfile['groups'][number] | undefined =>
   activeGroup && groups.find((group) => isSameRepo(group, activeGroup))

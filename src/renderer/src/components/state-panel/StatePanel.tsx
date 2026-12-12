@@ -9,18 +9,14 @@ interface StatePanelProps {
   title: string
   detail?: ReactNode
   isSpinning?: boolean
-  children?: ReactNode
 }
 
-export function StatePanel({ icon, tone, title, detail, isSpinning, children }: StatePanelProps) {
+export function StatePanel({ icon, tone, title, detail, isSpinning }: StatePanelProps) {
   return (
     <section className="state-panel">
-      <div className="state-panel-body">
-        <IconBadge icon={icon} tone={tone} isSpinning={isSpinning} />
-        <h2 className="state-panel-title">{title}</h2>
-        {detail && <p className="state-panel-detail">{detail}</p>}
-      </div>
-      {children && <div className="state-panel-actions">{children}</div>}
+      <IconBadge icon={icon} tone={tone} isSpinning={isSpinning} />
+      <h2 className="state-panel-title">{title}</h2>
+      {detail && <p className="state-panel-detail">{detail}</p>}
     </section>
   )
 }

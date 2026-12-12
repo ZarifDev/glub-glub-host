@@ -1,4 +1,4 @@
-import { faCheck, faCopy, faPen, faXmark, type IconDefinition } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faCopy, faPenToSquare, faXmark, type IconDefinition } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { KeyboardEvent } from 'react'
 import { useCopy } from '../../hooks/use-copy'
@@ -43,7 +43,7 @@ export function NetworkRow({ label, value, shown, draft, isBusy, onDraft, onEdit
           onKeyDown={handleKey}
         />
         <RowAction icon={faCheck} label="Salvar" isDisabled={isBusy} onClick={onSave} />
-        <RowAction icon={faXmark} label="Cancelar" isDisabled={isBusy} onClick={onCancel} />
+        <RowAction icon={faXmark} label="Cancelar" isDestructive isDisabled={isBusy} onClick={onCancel} />
       </div>
     )
   }
@@ -51,7 +51,7 @@ export function NetworkRow({ label, value, shown, draft, isBusy, onDraft, onEdit
     <div className="network-row">
       <button className="network-row-value" type="button" title={`${onEdit ? 'Editar' : 'Copiar'} ${name}`} onMouseDown={skipMouseFocus} onClick={onEdit ?? copyValue}>
         <span className="network-row-text">{errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : shown}</span>
-        {onEdit && <FontAwesomeIcon className="network-row-pencil" icon={faPen} />}
+        {onEdit && <FontAwesomeIcon className="network-row-pencil" icon={faPenToSquare} />}
       </button>
       <RowAction icon={isCopied ? faCheck : faCopy} label={`Copiar ${name}`} isCopied={isCopied} isDisabled={value === ''} onClick={copyValue} />
     </div>
@@ -62,13 +62,14 @@ interface RowActionProps {
   icon: IconDefinition
   label: string
   isCopied?: boolean
+  isDestructive?: boolean
   isDisabled: boolean
   onClick: () => void
 }
 
-function RowAction({ icon, label, isCopied, isDisabled, onClick }: RowActionProps) {
+function RowAction({ icon, label, isCopied, isDestructive, isDisabled, onClick }: RowActionProps) {
   return (
-    <button className="network-row-action" type="button" aria-label={label} title={label} disabled={isDisabled} data-copied={isCopied || undefined} onMouseDown={skipMouseFocus} onClick={onClick}>
+    <button className={`network-row-action${isDestructive ? ' tone-danger' : ''}`} type="button" aria-label={label} title={label} disabled={isDisabled} data-copied={isCopied || undefined} onMouseDown={skipMouseFocus} onClick={onClick}>
       <FontAwesomeIcon icon={icon} />
     </button>
   )

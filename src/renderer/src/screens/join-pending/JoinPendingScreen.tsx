@@ -46,7 +46,7 @@ export function JoinPendingScreen({ state }: { state: JoinState }) {
         <>
           <ErrorMessage message={errorMessage} />
           {isDeclined && repo && <Button label="Pedir de novo" isBusy={isBusy} onClick={askAgain} />}
-          <Button label="Cancelar" variant="secondary" isDisabled={isBusy} onClick={cancel} />
+          <Button label="Cancelar" variant="danger-secondary" isDisabled={isBusy} onClick={cancel} />
         </>
       }
     >

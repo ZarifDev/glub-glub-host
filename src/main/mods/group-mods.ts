@@ -22,7 +22,7 @@ export interface GroupModsDeps {
 }
 
 export interface ModsRun {
-  /** A background pass opens the Forge window only once; pressing Jogar opens it again. */
+  /** A background pass opens the Forge window only once; opening the server shows it again. */
   isRequested: boolean
   onProgress: ProgressListener
   signal: AbortSignal

@@ -1,0 +1,35 @@
+.removable-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--size-row);
+  padding-left: var(--space-md);
+  background: var(--surface-info);
+  white-space: nowrap;
+}
+
+.removable-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.removable-row-detail {
+  color: var(--text-muted);
+}
+
+.removable-row:not(:has(.removable-row-remove)) {
+  padding-right: var(--space-md);
+}
+
+.removable-row-remove {
+  align-self: stretch;
+  width: var(--size-row);
+  color: var(--danger);
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.removable-row-remove:hover:not(:disabled) {
+  background: var(--danger-soft);
+}

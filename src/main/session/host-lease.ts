@@ -9,8 +9,9 @@ import { MINECRAFT_PORT } from './minecraft/server-files'
 import { isPortOpen } from './tcp-probe'
 
 export const LOCK_STALE_AFTER_MS = 20 * 60_000
+// Time for a PC that lost power or internet to come back with the world it still owes.
+export const UNSENT_WORLD_GRACE_MS = 2 * 60 * 60_000
 const PORT_PROBE_TIMEOUT_MS = 3_000
-const FORCED_RELEASE_MESSAGE = 'Trava liberada pelo dono'
 const HEARTBEAT_INTERVAL_MS = 5 * 60_000
 const LOCK_WRITE_ATTEMPTS = 3
 const CLAIM_ATTEMPTS = 2
@@ -31,13 +32,14 @@ export type ClaimResult = { kind: 'claimed' } | { kind: 'taken'; lock: HostLock 
 
 const isOwnLock = (lock: HostLock, login: string): boolean => lock.login.toLowerCase() === login.toLowerCase()
 
-function isLockStale(lock: HostLock, serverNow: Date): boolean {
+function isLockStale(lock: HostLock, serverNow: Date, staleAfterMs = LOCK_STALE_AFTER_MS): boolean {
   const ageMs = serverNow.getTime() - Date.parse(lock.heartbeatAt)
-  return !(ageMs <= LOCK_STALE_AFTER_MS)
+  return !(ageMs <= staleAfterMs)
 }
 
-/** A host still owing its world keeps the lock however old the heartbeat is. */
-export const isLockHeld = (lock: HostLock, serverNow: Date): boolean => lock.hasUnsentWorld || !isLockStale(lock, serverNow)
+/** A host still owing its world keeps the lock longer, but never for good: what it did not send stays backed up on its PC. */
+export const isLockHeld = (lock: HostLock, serverNow: Date): boolean =>
+  !isLockStale(lock, serverNow, lock.hasUnsentWorld ? UNSENT_WORLD_GRACE_MS : LOCK_STALE_AFTER_MS)
 
 function parseLock(content: Buffer): HostLock | undefined {
   try {
@@ -67,12 +69,6 @@ export interface HostLeaseDeps {
   login: string
   /** A stale heartbeat may only mean the host lost internet while still serving over Radmin. */
   isServing(lock: HostLock): Promise<boolean>
-}
-
-/** For a lock stuck on a PC that is not coming back; the caller backs the world up first. */
-export async function forceReleaseLock(client: GitHubClient): Promise<void> {
-  const current = await readLock(client)
-  if (current) await deleteRepoFile(client, { ...LOCK_LOCATION, sha: current.sha, message: FORCED_RELEASE_MESSAGE })
 }
 
 /** host.json on the lock branch. Every read and write goes through one queue, so heartbeats never race a release. */
@@ -133,8 +129,7 @@ export class HostLease {
   startHeartbeat(onLost: () => void): void {
     this.stopHeartbeat()
     this.heartbeat = setInterval(() => {
-      this.queue
-        .run(() => this.rewrite({}))
+      this.renew()
         .then((isKept) => {
           if (!isKept) onLost()
         })
@@ -145,6 +140,11 @@ export class HostLease {
   stopHeartbeat(): void {
     clearInterval(this.heartbeat)
     this.heartbeat = undefined
+  }
+
+  /** False when someone else took the lock while this PC was away. */
+  renew(): Promise<boolean> {
+    return this.queue.run(() => this.rewrite({}))
   }
 
   /** Resolves false when the lock turned out to belong to someone else. */

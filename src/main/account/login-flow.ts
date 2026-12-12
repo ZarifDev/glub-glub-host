@@ -60,6 +60,6 @@ export class LoginFlow {
 
   private async forgetAccount(): Promise<void> {
     await this.deps.tokens.clear()
-    await this.deps.profiles.update(({ account: _account, ...profile }) => profile)
+    await this.deps.profiles.update(({ account: _account, photo: _photo, photoSource: _photoSource, ...profile }) => profile)
   }
 }
