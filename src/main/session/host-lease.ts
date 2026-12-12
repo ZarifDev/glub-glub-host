@@ -59,9 +59,13 @@ export async function readLock(client: GitHubClient): Promise<StoredLock | undef
 }
 
 /** Group changes that rewrite the repository wait until nobody hosts or owes the world. */
-export async function assertNoActiveHost(client: GitHubClient): Promise<void> {
+export async function isHostActive(client: GitHubClient): Promise<boolean> {
   const lock = (await readLock(client))?.lock
-  if (lock && isLockHeld(lock, client.serverNow())) throw new Error(HOST_ACTIVE_MESSAGE)
+  return lock !== undefined && isLockHeld(lock, client.serverNow())
+}
+
+export async function assertNoActiveHost(client: GitHubClient): Promise<void> {
+  if (await isHostActive(client)) throw new Error(HOST_ACTIVE_MESSAGE)
 }
 
 export interface HostLeaseDeps {

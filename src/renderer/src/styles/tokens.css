@@ -20,7 +20,6 @@
   --size-field: 48px;
   --size-field-compact: 36px;
   --size-activity: 48px;
-  --size-status-detail: 20px;
   --size-control: 52px;
   --size-action-min: 44px;
   --size-dialog: 320px;
@@ -32,8 +31,6 @@
   --size-icon-lg: 28px;
   --size-icon-xl: 36px;
   --size-icon-badge: 56px;
-  --size-state-badge: 104px;
-  --size-state-icon: 48px;
   --size-icon-tile: 32px;
   --size-switch-width: 48px;
   --size-switch-height: 28px;

@@ -133,6 +133,8 @@ export function registerIpc(deps: IpcDeps): void {
     await groups.addMods(paths)
     sessions.wakeSync()
   })
+  ipcMain.handle(IpcChannel.listPendingMods, () => groups.listPendingMods())
+  ipcMain.handle(IpcChannel.removePendingMod, (_event, path: string) => groups.removePendingMod(path))
   ipcMain.handle(IpcChannel.removeAddedMod, async (_event, sha1: string) => {
     await groups.removeAddedMod(sha1)
     sessions.wakeSync()

@@ -12,7 +12,10 @@ interface ServerAvatarsProps {
 export function ServerAvatars({ members, loginsInGame }: ServerAvatarsProps) {
   const inGameLogins = new Set(loginsInGame.map((login) => login.toLowerCase()))
   const isInGame = ({ login }: GroupMember): boolean => inGameLogins.has(login.toLowerCase())
-  const visible = members.length > MAX_VISIBLE_AVATARS ? members.slice(0, MAX_VISIBLE_AVATARS - 1) : members
+  // Whoever is playing comes first, then whoever has the app open, so the hidden ones are those away.
+  const presenceOf = (member: GroupMember): number => Number(isInGame(member)) * 2 + Number(member.isOnline)
+  const ordered = [...members].sort((first, second) => presenceOf(second) - presenceOf(first))
+  const visible = ordered.length > MAX_VISIBLE_AVATARS ? ordered.slice(0, MAX_VISIBLE_AVATARS - 1) : ordered
   const hiddenCount = members.length - visible.length
   return (
     <span className="server-avatars">

@@ -98,6 +98,13 @@ export interface DeviceLogin {
   expiresAt: string
 }
 
+export interface PendingMod {
+  path: string
+  name: string
+  /** Why the last try to send it failed. */
+  error?: string
+}
+
 export type WorldRepoChoice = { mode: 'new'; name: string } | { mode: 'existing'; repo: WorldRepo }
 
 export interface NearbyGroup {
@@ -327,7 +334,10 @@ export interface GlubGlubHostApi {
   listPcMods(): Promise<PcMod[]>
   /** Jars or modpack zips; empty when the dialog is cancelled. */
   pickModFiles(): Promise<string[]>
+  /** With the server open the files wait, listed as pending, and go up when it closes. */
   addMods(paths: string[]): Promise<void>
+  listPendingMods(): Promise<PendingMod[]>
+  removePendingMod(path: string): Promise<void>
   removeAddedMod(sha1: string): Promise<void>
   /** Without a repo, the active group. */
   listMembers(repo?: WorldRepo): Promise<GroupMember[]>

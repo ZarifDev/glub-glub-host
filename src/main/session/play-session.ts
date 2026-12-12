@@ -72,6 +72,8 @@ export interface PlaySessionDeps {
     signal: AbortSignal
   ): Promise<RuntimePaths>
   ensureFirewallRules(): Promise<void>
+  /** Keeps what each member played under an earlier nick. */
+  carryPlayerData(): Promise<void>
   killOrphanServer(): Promise<void>
   /** True when the crash since `since` named mods that were then left out. */
   rejectCrashingMods(since: number): Promise<boolean>
@@ -255,6 +257,8 @@ export class PlaySession {
       )
     )
     await prepareServerFiles(this.deps.serverDir, settings.isOnlineMode ?? true)
+    // A failure here must not keep the server from opening; it is tried again next time.
+    if (settings.isOnlineMode === false) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
     await timed('regras do firewall', () => this.deps.ensureFirewallRules())
     signal.throwIfAborted()
     await this.startServer(runtime, false)

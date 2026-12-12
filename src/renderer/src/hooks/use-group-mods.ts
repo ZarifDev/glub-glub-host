@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { GroupInfo, InstalledPack, PcMod, TransferProgress } from '../../../shared/contract'
+import { useCallback, useEffect, useState } from 'react'
+import type { GroupInfo, InstalledPack, PcMod, PendingMod, TransferProgress } from '../../../shared/contract'
 import { hostApi } from '../app/glub-glub-host'
 import { useAsyncAction } from './use-async-action'
 import type { GroupInfoState } from './use-group-info'
@@ -10,6 +10,8 @@ type ModsSummary = GroupInfo['mods']
 
 /** Stands for the pack in the place of an added mod's hash. */
 export const PACK_ITEM = 'pack'
+
+const PENDING_CHECK_MS = 5_000
 
 const loadInstalledPacks = () => hostApi.listInstalledPacks()
 const loadPcMods = () => hostApi.listPcMods()
@@ -31,9 +33,13 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
   // Only a big upload reports bytes, and it is kept if this screen is left and opened again.
   const progress: TransferProgress | undefined = useSubscription(hostApi.onModsProgress, undefined)
 
+  const [pending, setPending] = useState<PendingMod[]>([])
+  const refreshPending = useCallback(async () => setPending(await hostApi.listPendingMods()), [])
+
   const isLoaded = info !== undefined
   const mods = info?.mods
-  const isOutside = (mod: PcMod) => !sending.includes(mod.name) && !mods?.added.some((inGroup) => inGroup.fileName === mod.fileName)
+  const isOutside = (mod: PcMod) =>
+    !sending.includes(mod.name) && !pending.some((waiting) => waiting.path === mod.path) && !mods?.added.some((inGroup) => inGroup.fileName === mod.fileName)
 
   const change = async (action: () => Promise<void>): Promise<ModsSummary> => {
     let next = mods
@@ -48,6 +54,7 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
     setSending(names)
     const before = new Set(keysOf(mods))
     setSent(keysOf(await change(action)).filter((key) => !before.has(key)))
+    await refreshPending()
     setSending([])
   }
   // Leaves the list at once, and comes back with the message when it could not be taken out.
@@ -57,8 +64,29 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
     setRemoving(undefined)
   }
 
+  const reload = async () => void (await change(async () => undefined))
+  // The server may close while this screen is open, and then what waited goes up on its own.
+  useEffect(() => {
+    const check = () => refreshPending().catch((error: unknown) => console.warn('Mods pendentes não lidos', error))
+    void check()
+    const interval = setInterval(() => void check(), PENDING_CHECK_MS)
+    return () => clearInterval(interval)
+  }, [refreshPending])
+  const [pendingCount, setPendingCount] = useState(0)
+  useEffect(() => {
+    if (pending.length < pendingCount) void reload()
+    setPendingCount(pending.length)
+  }, [pending.length])
+
   return {
-    reload: async () => void (await change(async () => undefined)),
+    pending,
+    removePending: (path: string) =>
+      run(async () => {
+        await hostApi.removePendingMod(path)
+        setPendingCount((count) => count - 1)
+        await refreshPending()
+      }),
+    reload,
     mods,
     isLoaded,
     progress,

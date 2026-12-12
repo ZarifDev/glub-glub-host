@@ -6,9 +6,10 @@ interface CopyRowProps {
   label: string
   value: string
   shownValue?: string
+  onCopy?: () => void
 }
 
-export function CopyRow({ label, value, shownValue }: CopyRowProps) {
+export function CopyRow({ label, value, shownValue, onCopy }: CopyRowProps) {
   const { isCopied, errorMessage, copy } = useCopy()
   const detail = errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : (shownValue ?? value)
   return (
@@ -19,7 +20,10 @@ export function CopyRow({ label, value, shownValue }: CopyRowProps) {
       tone={isCopied ? 'success' : 'accent'}
       trailingIcon={faCopy}
       isDisabled={value === ''}
-      onClick={() => void copy(value)}
+      onClick={() => {
+        void copy(value)
+        onCopy?.()
+      }}
     />
   )
 }

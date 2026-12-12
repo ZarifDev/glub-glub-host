@@ -31,6 +31,8 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
   const group = useGroupMods(groupInfo, canEdit)
   const { mods, added, sending, outside, packs, progress } = group
   const isLocked = isDisabled || group.isLocked
+  // Adding stays open with the server running: the files wait as pending.
+  const isAddingLocked = group.isLocked
   // Only a group with nothing yet is offered what this PC already has; after that, one button does it all.
   const isOfferingPacks = canEdit && group.isLoaded && mods === undefined && sending.length === 0 && packs.length > 0
 
@@ -38,7 +40,7 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
     <>
       <ListGroup>
         {!group.isLoaded && <InfoRow label="Carregando" leading={<Spinner />} />}
-        {group.isLoaded && !group.hasPack && added.length === 0 && sending.length === 0 && <InfoRow label="Sem mods" />}
+        {group.isLoaded && !group.hasPack && added.length === 0 && sending.length === 0 && group.pending.length === 0 && <InfoRow label="Sem mods" />}
         {mods && group.hasPack && (
           <RemovableRow
             name={mods.name ?? UNNAMED_PACK_LABEL}
@@ -64,12 +66,29 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
             onRemove={canEdit ? () => void group.removeMod(mod.sha1) : undefined}
           />
         ))}
+        {group.pending.map((mod) => (
+          <RemovableRow
+            key={mod.path}
+            name={mod.name}
+            detail={
+              <span className={mod.error ? 'tone-danger' : 'tone-warning'} title={mod.error ?? 'Vai quando o servidor fechar'}>
+                {mod.error ?? 'Pendente'}
+              </span>
+            }
+            icon={faPuzzlePiece}
+            tone="muted"
+            confirmLabel="Tirar"
+            warning="O mod deixa a fila e não vai para o grupo."
+            isDisabled={false}
+            onRemove={() => void group.removePending(mod.path)}
+          />
+        ))}
         {sending.map((name) => (
           <InfoRow key={name} label={name} value={SENDING_LABEL} leading={<Spinner />} />
         ))}
         {progress && progress.totalBytes > 0 && <TransferBar progress={progress} />}
         {canEdit && !isDisabled && <ModsUpdateRow onApplied={group.reload} />}
-        {canEdit && <ActionRow label="Adicionar" detail="Mod ou modpack" icon={faPlus} isBusy={group.isPicking} isDisabled={isLocked} onClick={() => void group.pickFiles()} />}
+        {canEdit && <ActionRow label="Adicionar" detail="Mod ou modpack" icon={faPlus} isBusy={group.isPicking} isDisabled={isAddingLocked} onClick={() => void group.pickFiles()} />}
       </ListGroup>
       {isOfferingPacks && (
         <ListGroup title="Modpacks deste PC">
@@ -87,7 +106,7 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
       {canEdit && outside.length > 0 && (
         <ListGroup title="Fora do servidor">
           {outside.map((mod) => (
-            <ActionRow key={mod.path} label={mod.name} icon={faPuzzlePiece} tone="muted" trailingIcon={faPlus} isDisabled={isLocked} onClick={() => void group.addPcMod(mod)} />
+            <ActionRow key={mod.path} label={mod.name} icon={faPuzzlePiece} tone="muted" trailingIcon={faPlus} isDisabled={isAddingLocked} onClick={() => void group.addPcMod(mod)} />
           ))}
         </ListGroup>
       )}

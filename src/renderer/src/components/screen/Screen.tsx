@@ -5,6 +5,8 @@ import './screen.css'
 
 interface ScreenProps {
   title: ReactNode
+  /** A short line under the title. */
+  subtitle?: ReactNode
   onBack?: () => void
   headerAction?: ReactNode
   onSubmit?: () => void
@@ -12,7 +14,7 @@ interface ScreenProps {
   children?: ReactNode
 }
 
-export function Screen({ title, onBack, headerAction, onSubmit, footer, children }: ScreenProps) {
+export function Screen({ title, subtitle, onBack, headerAction, onSubmit, footer, children }: ScreenProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     onSubmit?.()
@@ -25,7 +27,10 @@ export function Screen({ title, onBack, headerAction, onSubmit, footer, children
             <IconButton icon={faChevronLeft} label="Voltar" onClick={onBack} />
           </div>
         )}
-        <h1 className="screen-title">{title}</h1>
+        <div className="screen-heading">
+          <h1 className="screen-title">{title}</h1>
+          {subtitle}
+        </div>
         {headerAction}
       </header>
       <div className="screen-body">{children}</div>

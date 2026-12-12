@@ -33,14 +33,3 @@
   height: var(--size-icon-tile);
   font-size: var(--size-icon-md);
 }
-
-.icon-badge[data-size='state'] {
-  width: var(--size-state-badge);
-  height: var(--size-state-badge);
-  box-shadow: inset 0 0 0 var(--size-outline) currentColor;
-  font-size: var(--size-state-icon);
-}
-
-.icon-badge[data-size='state'][data-tone='accent'] {
-  color: var(--accent);
-}

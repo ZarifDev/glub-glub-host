@@ -18,6 +18,7 @@ import { ensureFirewallRules } from './app/firewall'
 import { createMainWindow } from './app/main-window'
 import { registerWindowFrame } from './app/window-frame'
 import { GroupService } from './group/group-service'
+import { readMemberNicks } from './group/member-nicks'
 import { registerIpc } from './ipc/register-ipc'
 import { RendererEvents } from './ipc/renderer-events'
 import { GroupBeacon } from './lan/group-beacon'
@@ -36,6 +37,7 @@ import { GroupMods } from './mods/group-mods'
 import { renamePrismInstance } from './mods/prism-instance'
 import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
+import { carryPlayerData } from './world/carry-player-data'
 import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
@@ -43,6 +45,7 @@ import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
 import { MODS_FOLDER } from './mods/pack-folders'
 
 const GROUP_SETTINGS_REFRESH_MS = 10 * MS_PER_MINUTE
+const PENDING_MODS_RETRY_MS = MS_PER_MINUTE / 2
 
 async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
   const source = getServerDir(from)
@@ -97,6 +100,7 @@ function startApp(): void {
         playerName: profile.playerName,
         serverDir: getServerDir(group),
         resolveWorldDir: () => worldLocation.resolveWorldDir(group),
+        carryPlayerData: async () => carryPlayerData(await worldLocation.resolveWorldDir(group), await readMemberNicks(group, credentials)),
         readBackupLimit: async () => (await readSettings()).backupLimit,
         readSyncIntervalMs: async () => (await readSettings()).syncIntervalMinutes * MS_PER_MINUTE,
         isAutoSyncEnabled: async () => (await readSettings()).isAutoSyncEnabled,
@@ -138,6 +142,7 @@ function startApp(): void {
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
+    pendingModsPathOf: (repo) => syncPathsFor(getServerDir(repo)).pendingMods,
     installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),
     isSessionActive: () => sessions.isActive,
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
@@ -208,6 +213,11 @@ function startApp(): void {
     autoUpdate.start()
     const refreshSettings = (): Promise<void> =>
       groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
+    const sendPendingMods = async (): Promise<void> => {
+      if (!(await profiles.load()).account) return
+      if (await groups.sendPendingMods()) sessions.wakeSync()
+    }
+    setInterval(() => void sendPendingMods().catch((error: unknown) => console.warn('Mods pendentes não enviados', error)), PENDING_MODS_RETRY_MS)
     // A role the owner gives shows up without reopening the app.
     setInterval(() => void refreshSettings(), GROUP_SETTINGS_REFRESH_MS)
     await refreshSettings()

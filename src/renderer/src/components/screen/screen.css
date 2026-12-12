@@ -29,9 +29,12 @@
   margin-left: calc(-1 * var(--space-sm));
 }
 
-.screen-title {
+.screen-heading {
   flex: 1;
   min-width: 0;
+}
+
+.screen-title {
   overflow: hidden;
   font-family: var(--font-family-title);
   font-size: var(--font-size-title);

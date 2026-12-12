@@ -7,7 +7,7 @@ export type Tone = 'accent' | 'success' | 'warning' | 'danger' | 'muted'
 interface IconBadgeProps {
   icon: IconDefinition
   tone: Tone
-  size?: 'panel' | 'row' | 'state'
+  size?: 'panel' | 'row'
   isSpinning?: boolean
 }
 

@@ -5,12 +5,17 @@ import { readRepoFile, writeRepoFile } from '../github/repo-file'
 import { LOCK_BRANCH, PLAYERS_BRANCH, PLAYERS_FOLDER } from './repo-layout'
 
 const MAX_NICK_LENGTH = 16
+const MAX_PREVIOUS_NICKS = 5
 const MAX_PHOTO_LENGTH = 64_000
 export const PHOTO_PREFIX = 'data:image/png;base64,'
 
 export interface PlayerProfile extends Picture {
   nick: string
+  /** Newest first, so a host can move what was played under them. */
+  previousNicks?: string[]
 }
+
+const isNick = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= MAX_NICK_LENGTH
 
 // Its own branch: writes here can never collide with the world or with the host lock.
 const locationOf = (login: string) => ({ path: `${PLAYERS_FOLDER}/${login.toLowerCase()}.json`, branch: PLAYERS_BRANCH })
@@ -18,10 +23,11 @@ const locationOf = (login: string) => ({ path: `${PLAYERS_FOLDER}/${login.toLowe
 /** The file was written by another member's app, so only what the screen can safely show gets through. */
 export function parsePlayerProfile(content: string): PlayerProfile | undefined {
   try {
-    const { nick, photo, isGitHubPhoto } = JSON.parse(content) as Record<string, unknown>
-    if (typeof nick !== 'string' || nick === '' || nick.length > MAX_NICK_LENGTH) return undefined
+    const { nick, photo, isGitHubPhoto, previousNicks } = JSON.parse(content) as Record<string, unknown>
+    if (!isNick(nick)) return undefined
+    const previous = Array.isArray(previousNicks) ? previousNicks.filter(isNick).slice(0, MAX_PREVIOUS_NICKS) : []
     const isPhoto = typeof photo === 'string' && photo.startsWith(PHOTO_PREFIX) && photo.length <= MAX_PHOTO_LENGTH
-    return { nick, photo: isPhoto ? photo : undefined, isGitHubPhoto: isGitHubPhoto === true || undefined }
+    return { nick, photo: isPhoto ? photo : undefined, isGitHubPhoto: isGitHubPhoto === true || undefined, previousNicks: previous.length > 0 ? previous : undefined }
   } catch (error) {
     console.warn('Perfil de jogador ilegível', error)
     return undefined
@@ -45,7 +51,10 @@ export async function publishPlayerProfile(client: GitHubClient, login: string, 
   await ensurePlayersBranch(client, new AbortController().signal)
   const location = locationOf(login)
   const current = await readRepoFile(client, location)
-  const content = Buffer.from(JSON.stringify(profile))
+  const saved = current && parsePlayerProfile(current.content.toString('utf8'))
+  const past = saved ? [saved.nick, ...(saved.previousNicks ?? [])] : []
+  const previousNicks = [...new Set(past)].filter((nick) => nick !== profile.nick).slice(0, MAX_PREVIOUS_NICKS)
+  const content = Buffer.from(JSON.stringify({ ...profile, previousNicks: previousNicks.length > 0 ? previousNicks : undefined }))
   if (current?.content.equals(content)) return
   await writeRepoFile(client, { ...location, content, sha: current?.sha, message: `Perfil: ${profile.nick}` })
 }

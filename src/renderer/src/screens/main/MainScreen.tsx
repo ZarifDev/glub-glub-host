@@ -104,6 +104,7 @@ export function MainScreen(props: MainScreenProps) {
   return (
     <Screen
       title={<GroupTitle name={group.name} isEditable={isOwner && !isSessionActive} isBusy={isBusy} onRename={rename} />}
+      subtitle={<ServerStatus status={status} sync={sync} />}
       headerAction={isOwner && !isSessionActive && <IconButton icon={faTrashCan} label="Excluir grupo" isDestructive onClick={() => setIsDeleting(true)} />}
       footer={
         <>
@@ -120,14 +121,14 @@ export function MainScreen(props: MainScreenProps) {
           onCancel={() => setIsDeleting(false)}
         />
       )}
-      <ServerStatus status={status} sync={sync}>
+      <div className="server-status-fields">
         <NetworkFields group={group} isEditable={isOwner && !isSessionActive} onSaved={onProfileChanged} />
         <div className="server-status-pair">
           <SyncSelect settings={settings} status={sync} />
           <VersionSelect groupInfo={groupInfo} isEditable={isManager && !isSessionActive} />
         </div>
-      </ServerStatus>
-      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} onCopyAddress={() => void joinNetwork()} />
+      </div>
+      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
       <ListGroup>
         <ActionRow label="Mundo" icon={faEarthAmericas} onClick={() => setView('world')} />
         <ActionRow label="Mods" icon={faPuzzlePiece} onClick={() => setView('mods')} />
@@ -137,7 +138,7 @@ export function MainScreen(props: MainScreenProps) {
       {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
       <ErrorMessage message={errorMessage} />
       <ProblemList checks={checks} onRetry={onRefreshChecks} />
-      <ServerNotices status={status} sync={sync} onRetry={() => void play()} />
+      <ServerNotices status={status} sync={sync} onRetry={() => void play()} onCopyAddress={() => void joinNetwork()} />
     </Screen>
   )
 }

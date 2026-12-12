@@ -22,6 +22,7 @@ export interface SyncPaths {
   game: string
   /** Mods that crashed the server on this PC. */
   rejectedMods: string
+  pendingMods: string
   pickedServerMods: string
 }
 
@@ -40,6 +41,7 @@ export function syncPathsFor(serverDir: string): SyncPaths {
     backups: join(stateDir, 'backups'),
     game: join(stateDir, 'game'),
     rejectedMods: join(stateDir, 'rejected-mods.json'),
+    pendingMods: join(stateDir, 'pending-mods.json'),
     pickedServerMods: join(stateDir, 'picked-server-mods.json')
   }
 }

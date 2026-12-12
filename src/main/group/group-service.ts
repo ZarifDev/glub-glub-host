@@ -14,8 +14,12 @@ import type {
   PcMod,
   PendingInvite,
   TransferProgress,
-  WorldRepo
+  WorldRepo,
+  PendingMod
 } from '../../shared/contract'
+import { describeError } from '../../shared/describe-error'
+import { isHostActive } from '../session/host-lease'
+import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
 import { findActiveGroup, canManage, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
 import { findLatestRelease } from '../mods/curseforge-pack'
@@ -81,6 +85,7 @@ export interface GroupServiceDeps {
   publishJoinState(state: JoinState): void
   /** Where the mods' digests are kept between publishes. */
   modDigestCachePath: string
+  pendingModsPathOf(repo: WorldRepo): string
   installedModsDirOf(repo: WorldRepo): string
   /** Undefined once the upload is over. */
   publishModsProgress(progress: TransferProgress | undefined): void
@@ -390,8 +395,49 @@ export class GroupService {
     }
   }
 
-  /** A zip is a whole pack and goes first, so the jars picked with it land on top. */
   async addMods(paths: string[]): Promise<void> {
+    const { group, credentials } = await this.requireManagedGroup()
+    if (await this.isServerOpen(group, credentials)) return queueMods(this.deps.pendingModsPathOf(group), paths)
+    await this.sendMods(paths)
+  }
+
+  async listPendingMods(): Promise<PendingMod[]> {
+    const { group } = await this.requireActiveGroup()
+    return readPendingMods(this.deps.pendingModsPathOf(group))
+  }
+
+  async removePendingMod(path: string): Promise<void> {
+    const { group } = await this.requireActiveGroup()
+    await dropPendingMod(this.deps.pendingModsPathOf(group), path)
+  }
+
+  /** Sends what waited for the server to close, one file at a time. True when something went up. */
+  async sendPendingMods(): Promise<boolean> {
+    const { group, credentials, profile } = await this.requireSignedIn()
+    if (!group || !canManage(group, profile.account.login) || this.isPublishingMods) return false
+    const list = this.deps.pendingModsPathOf(group)
+    let hasSent = false
+    for (const { path } of await readPendingMods(list)) {
+      if (await this.isServerOpen(group, credentials)) break
+      try {
+        await this.sendMods([path])
+        await dropPendingMod(list, path)
+        hasSent = true
+      } catch (error) {
+        // A server that opened meanwhile is not the file's fault.
+        if (await this.isServerOpen(group, credentials)) break
+        await markPendingFailure(list, path, describeError(error))
+      }
+    }
+    return hasSent
+  }
+
+  private async isServerOpen(group: Group, credentials: GitHubCredentials): Promise<boolean> {
+    return this.deps.isSessionActive() || isHostActive(GitHubClient.forRepo(group, credentials))
+  }
+
+  /** A zip is a whole pack and goes first, so the jars picked with it land on top. */
+  private async sendMods(paths: string[]): Promise<void> {
     const archives = paths.filter((path) => path.toLowerCase().endsWith('.zip'))
     const jars = paths.filter((path) => !archives.includes(path))
     for (const archive of archives) await this.addPackArchive(archive)

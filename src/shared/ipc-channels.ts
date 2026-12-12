@@ -27,6 +27,8 @@ export const IpcChannel = {
   modsProgress: 'group:mods-progress',
   pickModFiles: 'mods:pick-files',
   addMods: 'mods:add',
+  listPendingMods: 'mods:list-pending',
+  removePendingMod: 'mods:remove-pending',
   removeAddedMod: 'mods:remove-added',
   removePack: 'mods:remove-pack',
   listInstalledPacks: 'mods:list-installed-packs',
