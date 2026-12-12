@@ -1,4 +1,4 @@
-import { faFileArrowUp, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { faFileArrowUp, faLink, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { GroupInfo, ModLoader } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
@@ -11,6 +11,7 @@ import { ErrorMessage } from '../error-message/ErrorMessage'
 import { InfoRow } from '../info-row/InfoRow'
 import { ListGroup } from '../list-group/ListGroup'
 import { SelectRow } from '../select-row/SelectRow'
+import { TextFieldRow } from '../text-field-row/TextFieldRow'
 import { TransferRow } from '../transfer-bar/TransferRow'
 
 const LOADER_OPTIONS: { value: ModLoader; label: string }[] = [
@@ -32,6 +33,7 @@ interface ModsRowsProps {
 export function ModsRows({ isOwner, isDisabled }: ModsRowsProps) {
   const { value: info } = useLoadedValue(loadGroupInfo)
   const [loader, setLoader] = useState<ModLoader>('forge')
+  const [modpackLink, setModpackLink] = useState('')
   // Shown from what was just done: reading it back right after the write can still answer the old value.
   const [saved, setSaved] = useState<{ mods: GroupInfo['mods'] }>()
   const { isBusy, errorMessage, run } = useAsyncAction()
@@ -48,6 +50,11 @@ export function ModsRows({ isOwner, isDisabled }: ModsRowsProps) {
       setSaved({ mods: (await hostApi.getGroupInfo()).mods })
     })
   }
+  const follow = () =>
+    run(async () => {
+      await hostApi.followModpack(modpackLink)
+      setSaved({ mods: (await hostApi.getGroupInfo()).mods })
+    })
   const remove = () =>
     run(async () => {
       await hostApi.removeMods()
@@ -66,6 +73,13 @@ export function ModsRows({ isOwner, isDisabled }: ModsRowsProps) {
               icon={faFileArrowUp}
               isDisabled={isDisabled || isSending}
               onClick={() => void send()}
+            />
+            <TextFieldRow label="Modpack" value={modpackLink} placeholder="Link do CurseForge" onChange={setModpackLink} />
+            <ActionRow
+              label={isSending ? 'Enviando mods...' : 'Seguir modpack'}
+              icon={faLink}
+              isDisabled={isDisabled || isSending || modpackLink.trim() === ''}
+              onClick={() => void follow()}
             />
             {isSending && <TransferRow progress={progress} />}
             {mods && (

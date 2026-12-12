@@ -6,8 +6,8 @@ import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { pathExists, readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
 import type { FindLocalMod } from './local-mod-finder'
-import { unzipInto } from './pack-archive'
-import { EXTRA_FOLDERS, MODS_FOLDER } from './pack-folders'
+import { listArchiveFiles, unzipInto } from './pack-archive'
+import { EXTRA_FOLDERS, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
 import { readRejectedMods } from './server-crash'
 import { jarEntryReader } from './server-mods'
 import { pickServerModsCached } from './server-mods-cache'
@@ -21,6 +21,8 @@ const INVALID_PACK_MESSAGE = 'Lista de mods inválida'
 interface InstalledMods {
   jars: Record<string, string>
   extras?: string
+  /** Files the extras archive put in the game folder, so ones the pack drops later can be removed. */
+  extraFiles?: string[]
 }
 
 export interface ModAccess {
@@ -42,6 +44,15 @@ function requestFor(url: string, { repo, credentials }: ModAccess): string | Req
   const ownAssets = `https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase()
   if (!url.toLowerCase().startsWith(ownAssets)) return url
   return new Request(url, { headers: { Authorization: `Bearer ${credentials.token}`, Accept: 'application/octet-stream' } })
+}
+
+const PACK_FOLDERS = [...EXTRA_FOLDERS, ...PLAYER_FOLDERS]
+
+/** Only files inside the pack's own folders are touched, whatever the record says. */
+async function removeDroppedExtras(gameDir: string, previous: string[], current: string[]): Promise<void> {
+  const kept = new Set(current)
+  const isInPackFolder = (file: string): boolean => !file.split('/').includes('..') && PACK_FOLDERS.some((folder) => file.startsWith(`${folder}/`))
+  for (const file of previous.filter((old) => !kept.has(old) && isInPackFolder(old))) await rm(join(gameDir, file), { force: true })
 }
 
 /**
@@ -98,9 +109,12 @@ export async function installMods(
       await download(extras, archive, signal)
       doneBytes += extras.size
       onProgress({ doneBytes, totalBytes })
+      const extraFiles = await listArchiveFiles(archive)
+      await removeDroppedExtras(gameDir, record.extraFiles ?? [], extraFiles)
       await unzipInto(archive, gameDir)
       await rm(archive, { force: true })
       record.extras = extras.sha1
+      record.extraFiles = extraFiles
     }
   } finally {
     await writeJsonAtomic(recordPath, record)

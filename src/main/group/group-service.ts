@@ -9,11 +9,16 @@ import type {
   LocalProfile,
   MemberPermission,
   ModLoader,
+  ModPack,
+  ModsSource,
   PendingInvite,
   TransferProgress,
   WorldRepo
 } from '../../shared/contract'
 import { findActiveGroup, isOwnedBy, isSameRepo } from '../../shared/world-repo'
+import { findLatestRelease, parsePackSlug } from '../mods/curseforge-pack'
+import { readModsSignature } from '../mods/mods-signature'
+import { publishCurseForgePack } from '../mods/publish-curseforge'
 import { publishMods } from '../mods/publish-mods'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
@@ -48,6 +53,13 @@ const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Digite o login do GitHub'
 const MODS_PIN_VERSION_MESSAGE = 'Remova os mods antes'
 const ORGANIZATION_ONLY_MESSAGE = 'O GitHub só muda permissão em grupos de organização'
 
+interface PackRequest {
+  group: Group
+  credentials: GitHubCredentials
+  minecraftVersion: string
+  onProgress: (progress: TransferProgress) => void
+}
+
 export interface GroupServiceDeps {
   profiles: ProfileStore
   radmin: RadminNetworks
@@ -58,6 +70,8 @@ export interface GroupServiceDeps {
   loadCredentials(): Promise<GitHubCredentials | undefined>
   logout(): Promise<void>
   publishJoinState(state: JoinState): void
+  /** Where the mods' digests are kept between publishes. */
+  modDigestCachePath: string
   /** Undefined once the upload is over. */
   publishModsProgress(progress: TransferProgress | undefined): void
   isSessionActive(): boolean
@@ -76,6 +90,9 @@ interface SignedIn {
 
 export class GroupService {
   private joinFlow?: JoinFlow
+  private isRepublishingMods = false
+  /** A source that failed is not tried again until it changes, so a broken pack is not downloaded every few minutes. */
+  private failedModsVersion?: string
 
   constructor(private readonly deps: GroupServiceDeps) {}
 
@@ -270,25 +287,78 @@ export class GroupService {
     return this.changeGroupSettings({ minecraftVersion })
   }
 
-  async publishMods(folder: string, loader: ModLoader): Promise<void> {
+  publishMods(folder: string, loader: ModLoader): Promise<void> {
+    return this.publishPack(async ({ group, credentials, minecraftVersion, onProgress }) => {
+      const signature = await readModsSignature(folder)
+      const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress })
+      return { mods, source: { kind: 'folder', folder, loader, signature } }
+    })
+  }
+
+  /** The pack's page on CurseForge is the source, like a launcher following a modpack. */
+  async followModpack(link: string): Promise<void> {
+    const slug = parsePackSlug(link)
+    await this.publishPack(async ({ group, credentials, minecraftVersion }) => {
+      const { pack, release } = await publishCurseForgePack({
+        repo: group,
+        credentials,
+        slug,
+        minecraftVersion,
+        digestCachePath: this.deps.modDigestCachePath,
+        signal: new AbortController().signal
+      })
+      return { mods: pack, source: { kind: 'curseforge', slug, fileId: release.fileId } }
+    })
+  }
+
+  private async publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source: ModsSource }>): Promise<void> {
     this.assertNoActiveSession()
     const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
     const { minecraftVersion } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
     const onProgress = (progress: TransferProgress) => this.deps.publishModsProgress(progress)
     onProgress({ doneBytes: 0, totalBytes: 0 })
     try {
-      const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress })
+      const { mods, source } = await build({ group, credentials, minecraftVersion, onProgress })
       await this.changeGroupSettings({ mods })
+      await this.saveGroup({ ...group, modsSource: source })
     } catch (error) {
-      console.warn('Mods não enviados', folder, error)
+      console.warn('Mods não enviados', error)
       throw error
     } finally {
       this.deps.publishModsProgress(undefined)
     }
   }
 
-  removeMods(): Promise<void> {
-    return this.changeGroupSettings({ mods: undefined })
+  async removeMods(): Promise<void> {
+    await this.changeGroupSettings({ mods: undefined })
+    const { group } = await this.requireActiveGroup()
+    await this.saveGroup({ ...group, modsSource: undefined })
+  }
+
+  /** The pack or folder the mods came from is the source: when it changed since the last publish, the group gets the new list. */
+  async republishModsIfChanged(): Promise<void> {
+    if (this.deps.isSessionActive() || this.isRepublishingMods) return
+    const { profile, group } = await this.requireSignedIn()
+    const source = group?.modsSource
+    if (!group || !source || !isOwnedBy(group, profile.account.login)) return
+    this.isRepublishingMods = true
+    try {
+      await this.republishFrom(source)
+    } finally {
+      this.isRepublishingMods = false
+    }
+  }
+
+  private async republishFrom(source: ModsSource): Promise<void> {
+    const isPack = source.kind === 'curseforge'
+    const version = isPack ? String((await findLatestRelease(source.slug)).fileId) : await readModsSignature(source.folder)
+    if (version === (isPack ? String(source.fileId) : source.signature) || version === this.failedModsVersion) return
+    try {
+      await (isPack ? this.followModpack(source.slug) : this.publishMods(source.folder, source.loader))
+    } catch (error) {
+      this.failedModsVersion = version
+      throw error
+    }
   }
 
   setOnlineMode(isOnlineMode: boolean): Promise<void> {

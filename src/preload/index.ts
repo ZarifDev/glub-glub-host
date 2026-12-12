@@ -34,6 +34,7 @@ const api: GlubGlubHostApi = {
   replaceWorld: (folder) => invoke(IpcChannel.replaceWorld, folder),
   deleteWorld: () => invoke(IpcChannel.deleteWorld),
   publishMods: (folder, loader) => invoke(IpcChannel.publishMods, folder, loader),
+  followModpack: (link) => invoke(IpcChannel.followModpack, link),
   removeMods: () => invoke(IpcChannel.removeMods),
   listMembers: (repo) => invoke(IpcChannel.listMembers, repo),
   getGroupInfo: (repo) => invoke(IpcChannel.getGroupInfo, repo),

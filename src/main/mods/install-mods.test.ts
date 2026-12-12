@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModFile, ModPack } from '../../shared/contract'
 import { assertSafePack, copyModsToServer, installMods } from './install-mods'
 import { createLocalModFinder, type FindLocalMod } from './local-mod-finder'
+import { zipFolders } from './pack-archive'
 
 const OWN_ASSET = 'https://api.github.com/repos/Ana/mundo/releases/assets/1'
 const PUBLIC_MOD = 'https://cdn.modrinth.com/sodium.jar'
@@ -75,6 +76,26 @@ describe('installMods', () => {
     await install(packOf(own, visual))
     await copyModsToServer(packOf(own, visual), join(root, 'game'), join(root, 'server'))
     expect(await listMods('server')).toEqual(['own.jar'])
+  })
+
+  it('removes settings the pack dropped and keeps the ones the player added', async () => {
+    const source = join(root, 'source')
+    const archivePath = join(root, 'extras.zip')
+    const extrasUrl = 'https://cdn.example.com/extras.zip'
+    const buildExtras = async (...files: string[]) => {
+      await rm(source, { recursive: true, force: true })
+      await mkdir(join(source, 'config'), { recursive: true })
+      for (const file of files) await writeFile(join(source, 'config', file), file)
+      await zipFolders(source, ['config'], archivePath)
+      const bytes = await readFile(archivePath)
+      const modFetch = fetch
+      vi.stubGlobal('fetch', async (source: string | Request) => (new Request(source).url === extrasUrl ? new Response(bytes) : modFetch(source)))
+      return { sha1: createHash('sha1').update(bytes).digest('hex'), size: bytes.length, url: extrasUrl }
+    }
+    await install({ ...packOf(own), extras: await buildExtras('old.toml', 'kept.toml') })
+    await writeFile(join(root, 'game', 'config', 'player.toml'), 'added by the player')
+    await install({ ...packOf(own), extras: await buildExtras('kept.toml') })
+    expect((await readdir(join(root, 'game', 'config'))).sort()).toEqual(['kept.toml', 'player.toml'])
   })
 
   it('refuses a name that leaves the mods folder or an address that is not https', () => {

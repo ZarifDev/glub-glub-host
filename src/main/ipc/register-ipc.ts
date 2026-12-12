@@ -105,6 +105,10 @@ export function registerIpc(deps: IpcDeps): void {
     await groups.publishMods(folder, loader)
     sessions.wakeSync()
   })
+  ipcMain.handle(IpcChannel.followModpack, async (_event, link: string) => {
+    await groups.followModpack(link)
+    sessions.wakeSync()
+  })
   ipcMain.handle(IpcChannel.removeMods, async () => {
     await groups.removeMods()
     sessions.wakeSync()

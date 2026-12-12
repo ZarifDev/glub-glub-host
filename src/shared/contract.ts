@@ -10,9 +10,28 @@ export interface Group extends WorldRepo {
   worldFolder?: string
   /** Mirrors the group settings, so the world is looked for in the right place before GitHub answers. */
   hasMods?: boolean
+  /** Owner's PC only: the modpack folder the published mods come from, kept in step with it. */
+  modsSource?: ModsSource
 }
 
 export type ModLoader = 'forge' | 'fabric'
+
+export type ModsSource = FolderModsSource | CurseForgeModsSource
+
+export interface FolderModsSource {
+  kind: 'folder'
+  folder: string
+  loader: ModLoader
+  /** What the folder looked like when it was last published. */
+  signature: string
+}
+
+export interface CurseForgeModsSource {
+  kind: 'curseforge'
+  slug: string
+  /** The pack version the group has. */
+  fileId: number
+}
 
 export interface ModDownload {
   sha1: string
@@ -259,6 +278,7 @@ export interface GlubGlubHostApi {
   replaceWorld(folder: string): Promise<void>
   deleteWorld(): Promise<void>
   publishMods(folder: string, loader: ModLoader): Promise<void>
+  followModpack(link: string): Promise<void>
   removeMods(): Promise<void>
   /** Without a repo, the active group. */
   listMembers(repo?: WorldRepo): Promise<GroupMember[]>

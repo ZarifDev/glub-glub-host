@@ -32,11 +32,16 @@ export async function listLauncherModFolders(): Promise<string[]> {
   return [join(appData, '.minecraft', MODS_FOLDER), ...prism, ...curseForge, ...modrinth]
 }
 
-async function indexJarsByName(folders: string[]): Promise<Map<string, string[]>> {
-  const index = new Map<string, string[]>()
+async function indexJarsBySize(folders: string[]): Promise<Map<number, string[]>> {
+  const index = new Map<number, string[]>()
   for (const folder of folders) {
     try {
-      for (const name of await readdir(folder)) index.set(name, [...(index.get(name) ?? []), join(folder, name)])
+      for (const entry of await readdir(folder, { withFileTypes: true })) {
+        if (!entry.isFile()) continue
+        const path = join(folder, entry.name)
+        const { size } = await stat(path)
+        index.set(size, [...(index.get(size) ?? []), path])
+      }
     } catch (error) {
       if (!isMissingFileError(error)) throw error
     }
@@ -44,13 +49,13 @@ async function indexJarsByName(folders: string[]): Promise<Map<string, string[]>
   return index
 }
 
-/** Same name and size first, then the hash: a file is reused only when its content is the one published. */
+/** Size narrows the candidates, then the hash decides: a file is reused only when its content is the one published, whatever its name. */
 export function createLocalModFinder(folders: string[]): FindLocalMod {
-  let index: Promise<Map<string, string[]>> | undefined
+  let index: Promise<Map<number, string[]>> | undefined
   return async (file) => {
-    index ??= indexJarsByName(folders)
-    for (const path of (await index).get(file.name) ?? []) {
-      if ((await stat(path)).size === file.size && (await hashFile(path, 'sha1')) === file.sha1) return path
+    index ??= indexJarsBySize(folders)
+    for (const path of (await index).get(file.size) ?? []) {
+      if ((await hashFile(path, 'sha1')) === file.sha1) return path
     }
     return undefined
   }

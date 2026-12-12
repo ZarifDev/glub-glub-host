@@ -13,7 +13,7 @@ import { zipFolders } from './pack-archive'
 import { EXTRA_FOLDERS, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
 import { readPackLoaderVersion } from './pack-loader-version'
 
-const MODS_RELEASE_TAG = 'mods'
+export const MODS_RELEASE_TAG = 'mods'
 const noModsMessage = (gameDir: string): string => `Sem mods em "${basename(gameDir)}"`
 
 export interface PublishRequest {
@@ -45,13 +45,13 @@ async function readJars(gameDir: string): Promise<LocalJar[]> {
   )
 }
 
-interface Archive {
+export interface Archive {
   path: string
   sha1: string
   size: number
 }
 
-async function zipExtras(gameDir: string, workDir: string): Promise<Archive | undefined> {
+export async function zipExtras(gameDir: string, workDir: string): Promise<Archive | undefined> {
   const folders = []
   for (const folder of [...EXTRA_FOLDERS, ...PLAYER_FOLDERS]) {
     if (await pathExists(join(gameDir, folder))) folders.push(folder)

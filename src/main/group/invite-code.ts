@@ -11,7 +11,7 @@ const INVALID_MESSAGE = 'Código de convite inválido'
 const missingFieldMessage = (label: string): string => `Convite sem ${label}`
 
 /** What each PC decides or reads on its own never travels in an invite. */
-type InvitedGroup = Omit<Group, 'worldFolder' | 'hasMods'>
+type InvitedGroup = Omit<Group, 'worldFolder' | 'hasMods' | 'modsSource'>
 
 const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',

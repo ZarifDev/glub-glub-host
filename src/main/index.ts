@@ -6,7 +6,7 @@ import { IpcChannel } from '../shared/ipc-channels'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
-import { getProfilePath, getServerDir, getTokenPath } from './app/app-paths'
+import { getProfilePath, getRuntimeDir, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
@@ -36,6 +36,8 @@ import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
 import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
+
+const MODS_SOURCE_CHECK_INTERVAL_MS = 10 * MS_PER_MINUTE
 
 async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
   const source = getServerDir(from)
@@ -125,6 +127,7 @@ function startApp(): void {
     loadCredentials: () => loginFlow.loadCredentials(),
     logout: () => loginFlow.logout(),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
+    modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
     isSessionActive: () => sessions.isActive,
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
@@ -188,6 +191,15 @@ function startApp(): void {
     await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
     autoUpdate.start()
     await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
+    watchModsSource()
+  }
+
+  function watchModsSource(): void {
+    const republish = (): void => {
+      groups.republishModsIfChanged().catch((error) => console.warn('Mods não atualizados pela pasta', error))
+    }
+    republish()
+    setInterval(republish, MODS_SOURCE_CHECK_INTERVAL_MS)
   }
 
   /** Windows sign-in: no window, tray or LAN beacon; one pass over every group, then the process exits. */

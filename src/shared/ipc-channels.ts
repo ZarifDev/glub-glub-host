@@ -20,6 +20,7 @@ export const IpcChannel = {
   replaceWorld: 'group:replace-world',
   deleteWorld: 'group:delete-world',
   publishMods: 'group:publish-mods',
+  followModpack: 'group:follow-modpack',
   modsProgress: 'group:mods-progress',
   removeMods: 'group:remove-mods',
   listMembers: 'group:list-members',
