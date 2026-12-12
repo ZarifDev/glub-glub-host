@@ -21,7 +21,7 @@ interface ServerItemProps {
 }
 
 export function ServerItem({ server, isActive, activity, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
-  const summary = useServerSummary(server, [pictureKey, ...loginsInGame].join())
+  const summary = useServerSummary(server, [pictureKey, ...loginsInGame].join(), isActive)
   const hasMods = summary ? summary.info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
   return (

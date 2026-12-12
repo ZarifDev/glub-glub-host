@@ -21,13 +21,15 @@ import { GroupService } from './group/group-service'
 import { registerIpc } from './ipc/register-ipc'
 import { RendererEvents } from './ipc/renderer-events'
 import { GroupBeacon } from './lan/group-beacon'
+import { LanAnnouncer } from './lan/lan-announcer'
 import { killOrphanServer } from './session/minecraft/orphan-server'
+import { MINECRAFT_PORT } from './session/minecraft/server-files'
 import { listServer, SERVER_LIST_FILE, serverAddressOf } from './session/minecraft/server-list'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
 import { syncPathsFor } from './sync/sync-paths'
-import { waitForRadminIp } from './setup/radmin'
+import { findRadminIp, waitForRadminIp } from './setup/radmin'
 import { radminNetworks } from './setup/radmin-network'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
@@ -65,6 +67,7 @@ function startApp(): void {
   const firewall = { hasRules: () => profiles.hasFirewallRules(), markRules: () => profiles.markFirewallRules() }
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
+  const lanAnnouncer = new LanAnnouncer(MINECRAFT_PORT, findRadminIp)
   const readSettings = async () => (await profiles.load()).settings
   const listGroupServer = async (group: WorldRepo, status: SessionStatus): Promise<void> => {
     const address = serverAddressOf(status)
@@ -97,6 +100,7 @@ function startApp(): void {
         ...publishers,
         publishStatus: (status) => {
           publishers.publishStatus(status)
+          lanAnnouncer.show(status.phase === 'hosting' ? group.name : undefined)
           listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
         },
         loginAtAddress: (address) => beacon.loginAtAddress(group, address),
