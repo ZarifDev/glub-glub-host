@@ -4,6 +4,7 @@ import { RecoveryRow } from '../recovery-row/RecoveryRow'
 
 const PROBLEM_TITLES: Record<CheckId, string> = {
   radmin: 'Radmin desligado',
+  minecraft: 'Minecraft não encontrado',
   internet: 'Sem internet'
 }
 

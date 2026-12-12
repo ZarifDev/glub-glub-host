@@ -30,6 +30,7 @@ export const IpcChannel = {
   stop: 'session:stop',
   installUpdate: 'update:install',
   openRadmin: 'radmin:open',
+  installRadmin: 'radmin:install',
   openExternal: 'shell:open-external',
   pickWorldFolder: 'world:pick-folder',
   openGroupFolder: 'world:open-folder',

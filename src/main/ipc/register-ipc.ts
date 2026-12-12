@@ -14,6 +14,7 @@ import type { SessionController } from '../session/session-controller'
 import { changeAutoSync, changeBackupLimit, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
 import { runChecks } from '../setup/checks'
 import { openRadmin } from '../setup/radmin'
+import { downloadAndRunRadminInstaller } from '../setup/radmin-installer'
 import { listMinecraftVersions } from '../setup/version-manifest'
 import { pathExists } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
@@ -132,7 +133,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
   ipcMain.handle(IpcChannel.forceReleaseLock, () => groups.forceReleaseLock())
 
-  ipcMain.handle(IpcChannel.runChecks, () => runChecks())
+  ipcMain.handle(IpcChannel.runChecks, () => runChecks(() => deps.worldLocation.findSavesDir()))
   ipcMain.handle(IpcChannel.play, () => sessions.play())
   ipcMain.handle(IpcChannel.stop, () => sessions.stop())
   ipcMain.handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())
@@ -142,6 +143,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.openLogsFolder, () => openFolder(getLogsDir()))
 
   ipcMain.handle(IpcChannel.openRadmin, () => openRadmin())
+  ipcMain.handle(IpcChannel.installRadmin, () => downloadAndRunRadminInstaller())
   ipcMain.handle(IpcChannel.openExternal, (_event, url: string) => openExternal(url))
   ipcMain.handle(IpcChannel.pickWorldFolder, () => pickFolder(getWindow()))
   ipcMain.handle(IpcChannel.openGroupFolder, (_event, folder: GroupFolder) => openGroupFolder(deps, folder))

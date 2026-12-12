@@ -1,6 +1,6 @@
 import { faGear, faGlobe, faNetworkWired, faSliders, faUserGroup } from '@fortawesome/free-solid-svg-icons'
-import { useState } from 'react'
-import type { GitHubAccount, Group, JoinRequest, LocalSettings, UpdateState } from '../../../../shared/contract'
+import { useEffect, useState } from 'react'
+import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalSettings, UpdateState } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
 import { isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
@@ -15,7 +15,6 @@ import { Screen } from '../../components/screen/Screen'
 import { StatusCard } from '../../components/status-card/StatusCard'
 import { UpdateRow } from '../../components/update-row/UpdateRow'
 import { useAsyncAction } from '../../hooks/use-async-action'
-import { useChecks } from '../../hooks/use-checks'
 import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
@@ -33,17 +32,20 @@ interface MainScreenProps {
   settings: LocalSettings
   joinRequests: JoinRequest[]
   update: UpdateState
+  checks: CheckItem[]
+  onRefreshChecks: () => void
   onProfileChanged: () => void
 }
 
 /** Keyed by group in the router, so every per-group screen starts fresh after a switch. */
 export function MainScreen(props: MainScreenProps) {
-  const { group, account, settings, joinRequests, update, onProfileChanged } = props
+  const { group, account, settings, joinRequests, update, checks, onRefreshChecks, onProfileChanged } = props
   const [view, setView] = useState<MainView>('home')
   const status = useSessionStatus()
   const sync = useSyncStatus()
-  const { checks, refresh } = useChecks(status.phase)
   const { isBusy, errorMessage, run } = useAsyncAction()
+
+  useEffect(onRefreshChecks, [status.phase, onRefreshChecks])
 
   const isOwner = isOwnedBy(group, account.login)
   const isSessionActive = isActivePhase(status.phase)
@@ -82,7 +84,7 @@ export function MainScreen(props: MainScreenProps) {
       <StatusCard status={status} sync={sync} onRetry={() => void play()} />
       <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
       <ErrorMessage message={errorMessage} />
-      <ProblemList checks={checks} onRetry={refresh} />
+      <ProblemList checks={checks} onRetry={onRefreshChecks} />
       <ListGroup>
         <ActionRow label="Mundo" icon={faGlobe} onClick={() => setView('world')} />
         <ActionRow label="Membros" icon={faUserGroup} onClick={() => setView('members')} />

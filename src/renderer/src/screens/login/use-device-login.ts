@@ -2,15 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import type { DeviceLogin } from '../../../../shared/contract'
 import { describeError, hostApi } from '../../app/glub-glub-host'
 
-type LoginPhase = 'starting' | 'waiting' | 'stopped'
+type LoginPhase = 'idle' | 'starting' | 'waiting'
+
+/** The page asks for the code by hand; with the parameter it opens with the code filled in, when GitHub honors it. */
+const verificationUrlOf = ({ verificationUri, userCode }: DeviceLogin): string => `${verificationUri}?user_code=${encodeURIComponent(userCode)}`
+
+function openVerificationPage(deviceLogin: DeviceLogin): void {
+  hostApi.openExternal(verificationUrlOf(deviceLogin)).catch((error) => console.warn('Página do GitHub não aberta', error))
+}
 
 export function useDeviceLogin(onLoggedIn: () => void) {
-  const [phase, setPhase] = useState<LoginPhase>('starting')
+  const [phase, setPhase] = useState<LoginPhase>('idle')
   const [deviceLogin, setDeviceLogin] = useState<DeviceLogin>()
   const [errorMessage, setErrorMessage] = useState<string>()
   const isMounted = useRef(false)
   const isCancelled = useRef(false)
-  const hasStarted = useRef(false)
 
   async function start(): Promise<void> {
     isCancelled.current = false
@@ -21,23 +27,19 @@ export function useDeviceLogin(onLoggedIn: () => void) {
       if (!isMounted.current) return
       setDeviceLogin(started)
       setPhase('waiting')
-      await hostApi.copyText(started.userCode)
+      openVerificationPage(started)
       await hostApi.finishLogin()
       if (isMounted.current) onLoggedIn()
     } catch (error) {
       if (!isMounted.current) return
       setDeviceLogin(undefined)
-      setPhase('stopped')
+      setPhase('idle')
       if (!isCancelled.current) setErrorMessage(describeError(error))
     }
   }
 
   useEffect(() => {
     isMounted.current = true
-    if (!hasStarted.current) {
-      hasStarted.current = true
-      void start()
-    }
     return () => {
       isMounted.current = false
     }
@@ -46,7 +48,7 @@ export function useDeviceLogin(onLoggedIn: () => void) {
   async function cancel(): Promise<void> {
     isCancelled.current = true
     setDeviceLogin(undefined)
-    setPhase('stopped')
+    setPhase('idle')
     try {
       await hostApi.cancelLogin()
     } catch (error) {
@@ -54,5 +56,7 @@ export function useDeviceLogin(onLoggedIn: () => void) {
     }
   }
 
-  return { phase, deviceLogin, errorMessage, start, cancel }
+  const openGitHub = () => deviceLogin && openVerificationPage(deviceLogin)
+
+  return { phase, deviceLogin, errorMessage, start, cancel, openGitHub }
 }

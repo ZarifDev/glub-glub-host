@@ -5,6 +5,7 @@ const INTERNET_PROBE_URL = 'https://api.github.com'
 const INTERNET_PROBE_TIMEOUT_MS = 5_000
 const NOT_INSTALLED_DETAIL = 'Não instalado'
 const NO_NETWORK_DETAIL = 'Sem rede'
+const NOT_FOUND_DETAIL = 'Não encontrado'
 const OFFLINE_DETAIL = 'Sem conexão'
 
 async function checkRadmin(): Promise<CheckItem> {
@@ -14,6 +15,11 @@ async function checkRadmin(): Promise<CheckItem> {
   const ip = findRadminIp()
   if (ip) return { id: 'radmin', state: 'ok', detail: ip }
   return { id: 'radmin', state: 'missing', detail: NO_NETWORK_DETAIL, recovery: 'open-radmin' }
+}
+
+async function checkMinecraft(findSavesDir: () => Promise<string | undefined>): Promise<CheckItem> {
+  if (await findSavesDir()) return { id: 'minecraft', state: 'ok' }
+  return { id: 'minecraft', state: 'missing', detail: NOT_FOUND_DETAIL, recovery: 'choose-minecraft-folder' }
 }
 
 async function checkInternet(): Promise<CheckItem> {
@@ -26,4 +32,5 @@ async function checkInternet(): Promise<CheckItem> {
   }
 }
 
-export const runChecks = (): Promise<CheckItem[]> => Promise.all([checkRadmin(), checkInternet()])
+export const runChecks = (findSavesDir: () => Promise<string | undefined>): Promise<CheckItem[]> =>
+  Promise.all([checkRadmin(), checkMinecraft(findSavesDir), checkInternet()])

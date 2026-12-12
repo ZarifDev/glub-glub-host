@@ -1,53 +1,59 @@
-import { faArrowUpRightFromSquare } from '@fortawesome/free-solid-svg-icons'
+import { faArrowUpRightFromSquare, faCheck, faCopy } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { useEffect } from 'react'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
+import { skipMouseFocus } from '../../components/button/skip-mouse-focus'
+import { StepScreen } from '../../components/step-screen/StepScreen'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
-import { ListGroup } from '../../components/list-group/ListGroup'
-import { InfoRow } from '../../components/info-row/InfoRow'
-import { Screen } from '../../components/screen/Screen'
-import { Spinner } from '../../components/spinner/Spinner'
+import { useCopy } from '../../hooks/use-copy'
 import './login-screen.css'
 import { useDeviceLogin } from './use-device-login'
 
+const GITHUB_SIGNUP_URL = 'https://github.com/signup'
+
 export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
-  const { phase, deviceLogin, errorMessage, start, cancel } = useDeviceLogin(onLoggedIn)
+  const { phase, deviceLogin, errorMessage, start, cancel, openGitHub } = useDeviceLogin(onLoggedIn)
+  const { isCopied, errorMessage: copyErrorMessage, copy } = useCopy()
+  const userCode = deviceLogin?.userCode
+
+  useEffect(() => {
+    if (userCode) void copy(userCode)
+  }, [userCode])
 
   if (!deviceLogin) {
     return (
-      <Screen
-        title="Entrar"
-        footer={
+      <StepScreen
+        title="Bem-vindo"
+        description="Entre com uma conta do GitHub"
+        actions={
           <>
             <ErrorMessage message={errorMessage} />
-            <Button
-              label={errorMessage ? 'Tentar de novo' : 'Entrar com GitHub'}
-              isBusy={phase === 'starting'}
-              onClick={() => void start()}
-            />
+            <Button label={errorMessage ? 'Tentar de novo' : 'Entrar'} isBusy={phase === 'starting'} onClick={() => void start()} />
+            <Button label="Criar conta" variant="secondary" isDisabled={phase === 'starting'} onClick={() => void hostApi.openExternal(GITHUB_SIGNUP_URL)} />
           </>
         }
       />
     )
   }
   return (
-    <Screen
-      title="Entrar"
-      footer={
+    <StepScreen
+      title="Cole o código"
+      actions={
         <>
-          <Button
-            label="Abrir GitHub"
-            icon={faArrowUpRightFromSquare}
-            onClick={() => void hostApi.openExternal(deviceLogin.verificationUri)}
-          />
-          <Button label="Cancelar" variant="secondary" onClick={() => void cancel()} />
+          <ErrorMessage message={copyErrorMessage} />
+          <Button label="Abrir GitHub" icon={faArrowUpRightFromSquare} onClick={openGitHub} />
+          <Button label="Cancelar" variant="danger-secondary" onClick={() => void cancel()} />
         </>
       }
     >
-      <p className="login-prompt">Código copiado. Abra o GitHub e cole com Ctrl+V</p>
-      <p className="login-code">{deviceLogin.userCode}</p>
-      <ListGroup>
-        <InfoRow label="Aguardando o GitHub" leading={<Spinner className="tone-accent" />} />
-      </ListGroup>
-    </Screen>
+      <button className="login-code" type="button" aria-label="Copiar código" onMouseDown={skipMouseFocus} onClick={() => void copy(deviceLogin.userCode)}>
+        <span className="login-code-text">{deviceLogin.userCode}</span>
+        <FontAwesomeIcon className="login-code-icon" icon={isCopied ? faCheck : faCopy} data-copied={isCopied || undefined} />
+        <span className="login-code-tooltip" role="status" data-visible={isCopied || undefined}>
+          Copiado
+        </span>
+      </button>
+    </StepScreen>
   )
 }

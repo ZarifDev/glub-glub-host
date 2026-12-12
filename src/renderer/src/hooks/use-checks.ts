@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { CheckItem, SessionPhase } from '../../../shared/contract'
+import type { CheckItem } from '../../../shared/contract'
 import { describeError, hostApi } from '../app/glub-glub-host'
 
 const CHECK_INTERVAL_MS = 30_000
 
-export function useChecks(phase?: SessionPhase) {
+export function useChecks() {
   const [checks, setChecks] = useState<CheckItem[]>([])
   const [errorMessage, setErrorMessage] = useState<string>()
 
@@ -18,8 +18,8 @@ export function useChecks(phase?: SessionPhase) {
     )
   }, [])
 
-  useEffect(refresh, [phase, refresh])
   useEffect(() => {
+    refresh()
     const interval = setInterval(refresh, CHECK_INTERVAL_MS)
     return () => clearInterval(interval)
   }, [refresh])

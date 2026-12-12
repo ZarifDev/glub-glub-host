@@ -114,7 +114,7 @@ export interface UpdateState {
   version?: string
 }
 
-export type CheckId = 'radmin' | 'internet'
+export type CheckId = 'radmin' | 'minecraft' | 'internet'
 export type CheckState = 'ok' | 'missing'
 export type RecoveryAction = 'retry' | 'open-radmin' | 'install-radmin' | 'login' | 'choose-minecraft-folder'
 
@@ -306,6 +306,7 @@ export interface GlubGlubHostApi {
   stop(): Promise<void>
   installUpdate(): Promise<void>
   openRadmin(): Promise<void>
+  installRadmin(): Promise<void>
   openExternal(url: string): Promise<void>
   pickWorldFolder(): Promise<string | undefined>
   pickMinecraftFolder(): Promise<void>

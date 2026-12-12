@@ -24,8 +24,9 @@ export async function performRecovery(recovery: RecoveryAction, retry: () => Pro
     case 'retry':
       return retry()
     case 'open-radmin':
-    case 'install-radmin':
       return hostApi.openRadmin()
+    case 'install-radmin':
+      return hostApi.installRadmin()
     case 'login':
       return hostApi.logout()
     case 'choose-minecraft-folder':

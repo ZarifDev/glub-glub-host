@@ -4,7 +4,7 @@ import { Spinner } from '../spinner/Spinner'
 import { skipMouseFocus } from './skip-mouse-focus'
 import './button.css'
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger'
+type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-secondary'
 
 interface ButtonProps {
   label: string

@@ -43,6 +43,7 @@ const api: GlubGlubHostApi = {
   stop: () => invoke(IpcChannel.stop),
   installUpdate: () => invoke(IpcChannel.installUpdate),
   openRadmin: () => invoke(IpcChannel.openRadmin),
+  installRadmin: () => invoke(IpcChannel.installRadmin),
   openExternal: (url) => invoke(IpcChannel.openExternal, url),
   pickWorldFolder: () => invoke(IpcChannel.pickWorldFolder),
   openGroupFolder: (folder) => invoke(IpcChannel.openGroupFolder, folder),

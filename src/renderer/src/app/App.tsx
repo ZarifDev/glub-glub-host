@@ -4,6 +4,7 @@ import { IDLE_JOIN_STATE, NO_UPDATE_STATE, RESTORED_WINDOW_STATE } from '../../.
 import { WindowControls } from '../components/window-frame/WindowControls'
 import { WindowResizeHandles } from '../components/window-frame/WindowResizeHandles'
 import { LoadingScreen } from '../screens/loading/LoadingScreen'
+import { useChecks } from '../hooks/use-checks'
 import { useProfile } from '../hooks/use-profile'
 import { useSubscription } from '../hooks/use-subscription'
 import { hostApi } from './glub-glub-host'
@@ -15,6 +16,7 @@ const NO_JOIN_REQUESTS: JoinRequest[] = []
 
 export function App() {
   const { profile, errorMessage, reload } = useProfile()
+  const { checks, refresh: refreshChecks } = useChecks()
   const joinRequests = useSubscription(hostApi.onJoinRequests, NO_JOIN_REQUESTS)
   const joinState = useSubscription(hostApi.onJoinState, IDLE_JOIN_STATE)
   const update = useSubscription(hostApi.onUpdate, NO_UPDATE_STATE)
@@ -30,7 +32,7 @@ export function App() {
       <WindowControls isMaximized={isMaximized} />
       <div className="app-content">
         {profile ? (
-          <ScreenRouter profile={profile} joinState={joinState} joinRequests={joinRequests} update={update} onProfileChanged={reload} />
+          <ScreenRouter profile={profile} joinState={joinState} joinRequests={joinRequests} update={update} checks={checks} onRefreshChecks={refreshChecks} onProfileChanged={reload} />
         ) : (
           <LoadingScreen errorMessage={errorMessage} onRetry={reload} />
         )}
