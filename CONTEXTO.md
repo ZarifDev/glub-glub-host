@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `C
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Jogar** baixa o mundo, sobe o servidor no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Última versão publicada: **0.1.22**. Falta testar com outra pessoa.
+- Última versão publicada: **0.1.23**. Falta testar com outra pessoa.
 
 ## Como funciona
 
