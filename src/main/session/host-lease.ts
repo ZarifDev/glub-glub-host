@@ -13,11 +13,14 @@ export const LOCK_STALE_AFTER_MS = 20 * 60_000
 export const UNSENT_WORLD_GRACE_MS = 2 * 60 * 60_000
 const PORT_PROBE_TIMEOUT_MS = 3_000
 const HEARTBEAT_INTERVAL_MS = 5 * 60_000
+// Someone is waiting on the other side, so requests are looked for far more often than the lock is renewed.
+const CLOSE_POLL_MS = 15_000
 const LOCK_WRITE_ATTEMPTS = 3
 const CLAIM_ATTEMPTS = 2
 const LOCK_LOCATION = { path: LOCK_FILE, branch: LOCK_BRANCH }
 const CLAIM_RACE_MESSAGE = 'Outro jogador está abrindo o servidor'
 const RELEASE_MESSAGE = 'Servidor livre'
+const CLOSE_NOT_SENT_MESSAGE = 'Pedido não enviado'
 const HOST_ACTIVE_MESSAGE = 'Alguém está jogando nesse mundo'
 
 /** `lock` is undefined when host.json exists but is unreadable; its sha still allows replacing it. */
@@ -26,7 +29,7 @@ export interface StoredLock {
   sha: string
 }
 
-export type LockFields = Pick<HostLock, 'playerName' | 'radminIp' | 'relayAddress' | 'tunnel' | 'hasBridge' | 'hasUnsentWorld'>
+export type LockFields = Pick<HostLock, 'playerName' | 'radminIp' | 'relayAddress' | 'tunnel' | 'hasBridge' | 'acceptsClose' | 'hasUnsentWorld'>
 
 export type ClaimResult = { kind: 'claimed' } | { kind: 'taken'; lock: HostLock }
 
@@ -80,6 +83,7 @@ export class HostLease {
   private readonly queue = new SerialQueue()
   private held?: StoredLock & { lock: HostLock }
   private heartbeat?: NodeJS.Timeout
+  private closeWatch?: NodeJS.Timeout
   /** Kept apart so a write GitHub refused is made again at the next heartbeat. */
   private addresses: Pick<HostLock, 'relayAddress' | 'tunnel' | 'hasBridge'> = {}
 
@@ -133,8 +137,39 @@ export class HostLease {
     })
   }
 
-  startHeartbeat(onLost: () => void): void {
+  /** Asks the other PC that holds the lock to close its server. */
+  requestClose(): Promise<void> {
+    return this.queue.run(async () => {
+      for (let attempt = 1; attempt <= LOCK_WRITE_ATTEMPTS; attempt++) {
+        const current = await readLock(this.deps.client)
+        const lock = current?.lock
+        // Already closed, ours, or from a version that would not listen.
+        if (!current || !lock?.acceptsClose || isOwnLock(lock, this.deps.login)) return
+        // Against the heartbeat of the host, the read is simply made again.
+        if (await this.writeLock({ ...lock, closeRequestedBy: this.deps.login }, current.sha)) return
+      }
+      throw new RecoverableError(CLOSE_NOT_SENT_MESSAGE, 'retry')
+    })
+  }
+
+  /** Read without adopting the lock: the next write settles that, and a late read must not undo it. */
+  private findCloseRequest(): Promise<string | undefined> {
+    return this.queue.run(async () => {
+      if (!this.held) return undefined
+      const lock = (await readLock(this.deps.client))?.lock
+      return lock && isOwnLock(lock, this.deps.login) ? lock.closeRequestedBy : undefined
+    })
+  }
+
+  startHeartbeat(onLost: () => void, onCloseRequest?: (login: string) => void): void {
     this.stopHeartbeat()
+    if (onCloseRequest) {
+      this.closeWatch = setInterval(() => {
+        this.findCloseRequest()
+          .then((login) => login && onCloseRequest(login))
+          .catch((error) => console.warn('Pedido de fechar não lido', error))
+      }, CLOSE_POLL_MS)
+    }
     this.heartbeat = setInterval(() => {
       this.renew()
         .then((isKept) => {
@@ -146,6 +181,7 @@ export class HostLease {
 
   stopHeartbeat(): void {
     clearInterval(this.heartbeat)
+    clearInterval(this.closeWatch)
     this.heartbeat = undefined
   }
 

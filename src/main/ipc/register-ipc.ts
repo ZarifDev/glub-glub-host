@@ -189,6 +189,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.runChecks, () => runChecks(() => deps.worldLocation.findSavesDir()))
   handle(IpcChannel.play, (_event, mode?: HostingMode) => sessions.play(mode === 'lan' ? 'lan' : mode && 'server'))
   handle(IpcChannel.stop, () => sessions.stop())
+  handle(IpcChannel.closeRemoteServer, () => sessions.closeRemoteServer())
   handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())
   handle(IpcChannel.installUpdate, () => autoUpdate.install())
   handle(IpcChannel.checkForUpdate, () => autoUpdate.checkNow())

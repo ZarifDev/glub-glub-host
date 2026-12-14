@@ -1,27 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { withDynamicDistances } from './servercore-tuning'
+import { withoutDynamicDistances } from './servercore-tuning'
 
-const CONFIG = `features:
-  enabled: false
+const TUNED_BY_OLD_APP = `features:
+  disable-spawn-chunks: false
 dynamic:
   # Enables dynamic performance checks.
-  enabled: false
-  dynamic-settings:
-    - setting: 'SIMULATION_DISTANCE'
-      max: 10
-      min: 2
-    - setting: 'VIEW_DISTANCE'
-      max: 10
-      min: 2
+  enabled: true
+  target-mspt: 35
+activation-range:
+  enabled: true
 `
 
-describe('withDynamicDistances', () => {
-  it('turns the control on under the chosen ceilings, and nothing else', () => {
-    const tuned = withDynamicDistances(CONFIG, { viewDistance: 12, simulationDistance: 6 })
-    expect(tuned).toContain('features:\n  enabled: false')
-    expect(tuned).toContain('checks.\n  enabled: true')
-    expect(tuned).toContain("'SIMULATION_DISTANCE'\n      max: 6\n      min: 4")
-    expect(tuned).toContain("'VIEW_DISTANCE'\n      max: 12\n      min: 4")
-    expect(withDynamicDistances(tuned, { viewDistance: 12, simulationDistance: 6 })).toBe(tuned)
+describe('withoutDynamicDistances', () => {
+  it('turns only the automatic control off, and leaves the rest of the pack alone', () => {
+    const untuned = withoutDynamicDistances(TUNED_BY_OLD_APP)
+    expect(untuned).toContain('checks.\n  enabled: false')
+    expect(untuned).toContain('activation-range:\n  enabled: true')
+    expect(withoutDynamicDistances(untuned)).toBe(untuned)
+    expect(withoutDynamicDistances(TUNED_BY_OLD_APP.replaceAll('\n', '\r\n'))).toContain('checks.\r\n  enabled: false')
   })
 })

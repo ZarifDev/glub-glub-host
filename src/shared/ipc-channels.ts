@@ -41,6 +41,7 @@ export const IpcChannel = {
   runChecks: 'checks:run',
   play: 'session:play',
   stop: 'session:stop',
+  closeRemoteServer: 'session:close-remote',
   installUpdate: 'update:install',
   openRadmin: 'radmin:open',
   installRadmin: 'radmin:install',

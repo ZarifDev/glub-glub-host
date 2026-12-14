@@ -59,6 +59,7 @@ const api: GlubGlubHostApi = {
   runChecks: () => invoke(IpcChannel.runChecks),
   play: (mode) => invoke(IpcChannel.play, mode),
   stop: () => invoke(IpcChannel.stop),
+  closeRemoteServer: () => invoke(IpcChannel.closeRemoteServer),
   installUpdate: () => invoke(IpcChannel.installUpdate),
   openRadmin: () => invoke(IpcChannel.openRadmin),
   installRadmin: () => invoke(IpcChannel.installRadmin),

@@ -16,13 +16,20 @@ interface PlayButtonProps {
   isActionBusy: boolean
   onPlay: (mode?: HostingMode) => void
   onStop: () => void
+  /** For the owner and operators while someone else hosts. */
+  canClose: boolean
+  onClose: () => void
 }
 
-export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onPlay, onStop }: PlayButtonProps) {
+export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onPlay, onStop, canClose, onClose }: PlayButtonProps) {
   const isBusy = isActionBusy || BUSY_PHASES.includes(status.phase)
 
-  // Only whoever hosts can stop it, and the address is already listed below.
-  if (status.phase === 'remote-host' && status.host?.radminIp) return null
+  // Whoever hosts stops it; a manager may ask that PC to. The address is already listed below.
+  if (status.phase === 'remote-host' && status.host?.radminIp) {
+    const { acceptsClose, closeRequestedBy } = status.host
+    if (!canClose || !acceptsClose) return null
+    return <Button label={closeRequestedBy ? 'Fechando' : 'Fechar servidor'} icon={faStop} variant="danger" isBusy={isActionBusy || Boolean(closeRequestedBy)} onClick={onClose} />
+  }
   if (STOP_LABEL_PHASES.includes(status.phase)) {
     return <Button label="Parar" icon={faStop} variant="danger" isBusy={isBusy} isDisabled={!STOPPABLE_PHASES.includes(status.phase)} onClick={onStop} />
   }

@@ -104,6 +104,10 @@ export interface HostLock {
   relayAddress?: string
   /** The host takes friends through its bridge; without this they are passed straight to the server. */
   hasBridge?: boolean
+  /** This host closes the server when the owner or an operator asks through the lock. */
+  acceptsClose?: boolean
+  /** Login of who asked. */
+  closeRequestedBy?: string
   /** Second way to the host through a third party; the key is this hosting's and encrypts that path. */
   tunnel?: { host: string; port: number; key: string }
   heartbeatAt: string
@@ -402,6 +406,8 @@ export interface GlubGlubHostApi {
   runChecks(): Promise<CheckItem[]>
   play(mode?: HostingMode): Promise<void>
   stop(): Promise<void>
+  /** Asks whoever hosts to close the server; only the owner and operators are obeyed. */
+  closeRemoteServer(): Promise<void>
   installUpdate(): Promise<void>
   openRadmin(): Promise<void>
   installRadmin(): Promise<void>

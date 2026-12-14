@@ -5,11 +5,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { GroupSettings, HostingMode, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { isUploadLock } from '../../shared/host-lock'
+import { canManage } from '../../shared/world-repo'
 import { isAutoSwitchOn, MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
 import { openGuestBridge, openHostBridge, type Bridge } from '../bridge/bridge'
 import { openPublicTunnel } from '../bridge/public-tunnel'
 import { peerAddressOf } from '../bridge/peer-address'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
+import { readGroupSettings } from '../group/group-settings'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
 import { readJsonIfExists } from '../storage/stored-file'
@@ -142,6 +144,12 @@ interface SendRun {
 /** One group's play loop: claim the lock, sync the world, run the server and send the world back. */
 export class PlaySession {
   private hasLooked = false
+  private readonly client: GitHubClient
+  private isAnsweringClose = false
+  /** Who closed the server from another PC, to be told once it is down. */
+  private closedBy?: string
+  /** When the hosting this PC asked to close began, which tells it from a later one. */
+  private closeAsked?: string
   private readonly lease: HostLease
   private readonly worldSync: WorldSync
   private readonly watch: RemoteHostWatch
@@ -158,7 +166,7 @@ export class PlaySession {
   private sending?: SendRun
 
   constructor(private readonly deps: PlaySessionDeps) {
-    const client = GitHubClient.forRepo(deps.repo, deps.credentials)
+    const client = (this.client = GitHubClient.forRepo(deps.repo, deps.credentials))
     this.lease = createGroupLease(client, deps.login)
     this.worldSync = new WorldSync({
       client,
@@ -234,6 +242,7 @@ export class PlaySession {
     if (this.sending) return this.sending.wake.abort()
     if (this.isWorking) return
     this.mode = mode
+    this.closedBy = undefined
     this.watch.stop()
     this.publish('checking')
     const abort = new AbortController()
@@ -250,6 +259,39 @@ export class PlaySession {
 
   /** Resolves once the server is down and the first upload attempt is over; failed uploads keep retrying. */
   async stop(): Promise<void> {
+    await this.closeServer()
+    const sending = this.sending
+    if (!sending) return
+    sending.isStopRequested = true
+    sending.wake.abort()
+    await sending.attempt
+  }
+
+  async closeRemoteServer(): Promise<void> {
+    await this.lease.requestClose()
+    this.closeAsked = this.remote?.lock.startedAt
+    // Shown as closing at once, without waiting for the next look.
+    if (this.phase === 'remote-host' && this.remote) this.enterRemote(this.remote)
+  }
+
+  /** A request from another PC: the upload that follows goes on retrying, as nobody here asked to give up. */
+  private async onCloseRequest(login: string): Promise<void> {
+    if (this.isAnsweringClose || !(this.preparing || this.hosting)) return
+    this.isAnsweringClose = true
+    try {
+      // Read now: operators change while the server is open.
+      const settings = await readGroupSettings(this.client)
+      if (!canManage({ ...this.deps.repo, operators: settings?.operators }, login)) return
+      this.closedBy = login
+      await this.closeServer()
+    } catch (error) {
+      console.warn('Pedido de fechar não atendido', error)
+    } finally {
+      this.isAnsweringClose = false
+    }
+  }
+
+  private async closeServer(): Promise<void> {
     if (this.preparing) {
       this.preparing.abort.abort(STOP_REQUESTED)
       await this.preparing.done
@@ -260,11 +302,6 @@ export class PlaySession {
       await timed('parar o Java', () => hosting.server.stop(SERVER_STOP_TIMEOUT_MS))
       await hosting.finished
     }
-    const sending = this.sending
-    if (!sending) return
-    sending.isStopRequested = true
-    sending.wake.abort()
-    await sending.attempt
   }
 
   killServer(): void {
@@ -280,9 +317,9 @@ export class PlaySession {
     this.publish('checking', { message: JOINING_NETWORK_MESSAGE })
     await timed('entrar na rede', () => this.deps.joinRadminNetwork(signal))
     const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
-    const claim = await timed('pegar a trava', () => this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld }))
+    const claim = await timed('pegar a trava', () => this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld, acceptsClose: true }))
     if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true, isStarting: false })
-    this.lease.startHeartbeat(() => this.onLeaseLost())
+    this.lease.startHeartbeat(() => this.onLeaseLost(), (login) => void this.onCloseRequest(login))
     await this.watch.release()
     signal.throwIfAborted()
     await timed('atualizar o mundo', () => this.bringWorldUpToDate(signal))
@@ -468,7 +505,7 @@ export class PlaySession {
   private async keepWorldSaved(run: HostingRun): Promise<void> {
     try {
       const intervalMs = await this.deps.readSyncIntervalMs()
-      if (Date.now() - run.lastSnapshotAt < intervalMs - SNAPSHOT_TICK_MS) return this.saveToDisk(run)
+      if (Date.now() - run.lastSnapshotAt < intervalMs - SNAPSHOT_TICK_MS) return
     } catch (error) {
       console.warn('Intervalo da cópia não lido, tenta no próximo minuto', error)
       return
@@ -476,11 +513,6 @@ export class PlaySession {
     if (run.snapshot || this.phase !== 'hosting') return
     run.lastSnapshotAt = Date.now()
     this.takeSnapshot(run)
-  }
-
-  /** The server dies with the app, even when Windows closes a frozen one: whatever is not on disk is lost. */
-  private saveToDisk(run: HostingRun): void {
-    if (!run.snapshot && this.phase === 'hosting') run.server.sendCommand('save-all')
   }
 
   private takeSnapshot(run: HostingRun): void {
@@ -644,20 +676,25 @@ export class PlaySession {
   }
 
   private enterRemote(view: RemoteHostView): void {
-    this.remote = view
-    const { lock } = view
+    this.closedBy = undefined
+    // A look already under way when this PC asked would bring the button back.
+    const isAsked = view.lock.acceptsClose && view.lock.startedAt === this.closeAsked
+    const lock = isAsked ? { ...view.lock, closeRequestedBy: this.deps.login } : view.lock
+    this.remote = { ...view, lock }
     this.publish('remote-host', { message: isUploadLock(lock) ? waitingForUploadMessage(lock.playerName) : undefined })
     this.watchInBackground()
   }
 
   private toIdle(): void {
     this.remote = undefined
-    this.publish('idle')
+    this.publish('idle', { message: this.closedBy && `Fechado por ${this.closedBy}` })
+    this.closedBy = undefined
     this.watchInBackground()
   }
 
   private fail(error: unknown): void {
     this.remote = undefined
+    this.closedBy = undefined
     this.publish('error', { message: describeError(error), recovery: recoveryOf(error) })
     this.watchInBackground()
   }

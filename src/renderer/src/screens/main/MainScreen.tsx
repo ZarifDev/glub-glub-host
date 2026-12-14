@@ -71,6 +71,11 @@ export function MainScreen(props: MainScreenProps) {
     if (isManager) hostApi.listPcMods().catch((error: unknown) => console.warn('Mods do PC não lidos', error))
   }, [isManager])
   const [isDeleting, setIsDeleting] = useState(false)
+  const [isClosing, setIsClosing] = useState(false)
+  const closeRemoteServer = () => {
+    setIsClosing(false)
+    void run(() => hostApi.closeRemoteServer())
+  }
   const rename = (name: string) =>
     run(async () => {
       await hostApi.renameGroup(name)
@@ -124,6 +129,15 @@ export function MainScreen(props: MainScreenProps) {
           onCancel={() => setIsDeleting(false)}
         />
       )}
+      {isClosing && (
+        <ConfirmDialog
+          title="Fechar servidor"
+          warning={`Todos saem do jogo. ${status.host?.playerName ?? 'Quem hospeda'} salva e envia o mundo.`}
+          confirmLabel="Fechar servidor"
+          onConfirm={closeRemoteServer}
+          onCancel={() => setIsClosing(false)}
+        />
+      )}
       <ServerStatus status={status} sync={sync}>
         <NetworkFields group={group} isEditable={isOwner && !isSessionActive} onSaved={onProfileChanged} />
         <div className="server-status-pair">
@@ -131,7 +145,7 @@ export function MainScreen(props: MainScreenProps) {
           <VersionSelect groupInfo={groupInfo} isEditable={isManager && !isSessionActive} />
         </div>
       </ServerStatus>
-      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={(mode) => void play(mode)} onStop={() => void stop()} />
+      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={(mode) => void play(mode)} onStop={() => void stop()} canClose={isManager} onClose={() => setIsClosing(true)} />
       <ListGroup>
         <ActionRow label="Servidor" hint="Dificuldade, PvP, distâncias e quem pode entrar" icon={faServer} onClick={() => setView('server')} />
         <ActionRow label="Mundo" hint="Pasta, backups e troca do mundo" icon={faEarthAmericas} onClick={() => setView('world')} />

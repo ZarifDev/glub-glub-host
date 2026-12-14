@@ -100,6 +100,10 @@ export class SessionController {
     await this.session?.stop()
   }
 
+  async closeRemoteServer(): Promise<void> {
+    await this.session?.closeRemoteServer()
+  }
+
   async shutdown(): Promise<void> {
     await this.session?.shutdown()
   }

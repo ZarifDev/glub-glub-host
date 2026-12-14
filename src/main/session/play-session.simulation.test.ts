@@ -23,7 +23,9 @@ const world = vi.hoisted(() => ({
   open: new Set<string>(),
   serving: new Set<string>(),
   servers: [] as FakeServerHandle[],
-  bridges: { opened: 0, closed: 0, tunnels: 0 }
+  bridges: { opened: 0, closed: 0, tunnels: 0 },
+  /** The server's Java never finishes downloading. */
+  isRuntimeStuck: false
 }))
 
 interface FakeServerHandle {
@@ -183,6 +185,10 @@ class FakeGitHub {
     this.files.set('host.json', { sha: `file-${++this.sequence}`, content: Buffer.from(JSON.stringify(lock)).toString('base64') })
   }
 
+  put(name: string, value: object): void {
+    this.files.set(name, { sha: `file-${++this.sequence}`, content: Buffer.from(JSON.stringify(value)).toString('base64') })
+  }
+
   private json(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), { status })
   }
@@ -302,7 +308,10 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
       return hadMod
     },
     readGameDirs: () => [gameDir],
-    ensureRuntime: async () => ({}) as never,
+    ensureRuntime: async (_settings, _dir, _onProgress, signal) => {
+      if (world.isRuntimeStuck) await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+      return {} as never
+    },
     ensureFirewallRules: async () => undefined,
     carryPlayerData: async () => undefined,
     killOrphanServer: async () => undefined,
@@ -428,6 +437,7 @@ beforeEach(async () => {
   world.open.clear()
   world.serving.clear()
   world.servers.length = 0
+  world.isRuntimeStuck = false
   Object.assign(world.bridges, { opened: 0, closed: 0, tunnels: 0 })
   vi.stubGlobal('fetch', github.fetch)
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -642,5 +652,93 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     }
     expect(github.violations).toEqual([])
     expect(world.open.size).toBe(0)
+  })
+})
+
+describe('closing the server from another PC', { timeout: 60_000 }, () => {
+  // The looks at the lock, 15 s apart in the app, happen at once; the heartbeat then races them all the time.
+  beforeEach(() => {
+    const real = global.setInterval
+    vi.spyOn(global, 'setInterval').mockImplementation(((run: () => void, ms?: number) => real(run, Math.min(ms ?? 0, 20))) as typeof setInterval)
+  })
+
+  const seenByBia = async (bia: Pc) => {
+    await bia.play('server')
+    await vi.waitFor(() => expect(bia.status().host?.acceptsClose).toBe(true))
+  }
+
+  it.each(['server', 'lan'] as const)('lets an operator close a %s, saves the world and can be opened again', async (mode) => {
+    github.put(SETTINGS_FILE, { operators: ['bia'] })
+    const ana = await setUpPc('ana', true)
+    const bia = await setUpPc('bia')
+    if (mode === 'lan') await hostLan(ana)
+    else await hostServer(ana)
+    await seenByBia(bia)
+
+    await bia.session.closeRemoteServer()
+
+    await ana.until('idle')
+    expect(ana.status().message).toBe('Fechado por bia')
+    await bia.until('idle')
+    expect(history()).toEqual(['ana'])
+    expect(github.lock()).toBeUndefined()
+    // The request dies with that hosting.
+    await hostServer(ana)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(ana.status().phase).toBe('hosting')
+    expect(github.violations).toEqual([])
+  })
+
+  it('closes a server that is still being prepared', async () => {
+    github.put(SETTINGS_FILE, { operators: ['bia'] })
+    const ana = await setUpPc('ana', true)
+    const bia = await setUpPc('bia')
+    world.isRuntimeStuck = true
+    void ana.play('server')
+    await vi.waitFor(() => expect(github.lock()).toBeDefined())
+    await seenByBia(bia)
+
+    await bia.session.closeRemoteServer()
+
+    await ana.until('idle')
+    expect(ana.status().message).toBe('Fechado por bia')
+    expect(github.lock()).toBeUndefined()
+    expect(world.servers).toHaveLength(0)
+  })
+
+  it('ignores whoever does not manage the group', async () => {
+    const ana = await setUpPc('ana', true)
+    const bia = await setUpPc('bia')
+    await hostServer(ana)
+    await seenByBia(bia)
+
+    await bia.session.closeRemoteServer()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    expect(ana.status().phase).toBe('hosting')
+    expect(bia.status().host?.closeRequestedBy).toBe('bia')
+  })
+
+  it('keeps trying to send the world when GitHub drops right after closing', async () => {
+    github.put(SETTINGS_FILE, { operators: ['bia'] })
+    const ana = await setUpPc('ana', true)
+    const bia = await setUpPc('bia')
+    const running = await hostServer(ana)
+    await seenByBia(bia)
+    const close = running as unknown as { stop(): Promise<void> }
+    const stopping = close.stop.bind(running)
+    close.stop = async () => {
+      github.isDown = true
+      await stopping()
+    }
+
+    await bia.session.closeRemoteServer()
+    await ana.until('saving')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    github.isDown = false
+
+    await ana.until('idle')
+    expect(history()).toEqual(['ana'])
+    expect(github.violations).toEqual([])
   })
 })

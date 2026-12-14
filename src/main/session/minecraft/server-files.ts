@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { ServerOptions } from '../../../shared/contract'
 import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
 import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
-import { tuneServerCore } from './servercore-tuning'
+import { untuneServerCore } from './servercore-tuning'
 
 export const MINECRAFT_PORT = 25565
 
@@ -38,7 +38,7 @@ function serverOptionProperties(options: ServerOptions | undefined): Record<stri
   return properties
 }
 
-/** Always written, chosen or not: they are also the ceiling of the automatic control. */
+/** Always written, chosen or not, so a value left by an earlier run never outlives the group's choice. */
 function chunkDistances(options: ServerOptions | undefined): Pick<ServerOptions, 'viewDistance' | 'simulationDistance'> {
   const chosen = { ...DEFAULT_SERVER_OPTIONS, ...options }
   return {
@@ -62,6 +62,6 @@ export async function prepareServerFiles(serverDir: string, isOnlineMode: boolea
   }
   for (const [key, value] of Object.entries(forced)) properties = withServerProperty(properties, key, value)
   await writeFileAtomic(propertiesPath, properties)
-  // A speed-up only: the server opens without it.
-  await tuneServerCore(serverDir, distances).catch((error: unknown) => console.warn('ServerCore não ajustado', error))
+  // The server opens either way.
+  await untuneServerCore(serverDir).catch((error: unknown) => console.warn('ServerCore não ajustado', error))
 }

@@ -29,7 +29,7 @@ export function describeSession(status: SessionStatus): SessionView {
   const { phase, message, host } = status
   switch (phase) {
     case 'idle':
-      return { icon: faServer, tone: 'muted', title: STOPPED_TITLE }
+      return { icon: faServer, tone: 'muted', title: STOPPED_TITLE, detail: message }
     case 'checking':
       return { icon: faSpinner, tone: 'accent', title: 'Verificando', detail: message, isSpinning: true }
     case 'downloading':
