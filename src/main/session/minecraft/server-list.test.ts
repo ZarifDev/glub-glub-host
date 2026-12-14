@@ -17,6 +17,27 @@ describe('server list', () => {
   })
 
 
+  it('takes out an entry left on a way that died, and only that one', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'servers-'))
+    const path = join(folder, 'servers.dat')
+    for (const spare of ['a.sa.e4mc.link', '127.0.0.1:25570', 'localhost']) {
+      await listServer(path, 'mundo', spare)
+      await listServer(path, 'mundo')
+      expect((await readFile(path)).includes(spare)).toBe(false)
+    }
+    await listServer(path, 'mundo', '26.1.2.3')
+    await listServer(path, 'mundo')
+    expect((await readFile(path)).includes('26.1.2.3')).toBe(true)
+  })
+
+  it('starts over from a list a power cut left as zeros', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'servers-'))
+    const path = join(folder, 'servers.dat')
+    await writeFile(path, Buffer.alloc(64))
+    await listServer(path, 'mundo', '26.1.2.3')
+    expect((await readFile(path)).includes('26.1.2.3')).toBe(true)
+  })
+
   it('adds the group once, then only moves its address', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'servers-'))
     const path = join(folder, 'servers.dat')

@@ -50,7 +50,7 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const STOP_REQUESTED = new Error('Parado')
 
 const BOOTING_MESSAGE = 'Pode demorar um pouco'
-const OPEN_WORLD_MESSAGE = 'Abra o mundo no Minecraft'
+const OPEN_WORLD_MESSAGE = 'Abra o mundo em Um jogador'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
 

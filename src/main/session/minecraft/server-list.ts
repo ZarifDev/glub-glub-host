@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { MODS_FOLDER } from '../../mods/pack-folders'
-import { pathExists, readFileIfExists, writeFileAtomic } from '../../storage/stored-file'
+import { isZeroed, pathExists, readFileIfExists, writeFileAtomic } from '../../storage/stored-file'
 import type { SessionStatus, WorldRepo } from '../../../shared/contract'
 import { findEntry, readCompound, TAG_COMPOUND, TAG_STRING } from '../../world/nbt'
 import { isUploadLock } from '../../../shared/host-lock'
@@ -11,6 +11,8 @@ export const SERVER_LIST_FILE = 'servers.dat'
 // What a game leaves in its folder: a launcher's default path with none of these was never played.
 const GAME_FOLDER_MARKS = [SERVER_LIST_FILE, 'options.txt', MODS_FOLDER]
 const OWN_SERVER_ADDRESS = 'localhost'
+// This PC, the app or the relay: it dies with the hosting that gave it.
+const SPARE_ADDRESS = /^localhost$|^127\.|\.e4mc\.link(:\d+)?$/
 const TAG_LIST = 9
 const LIST_TAG = 'servers'
 const NAME_TAG = 'name'
@@ -51,8 +53,8 @@ export function serverAddressOf({ phase, host, hostAddress }: SessionStatus): st
   return hostAddress ?? host.radminIp
 }
 
-/** The list without the entry called `name`, or undefined when it has none. */
-export function withoutListedServer(list: Buffer, name: string): Buffer | undefined {
+/** The list without the entry called `name`, or undefined when there is none to take out. */
+export function withoutListedServer(list: Buffer, name: string, isRemovable: (address: string) => boolean = () => true): Buffer | undefined {
   const servers = findEntry(readCompound(list, ROOT_PAYLOAD_START).entries, LIST_TAG, TAG_LIST)
   if (!servers) return undefined
   const count = list.readInt32BE(servers.payloadStart + 1)
@@ -61,7 +63,9 @@ export function withoutListedServer(list: Buffer, name: string): Buffer | undefi
   for (let index = 0; index < count; index++) {
     const { entries, end } = readCompound(list, cursor)
     const label = findEntry(entries, NAME_TAG, TAG_STRING)
-    if (label && list.toString('utf8', label.payloadStart + 2, label.end) === name) {
+    const current = findEntry(entries, ADDRESS_TAG, TAG_STRING)
+    const address = current ? list.toString('utf8', current.payloadStart + 2, current.end) : ''
+    if (label && list.toString('utf8', label.payloadStart + 2, label.end) === name && isRemovable(address)) {
       return Buffer.concat([list.subarray(0, servers.payloadStart), listHeader(count - 1), list.subarray(first, cursor), list.subarray(end)])
     }
     cursor = end
@@ -97,9 +101,12 @@ export function withListedServer(list: Buffer, name: string, address: string): B
   ])
 }
 
-export async function listServer(path: string, name: string, address: string): Promise<void> {
-  const list = (await readFileIfExists(path)) ?? emptyServerList()
-  const next = withListedServer(list, name, address)
+/** Without an address nobody answers for the group, so an entry left on a spare way is taken out. */
+export async function listServer(path: string, name: string, address?: string): Promise<void> {
+  const saved = await readFileIfExists(path)
+  // A power cut can leave the file as zeros, which holds no server and would never take one.
+  const list = saved && !isZeroed(saved) ? saved : emptyServerList()
+  const next = address ? withListedServer(list, name, address) : withoutListedServer(list, name, (listed) => SPARE_ADDRESS.test(listed))
   if (next) await writeFileAtomic(path, next)
 }
 
@@ -125,19 +132,16 @@ async function changeServerLists(dirs: string[], change: (path: string) => Promi
   }
 }
 
-export const listServerInGames = (dirs: string[], name: string, address: string): Promise<void> =>
+export const listServerInGames = (dirs: string[], name: string, address?: string): Promise<void> =>
   changeServerLists(dirs, (path) => listServer(path, name, address))
 
 export const unlistServerInGames = (dirs: string[], name: string): Promise<void> => changeServerLists(dirs, (path) => unlistServer(path, name))
 
-// An address that only answers while this app is open.
-const THROUGH_APP_PREFIX = '127.'
-
 /**
- * Keeps each group's entry pointing where its server answers. An address through the app is put back to the
- * host's own as soon as it stops working, so the entry never leads nowhere.
+ * Keeps each group's entry pointing where its server answers. A spare way (through the app or the relay)
+ * only lasts while that hosting does, so the host's own address is put back after it.
  */
-export function keepServerListed(write: (group: WorldRepo, address: string) => Promise<void>) {
+export function keepServerListed(write: (group: WorldRepo, address?: string) => Promise<void>) {
   const directAddresses = new Map<string, string>()
   let lastWrite = Promise.resolve()
   const keyOf = ({ owner, name }: WorldRepo): string => `${owner}/${name}`
@@ -146,8 +150,10 @@ export function keepServerListed(write: (group: WorldRepo, address: string) => P
   const keep = (group: WorldRepo, status: SessionStatus): Promise<void> => {
     const key = keyOf(group)
     const address = serverAddressOf(status) ?? directAddresses.get(key)
-    if (!address) return Promise.resolve()
-    if (address.startsWith(THROUGH_APP_PREFIX) && status.host) directAddresses.set(key, status.host.radminIp)
+    // Only then is it certain that nobody else hosts; download progress would repeat it for nothing.
+    const isNobodyElseHosting = status.phase === 'idle' || (status.phase === 'starting' && !status.progress)
+    if (!address && !isNobodyElseHosting) return Promise.resolve()
+    if (status.phase === 'remote-host' && status.host?.radminIp && address !== status.host.radminIp) directAddresses.set(key, status.host.radminIp)
     else directAddresses.delete(key)
     return inTurn(() => write(group, address))
   }

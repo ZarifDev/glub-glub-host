@@ -10,7 +10,7 @@ const other = { owner: 'dono', name: 'outra' }
 
 function setUp() {
   const written: string[] = []
-  const list = keepServerListed(async ({ name }, address) => void written.push(`${name} ${address}`))
+  const list = keepServerListed(async ({ name }, address) => void (address && written.push(`${name} ${address}`)))
   return { written, list }
 }
 
@@ -23,6 +23,21 @@ describe('server list entry', () => {
     expect(written).toEqual(['turma 127.0.0.1:25570', 'turma 26.1.2.3'])
   })
 
+  it('writes no fallback into the list of whoever hosted', async () => {
+    const { written, list } = setUp()
+    await list(group, { ...IDLE_SESSION_STATUS, phase: 'hosting', host })
+    await list(group, IDLE_SESSION_STATUS)
+    expect(written).toEqual(['turma localhost'])
+  })
+
+  it('follows every switch of way and ends on the host address', async () => {
+    const { written, list } = setUp()
+    for (const address of ['ana.e4mc.link', '127.0.0.1:25570', undefined, 'ana.e4mc.link']) await list(group, joined(address))
+    await list(group, { ...joined(), host: { ...host, radminIp: '', hasUnsentWorld: true } })
+    await list(group, IDLE_SESSION_STATUS)
+    expect(written.map((entry) => entry.split(' ')[1])).toEqual(['ana.e4mc.link', '127.0.0.1:25570', '26.1.2.3', 'ana.e4mc.link', '26.1.2.3'])
+  })
+
   it('never writes one group address into another', async () => {
     const { written, list } = setUp()
     await list(group, joined('127.0.0.1:25570'))
@@ -30,10 +45,10 @@ describe('server list entry', () => {
     expect(written).toEqual(['turma 127.0.0.1:25570'])
   })
 
-  it('leaves a direct address as it is when the server closes', async () => {
+  it('goes back to the host address once the relay one dies with the server', async () => {
     const { written, list } = setUp()
     await list(group, joined('ana.e4mc.link'))
     await list(group, IDLE_SESSION_STATUS)
-    expect(written).toEqual(['turma ana.e4mc.link'])
+    expect(written).toEqual(['turma ana.e4mc.link', 'turma 26.1.2.3'])
   })
 })
