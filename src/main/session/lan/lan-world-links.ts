@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, rename, rmdir, symlink } from 'node:fs/promises'
+import { lstat, mkdir, readdir, realpath, rename, rmdir, symlink } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { pathExists, readFileIfExists } from '../../storage/stored-file'
@@ -46,17 +46,25 @@ const isLink = (path: string): Promise<boolean> =>
     () => false
   )
 
-/** The junction's path, or undefined when the game already sees the world or has no free name for it. */
+// A folder of the player's, as opposed to one of the app's junctions.
+const isRealFolder = async (path: string): Promise<boolean> => (await pathExists(path)) && !(await isLink(path))
+
+const isSameFolder = async (path: string, other: string): Promise<boolean> =>
+  (await pathExists(path)) && (await realpath(path)).toLowerCase() === (await realpath(other)).toLowerCase()
+
+/** The junction's path, or undefined when the game holds the world itself. */
 async function linkInto(gameDir: string, worldDir: string): Promise<string | undefined> {
   const saves = join(gameDir, SAVES_FOLDER)
   let link = join(saves, basename(worldDir))
   if (resolve(link).toLowerCase() === resolve(worldDir).toLowerCase()) return undefined
-  if ((await pathExists(link)) && !(await isLink(link))) await setAsideOldCopy(gameDir, link, worldDir)
+  // The player's saves folder may itself lead to the group's: that is the world, not an old copy of it.
+  if (!(await isLink(link)) && (await isSameFolder(link, worldDir))) return undefined
+  if (await isRealFolder(link)) await setAsideOldCopy(gameDir, link, worldDir).catch((error: unknown) => console.warn('Cópia antiga não movida', link, error))
   // Whatever is still there is a different world of the player's, which keeps its name.
-  if ((await pathExists(link)) && !(await isLink(link))) link += OCCUPIED_SUFFIX
+  if (await isRealFolder(link)) link += OCCUPIED_SUFFIX
   // A junction left behind may point where the world no longer is, so it is made again.
   if (await isLink(link)) await rmdir(link)
-  else if (await pathExists(link)) return undefined
+  else if (await pathExists(link)) throw new Error(`Sem nome livre para o mundo: ${link}`)
   await mkdir(saves, { recursive: true })
   await symlink(worldDir, link, 'junction')
   return link
@@ -69,15 +77,26 @@ async function linkInto(gameDir: string, worldDir: string): Promise<string | und
 export async function linkWorld(worldDir: string, gameDirs: string[]): Promise<string[]> {
   const links: string[] = []
   for (const gameDir of gameDirs) {
-    try {
-      const link = await linkInto(gameDir, worldDir)
-      if (link) links.push(link)
-    } catch (error) {
-      // A drive without junctions must not keep the world from the other games.
-      console.warn('Mundo não mostrado no jogo', gameDir, error)
-    }
+    const link = await linkInto(gameDir, worldDir)
+    if (link) links.push(link)
   }
   return links
+}
+
+/** Takes out the shortcuts to the world that a session cut short left in the games. */
+export async function removeWorldLinks(worldDir: string, gameDirs: string[]): Promise<void> {
+  // A game playing it saves through its shortcut.
+  if (await isWorldOpen(worldDir)) return
+  const name = basename(worldDir)
+  for (const gameDir of gameDirs) {
+    for (const link of [name, name + OCCUPIED_SUFFIX].map((entry) => join(gameDir, SAVES_FOLDER, entry))) {
+      try {
+        if ((await isLink(link)) && (await realpath(link)).toLowerCase() === (await realpath(worldDir)).toLowerCase()) await rmdir(link)
+      } catch (error) {
+        console.warn('Atalho antigo não removido', link, error)
+      }
+    }
+  }
 }
 
 /** Removes the junctions only; rmdir never follows one into the world. */

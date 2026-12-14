@@ -1,7 +1,8 @@
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import type { ModLoader, ModPack, PcMod } from '../../shared/contract'
+import type { ModFile, ModLoader, ModPack, PcMod } from '../../shared/contract'
+import { hashFile } from '../setup/download-file'
 import { isMissingFileError } from '../storage/stored-file'
 import { listLauncherModFolders } from './local-mod-finder'
 import { readModOffer } from './mod-jar'
@@ -52,9 +53,19 @@ async function readPlayable(path: string, loaders: ModLoader[], minecraftVersion
   return undefined
 }
 
+/** Another launcher names the pack's own jars differently, so the content tells them too. */
+async function isPackFile(path: string, files: ModFile[]): Promise<boolean> {
+  const { size } = await stat(path)
+  const sameSize = files.filter((file) => file.size === size)
+  if (sameSize.length === 0) return false
+  const sha1 = await hashFile(path, 'sha1')
+  return sameSize.some((file) => file.sha1 === sha1)
+}
+
 /** Mods on this PC the group could add: the pack's own files are left out. */
 export async function listPcMods(pack: ModPack | undefined, minecraftVersion: string, folders?: string[]): Promise<PcMod[]> {
-  const packed = new Set(pack?.files.filter((file) => !file.isAdded).map((file) => file.name))
+  const packFiles = pack?.files.filter((file) => !file.isAdded) ?? []
+  const packed = new Set(packFiles.map((file) => file.name))
   const paths = new Map<string, string>()
   for (const folder of folders ?? (await listModFolders())) {
     for (const entry of await entriesOf(folder)) {
@@ -66,6 +77,7 @@ export async function listPcMods(pack: ModPack | undefined, minecraftVersion: st
   const loaders = pack ? [pack.loader] : ANY_LOADER
   // One at a time on purpose: this runs ahead of the screen and must not weigh on the PC.
   for (const path of paths.values()) {
+    if (await isPackFile(path, packFiles)) continue
     const mod = await readOnce(path, loaders, minecraftVersion)
     if (mod) found.set(mod.name, mod)
   }

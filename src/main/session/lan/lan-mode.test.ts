@@ -8,7 +8,7 @@ import { offlineUuid } from '../../world/carry-player-data'
 import { parseGameLine } from './lan-log'
 import { LAN_CONFIG_PATH, LAN_SCRIPT } from './lan-script'
 import { LanWorld } from './lan-world'
-import { linkWorld, unlinkWorld } from './lan-world-links'
+import { linkWorld, removeWorldLinks, unlinkWorld } from './lan-world-links'
 
 const NICK = 'Tetrizs'
 const ACCOUNT = 'affc3b7e-4bf8-404a-bcc5-3c180e995833'
@@ -20,6 +20,34 @@ afterEach(() => rm(root, { recursive: true, force: true }))
 describe('LAN_SCRIPT', () => {
   it('is valid JavaScript for the game to load', () => {
     expect(() => new Script(LAN_SCRIPT)).not.toThrow()
+  })
+})
+
+describe('saving', () => {
+  it('turns back on by itself when the app never asks', () => {
+    const handlers: Record<string, (event: unknown) => void> = {}
+    const on = (name: string) => (handler: (event: unknown) => void) => (handlers[name] = handler)
+    const config = { levelName: 'Amigos', commands: [{ id: 1, at: Infinity, line: 'save-off' }] }
+    const level = { noSave: false }
+    const server = { isDedicatedServer: () => false, getWorldData: () => ({ getLevelName: () => 'Amigos' }), getAllLevels: () => [level] }
+    let now = 0
+    new Script(LAN_SCRIPT).runInNewContext({
+      console,
+      Date: { now: () => now },
+      JsonIO: { read: () => config },
+      Java: { loadClass: () => ({}) },
+      ServerEvents: { loaded: on('loaded'), tick: on('tick') },
+      PlayerEvents: { loggedIn: on('loggedIn') }
+    })
+    const tick = () => {
+      for (let count = 0; count < 10; count++) handlers.tick({ server })
+    }
+    now = 1
+    tick()
+    expect(level.noSave).toBe(true)
+    now = 60 * 60_000
+    tick()
+    expect(level.noSave).toBe(false)
   })
 })
 
@@ -89,6 +117,18 @@ describe('linkWorld', () => {
     const [kept] = await readdir(join(root, 'other', 'Mundos antigos (Glub Glub)'))
     expect(await readFile(join(root, 'other', 'Mundos antigos (Glub Glub)', kept, 'velho'), 'utf8')).toBe('velho')
     await unlinkWorld(links)
+  })
+
+  it('takes out a shortcut left behind, and no folder of the player', async () => {
+    const world = join(root, 'home', 'saves', 'Amigos')
+    const game = join(root, 'other')
+    await mkdir(world, { recursive: true })
+    await writeFile(join(world, 'level.dat'), 'mundo')
+    await linkWorld(world, [game])
+    await mkdir(join(game, 'saves', 'Amigos (Glub Glub)'))
+    await removeWorldLinks(world, [game])
+    expect(await readdir(join(game, 'saves'))).toEqual(['Amigos (Glub Glub)'])
+    expect(await readFile(join(world, 'level.dat'), 'utf8')).toBe('mundo')
   })
 
   it('shows the world beside a folder that already has its name', async () => {

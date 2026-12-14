@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `R
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Última versão publicada: **0.1.47**. Falta testar com outra pessoa.
+- Última versão publicada: **0.1.48**. Falta testar com outra pessoa.
 
 ## Como funciona
 
@@ -25,14 +25,14 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 | Ajustes do servidor | Dificuldade, PvP e distâncias em `serverOptions` do grupo; aplicados no `server.properties` ao abrir |
 | Ajustes do jogador | Com nenhum jogo aberto, a pasta jogada por último passa teclas, configs e mapas às outras cópias do pack (`main/mods/player-settings.ts`); o substituído fica em `glub-glub-backup` |
 | Desempenho do servidor | Flags G1 na abertura, gravação de mapa assíncrona, simulação 6 por padrão e controle automático do ServerCore entre 4 e a distância do grupo (`main/session/minecraft`) |
-| Mundo em LAN | `session/lan`: o jogo do anfitrião abre o mundo na porta 25565 por um script KubeJS que o app põe e tira; a trava, o envio e os mods são os do servidor. Em "Por nick", o script faz o jogo abrir o mundo com o UUID do nick, o mesmo do servidor, então tudo o que os mods guardam por jogador é igual nos dois modos; o Prism vê o mundo por um atalho (junção) |
+| Mundo em LAN | `session/lan`: o jogo do anfitrião abre o mundo na porta 25565 por um script KubeJS que o app põe e tira; a trava, o envio e os mods são os do servidor. Em "Por nick", o script faz o jogo abrir o mundo com o UUID do nick, o mesmo do servidor, então tudo o que os mods guardam por jogador é igual nos dois modos; as outras pastas de jogo veem o mundo por um atalho (junção). Só recebem o mundo os jogos com todos os mods do grupo e abertos depois da última mudança nos mods; o app segue procurando jogos abertos depois do clique. Cópia antiga do mundo com o mesmo nome vai para `Mundos antigos (Glub Glub)`. O mundo não é enviado enquanto um jogo o tiver aberto |
 | Rota reserva | O servidor leva o mod e4mc (`main/setup/relay-mod.ts`), que dá um endereço público sem conta; o app de quem entra usa o Radmin e só troca para a reserva se o Radmin falhar ou ela for bem mais rápida; os dois são medidos juntos, um pico isolado não troca e o app só volta ao Radmin depois de duas respostas seguidas (`main/session/route-choice.ts`). Pela reserva só entra nick de membro; se o servidor não abrir com o mod, abre sem ele |
 | Ponte | Troca automática de conexão, ligada por padrão; o dono do grupo desliga na aba Servidor (vale ao abrir o servidor). O jogo de quem entra se liga ao app no próprio PC (porta 25570), que mantém ao mesmo tempo o Radmin (porta 25566 do host) e um túnel do Pinggy, e usa o que chegar primeiro; se um cai, segue pelo outro, e sem nenhum religa e continua do byte em que parou (`main/bridge`). O túnel usa o SSH do Windows com chave própria, identidade do servidor fixada e tudo cifrado com a chave daquela abertura, publicada na trava do grupo; é renovado antes de expirar. O endereço de origem 127.x carrega o IP do Radmin de quem entrou. Host sem a ponte é alcançado direto |
-| Multijogador | O app grava "Nome (Glub Glub)" no `servers.dat` das pastas do jogo que encontra (Minecraft, Prism, outros launchers e jogos já vistos abertos), sem tocar nas outras entradas; ao sair ou renomear o grupo, remove a antiga (`session/minecraft/server-list.ts`). O "Copiar endereço" dá o IP do Radmin |
+| Multijogador | O app grava "Nome (Glub Glub)" no `servers.dat` das pastas do jogo que encontra (Minecraft, Prism, CurseForge, outros launchers e jogos já vistos abertos), sem tocar nas outras entradas; ao sair ou renomear o grupo, remove a antiga; endereço reserva que parou de responder sai sozinho (`session/minecraft/server-list.ts`). O "Copiar endereço" dá o IP do Radmin |
 | Botões de abrir | Só aparecem depois da primeira consulta à trava; antes, "Conferindo" (`isLookingForHost`) |
 | Rede | Radmin VPN, instalado por cada um. O app entra na rede (o dono cria) por macro de UI Automation: `main/setup/radmin-macro.ps1`, que acha os elementos por classe e posição. EasyTier removido: o nó público saiu do ar |
-| Mods | Lista em `glub-glub-host.json`. Download do Modrinth; o que não está lá vai para a release `mods` do repositório do grupo. Forge ou Fabric. Mods avulsos (`isAdded`) sobrevivem à troca do pack |
-| Pasta com mods | `servers\<dono>\<grupo>\.glub-glub-host\game`: mods, config e `saves` do grupo, usada por um perfil no launcher oficial. Com Prism no PC, há também uma instância `glub-glub-<dono>-<grupo>` com cópia dos mods. Cópias do pack em outros launchers (80% ou mais dos mods) recebem só os mods, sem trocar o loader (`main/mods/launcher-copies.ts`) |
+| Mods | Lista em `glub-glub-host.json`. Download do Modrinth ou do CurseForge; o que não está lá vai para a release `mods` do repositório do grupo. Forge ou Fabric. Mods avulsos (`isAdded`) sobrevivem à troca do pack |
+| Pasta com mods | `servers\<dono>\<grupo>\.glub-glub-host\game`: mods, config e `saves` do grupo, usada por um perfil no launcher oficial. Com Prism no PC, há também uma instância `glub-glub-<dono>-<grupo>` com cópia dos mods; com o CurseForge e sem perfil do jogador que já tenha o pack, um perfil na pasta que ele estiver usando, sem mexer nos outros (Fabric só se o CurseForge já tiver outro perfil com o mesmo loader). Cópias do pack em outros launchers (80% ou mais dos mods, reconhecidos pelo nome ou pelo conteúdo) recebem só os mods, sem trocar o loader (`main/mods/launcher-copies.ts`) |
 | Sync | Automática, a cada 2 min por padrão, e antes do mundo atualiza os mods; só sobem arquivos alterados. Conflito vira "Nome (cópia data)" em `saves` |
 | Backups locais | Na pasta do grupo ou, se o jogador escolher em Ajustes, em `Glub Glub Backups/<dono>-<nome>`; os antigos ficam onde estavam. A cópia só ganha o nome final quando está completa |
 
@@ -67,6 +67,8 @@ Dados locais em `%APPDATA%\glub-glub-host`: `profile.json`, `logs\main.log` (err
 - Mods: instalação, instalador do Forge, perfil no launcher e servidor com mods. Alvo: Linggango 6.6.9 (1.20.1, Forge 47.4.20, 418 mods).
 - Radmin entre 2 PCs em redes diferentes com esta versão.
 - Presença online dos membros.
+- Perfil criado pelo app aberto no CurseForge.
+- Mundo em LAN com jogo aberto depois do clique ou pelo CurseForge e Prism.
 - Entrada no Multijogador e cópia de mods em launchers além do oficial (CurseForge, Modrinth, ATLauncher, GDLauncher).
 - Auditoria de segurança: adiada.
 

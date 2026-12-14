@@ -13,7 +13,7 @@ import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
 import { readJsonIfExists } from '../storage/stored-file'
-import { isUnsendableWorld, WorldMissingError, WorldSync } from '../sync/world-sync'
+import { isUnsendableWorld, WorldMissingError, WorldSync, WorldStillOpenError } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
 import { AutoSync } from './auto-sync'
 import { createGroupLease, type HostLease } from './host-lease'
@@ -129,7 +129,7 @@ interface HostingRun {
   isLeaseLost: boolean
 }
 
-type SendOutcome = { kind: 'sent' } | { kind: 'retry' } | { kind: 'ended'; error: unknown }
+type SendOutcome = { kind: 'sent' } | { kind: 'retry'; message?: string } | { kind: 'ended'; error: unknown }
 
 interface SendRun {
   abort: AbortController
@@ -552,7 +552,7 @@ export class PlaySession {
       isLockMarked ||= await this.markUnsentWorld()
       if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
       const recovery = Date.now() - startedAt > SEND_RETRY_VISIBLE_AFTER_MS ? 'retry' : undefined
-      this.publish('saving', { message: SAVING_MESSAGE, recovery })
+      this.publish('saving', { message: outcome.message ?? SAVING_MESSAGE, recovery })
       await this.waitForRetry(run, retryDelay(attempt))
       if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
     }
@@ -573,6 +573,7 @@ export class PlaySession {
         return { kind: 'ended', error }
       }
       console.warn('Mundo não enviado, nova tentativa', error)
+      if (error instanceof WorldStillOpenError) return { kind: 'retry', message: error.message }
       return { kind: 'retry' }
     }
   }

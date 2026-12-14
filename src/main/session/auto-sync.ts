@@ -135,7 +135,13 @@ export class AutoSync {
 
   /** Switched off, it still sends a world owed from hosting: until then the group waits on this PC. */
   private async passIfEnabled(signal: AbortSignal): Promise<SyncPassOutcome | undefined> {
-    await this.deps.prepare(signal)
+    try {
+      await this.deps.prepare(signal)
+    } catch (error) {
+      // Mods that cannot update must not keep an owed world on this PC.
+      if (signal.aborted || !(await this.deps.worldSync.hasUnsentChanges())) throw error
+      console.warn('Mods não atualizados antes do envio', error)
+    }
     const isEnabled = await this.deps.isEnabled()
     if (!isEnabled && !(await this.deps.worldSync.hasUnsentChanges())) {
       this.publish({ phase: 'disabled' })

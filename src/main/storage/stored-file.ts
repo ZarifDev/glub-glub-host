@@ -1,4 +1,4 @@
-import { access, cp, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises'
+import { chmod, access, cp, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 
 export const PARTIAL_FILE_SUFFIX = '.partial'
@@ -34,10 +34,23 @@ export async function writeFileAtomic(path: string, content: Buffer | string): P
   await rename(partialPath, path)
 }
 
+/** On the disk before the name changes: a power cut may otherwise keep the name and lose the content. */
+async function flushToDisk(path: string): Promise<void> {
+  // A read-only source makes a read-only copy, which cannot be flushed.
+  await chmod(path, 0o666)
+  const file = await open(path, 'r+')
+  try {
+    await file.sync()
+  } finally {
+    await file.close()
+  }
+}
+
 export async function copyFileAtomic(source: string, target: string): Promise<void> {
   const partialPath = target + PARTIAL_FILE_SUFFIX
   await mkdir(dirname(target), { recursive: true })
   await cp(source, partialPath, { preserveTimestamps: true })
+  await flushToDisk(partialPath)
   await rename(partialPath, target)
 }
 

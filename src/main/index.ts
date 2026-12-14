@@ -42,6 +42,7 @@ import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
 import { GAME_FOLDERS_RECORD, isAnyGameRunning } from './mods/running-games'
 import { findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
+import { findCurseForgeGameDir, renameCurseForgeInstance } from './mods/curseforge-instance'
 import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
 import { carryPlayerData } from './world/carry-player-data'
@@ -83,12 +84,13 @@ function startApp(): void {
 
   const lanAnnouncer = new LanAnnouncer(MINECRAFT_PORT, findRadminIp)
   const prismDir = join(app.getPath('appData'), 'PrismLauncher')
+  const curseForgeDir = join(app.getPath('appData'), 'CurseForge')
   const readSettings = async () => (await profiles.load()).settings
   let restoreServerList = async (): Promise<void> => {}
   const listGroupServer = keepServerListed(async (group, address) => {
     const savesDir = await worldLocation.findSavesDirOf(group)
     // The game keeps the list next to its saves folder.
-    const ownDirs = [savesDir && dirname(savesDir), await findPrismGameDir(prismDir, group)].filter((dir): dir is string => Boolean(dir))
+    const ownDirs = [savesDir && dirname(savesDir), await findPrismGameDir(prismDir, group), await findCurseForgeGameDir(curseForgeDir, group)].filter((dir): dir is string => Boolean(dir))
     const runningRecord = join(dirname(syncPathsFor(getServerDir(group)).game), GAME_FOLDERS_RECORD)
     await listServerInGames([...ownDirs, ...(await listLauncherGameDirs(runningRecord))], listedNameOf(group), address)
   })
@@ -99,6 +101,8 @@ function startApp(): void {
     for (const group of [gone, ...remaining]) {
       const gameDir = syncPathsFor(getServerDir(group)).game
       const prismGameDir = await findPrismGameDir(prismDir, group)
+      const curseForgeGameDir = await findCurseForgeGameDir(curseForgeDir, group)
+      if (curseForgeGameDir) dirs.push(curseForgeGameDir)
       dirs.push(gameDir, ...(prismGameDir ? [prismGameDir] : []), ...(await listLauncherGameDirs(join(dirname(gameDir), GAME_FOLDERS_RECORD))))
     }
     await unlistServerInGames(dirs, listedNameOf(gone))
@@ -115,6 +119,7 @@ function startApp(): void {
         serverDir: getServerDir(group),
         minecraftDir: join(app.getPath('appData'), '.minecraft'),
         prismDir,
+        curseForgeDir,
         readMemberProfiles: () => readMemberProfiles(group, credentials),
         onModsChanged: () => notifyModsChanged(group.name),
         worldLocation
@@ -200,6 +205,7 @@ function startApp(): void {
       }
       // A game left open in Prism locks its folder, which must not undo the rename.
       await renamePrismInstance(prismDir, from, to).catch((error: unknown) => console.warn('Instância do Prism não renomeada', error))
+      await renameCurseForgeInstance(curseForgeDir, from, to).catch((error: unknown) => console.warn('Perfil do CurseForge não renomeado', error))
     }
   })
 

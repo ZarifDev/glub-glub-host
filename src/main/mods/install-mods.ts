@@ -1,13 +1,13 @@
-import { cp, link, mkdir, rm } from 'node:fs/promises'
+import { cp, link, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ModDownload, ModFile, ModPack, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
 import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
-import { startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
+import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import type { FindLocalMod } from './local-mod-finder'
 import { listArchiveFiles, unzipInto } from './pack-archive'
-import { EXTRA_FOLDERS, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
+import { EXTRA_FOLDERS, MODS_CHANGED_FILE, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
 import { readRejectedMods } from './server-crash'
 import { jarEntryReader } from './server-mods'
 import { pickServerModsCached } from './server-mods-cache'
@@ -85,6 +85,7 @@ export async function installMods(
     if (record.jars[file.name] !== file.sha1 || !(await pathExists(path)) || (await startsZeroed(path))) missing.push(file)
   }
   const extras = pack.extras && pack.extras.sha1 !== record.extras ? pack.extras : undefined
+  if (dropped.length + missing.length > 0) await writeFile(join(gameDir, MODS_CHANGED_FILE), '')
   const totalBytes = missing.reduce((sum, file) => sum + file.size, extras?.size ?? 0)
   let doneBytes = 0
   const download = async (source: ModDownload, destination: string, abort: AbortSignal): Promise<void> => {
@@ -93,7 +94,7 @@ export async function installMods(
   }
   const place = async (source: ModFile, destination: string, abort: AbortSignal): Promise<void> => {
     const local = await findLocal(source)
-    if (local) await cp(local, destination)
+    if (local) await copyFileAtomic(local, destination)
     else await download(source, destination, abort)
     doneBytes += source.size
     onProgress({ doneBytes, totalBytes })
@@ -122,6 +123,8 @@ export async function installMods(
   } finally {
     await writeJsonAtomic(recordPath, record)
   }
+  // Again at the end: a game opened halfway through has only part of them.
+  if (dropped.length + missing.length > 0) await writeFile(join(gameDir, MODS_CHANGED_FILE), '')
   // A first install has no open game to reopen.
   return hadMods && dropped.length + missing.length > 0
 }

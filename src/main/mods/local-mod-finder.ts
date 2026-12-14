@@ -6,6 +6,7 @@ import { hashFile } from '../setup/download-file'
 import { isMissingFileError, readJsonIfExists } from '../storage/stored-file'
 import { MODS_FOLDER } from './pack-folders'
 import { findInstancesFolder } from './prism-instance'
+import { findCurseForgeInstances } from './curseforge-instance'
 
 /** Path of a jar already on this PC with exactly the bytes the list asks for. */
 export type FindLocalMod = (file: ModFile) => Promise<string | undefined>
@@ -43,9 +44,11 @@ export async function listLauncherModFolders(): Promise<string[]> {
   const minecraftDir = join(appData, '.minecraft')
   const prismDir = join(appData, 'PrismLauncher')
   const movedPrism = await findInstancesFolder(prismDir)
+  const movedCurseForge = await findCurseForgeInstances(join(appData, 'CurseForge'))
   const nestedParents = [join(prismDir, 'instances'), join(appData, 'PolyMC', 'instances'), ...(movedPrism ? [movedPrism] : [])]
   const nested = (await Promise.all(nestedParents.map(listFolders))).flat()
   const flatParents = [
+    ...(movedCurseForge ? [movedCurseForge] : []),
     join(homedir(), 'curseforge', 'minecraft', 'Instances'),
     join(homedir(), 'Documents', 'curseforge', 'minecraft', 'Instances'),
     join(appData, 'ModrinthApp', 'profiles'),

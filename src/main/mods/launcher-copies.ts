@@ -1,8 +1,10 @@
-import { cp, readdir, rename, stat } from 'node:fs/promises'
+import { readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ModFile, ModPack } from '../../shared/contract'
-import { isMissingFileError, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
+import { copyFileAtomic, isMissingFileError, startsZeroed, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { jarEntryReader, readMetadata, type ReadJarEntry } from './server-mods'
+import { hashFile } from '../setup/download-file'
+import { MODS_CHANGED_FILE } from './pack-folders'
 
 // How much of the pack a folder must already hold to be taken for a copy of it.
 const SAME_PACK_SHARE = 0.8
@@ -21,14 +23,49 @@ async function listJars(modsDir: string): Promise<string[]> {
   }
 }
 
+// Asked again every few seconds while LAN waits, so each jar is read only when it changes.
+const knownDigests = new Map<string, string | undefined>()
+
+async function digestOf(path: string, { size, mtimeMs }: { size: number; mtimeMs: number }): Promise<string | undefined> {
+  const key = `${path}|${size}|${mtimeMs}`
+  if (!knownDigests.has(key)) knownDigests.set(key, await hashFile(path, 'sha1'))
+  return knownDigests.get(key)
+}
+
+/**
+ * Which jar of the folder is each file of the pack. The content decides when the name does not, since every
+ * launcher names what it downloads its own way.
+ */
+async function findPresent(files: ModFile[], modsDir: string): Promise<Map<ModFile, string>> {
+  const jars = await listJars(modsDir)
+  const stats = await Promise.all(jars.map(async (name) => ({ name, ...(await stat(join(modsDir, name))) })))
+  const present = new Map<ModFile, string>()
+  for (const file of files) {
+    const sameSize = stats.filter(({ size }) => size === file.size)
+    let found = sameSize.find(({ name }) => name === file.name)?.name
+    // A power cut leaves the right name and size over nothing but zeros.
+    if (found && (await startsZeroed(join(modsDir, found)))) found = undefined
+    for (const jar of found ? [] : sameSize) {
+      if ((await digestOf(join(modsDir, jar.name), jar)) !== file.sha1) continue
+      found = jar.name
+      break
+    }
+    if (found) present.set(file, found)
+  }
+  return present
+}
+
 /** The mods folders where the player's own launcher already installed the group's pack. */
 export async function findPackCopies(pack: ModPack, modsFolders: string[]): Promise<string[]> {
-  const fromPack = new Set(pack.files.filter((file) => !file.isAdded).map((file) => file.name))
-  if (fromPack.size === 0) return []
+  const fromPack = pack.files.filter((file) => !file.isAdded)
+  if (fromPack.length === 0) return []
   const copies = []
   for (const folder of modsFolders) {
-    const shared = (await listJars(folder)).filter((name) => fromPack.has(name)).length
-    if (shared >= fromPack.size * SAME_PACK_SHARE) copies.push(folder)
+    // A jar under the group's name counts even when outdated: updating it is the point.
+    const names = new Set(await listJars(folder))
+    const present = await findPresent(fromPack, folder)
+    const shared = fromPack.filter((file) => names.has(file.name) || present.has(file)).length
+    if (shared >= fromPack.length * SAME_PACK_SHARE) copies.push(folder)
   }
   return copies
 }
@@ -38,19 +75,9 @@ export async function findWholeCopies(pack: ModPack, modsFolders: string[]): Pro
   if (pack.files.length === 0) return []
   const copies = []
   for (const folder of modsFolders) {
-    const jars = new Set(await listJars(folder))
-    if (pack.files.every((file) => jars.has(file.name))) copies.push(folder)
+    if ((await findPresent(pack.files, folder)).size === pack.files.length) copies.push(folder)
   }
   return copies
-}
-
-async function isSameSize(path: string, file: ModFile): Promise<boolean> {
-  try {
-    return (await stat(path)).size === file.size
-  } catch (error) {
-    if (isMissingFileError(error)) return false
-    throw error
-  }
 }
 
 /** Jars outside the group's list that would do twice what these of the group do. */
@@ -76,20 +103,25 @@ export async function syncPackCopy(pack: ModPack, sourceDir: string, modsDir: st
   const recordPath = join(dirname(modsDir), PLACED_RECORD)
   const placed = (await readOwnJson<string[]>(recordPath)) ?? []
   const wanted = new Set(pack.files.map((file) => file.name))
-  const incoming = []
-  for (const file of pack.files) if (!(await isSameSize(join(modsDir, file.name), file))) incoming.push(file)
+  const present = await findPresent(pack.files, modsDir)
+  const incoming = pack.files.filter((file) => !present.has(file))
+  const kept = new Set(present.values())
   const jars = await listJars(modsDir)
-  const extras = jars.filter((name) => !wanted.has(name))
+  // An outdated jar under a wanted name is written over, not switched off.
+  const extras = jars.filter((name) => !kept.has(name) && !wanted.has(name))
   const dropped = extras.filter((name) => placed.includes(name))
-  // The added mods are looked at every time: the player may have put a second one beside them by hand.
-  const checked = [...new Set([...incoming, ...pack.files.filter((file) => file.isAdded)])]
-  const clashes = extras.length > 0 && checked.length > 0 ? await findClashes(extras, checked, sourceDir, modsDir, readerFor) : []
-  const leaving = [...new Set([...dropped, ...clashes])]
+  // Looked at every time: a second jar of a mod can arrive by hand or with the launcher's own update.
+  const clashes = extras.length > 0 ? await findClashes(extras, pack.files, sourceDir, modsDir, readerFor) : []
+  // Under a pack name but not the file the pack has, with the good one elsewhere: a power cut leaves this.
+  const comingIn = new Set(incoming.map((file) => file.name))
+  const spoiled = jars.filter((name) => wanted.has(name) && !kept.has(name) && !comingIn.has(name))
+  const leaving = [...new Set([...dropped, ...clashes, ...spoiled])]
   if (leaving.length === 0 && incoming.length === 0) return false
   // Out before in: a game holding a jar open stops here, never with two versions side by side.
   for (const name of leaving) await rename(join(modsDir, name), join(modsDir, name + DISABLED_SUFFIX))
   // Written first, so a copy cut short still knows which jars are its own.
   await writeJsonAtomic(recordPath, [...new Set([...placed, ...incoming.map((file) => file.name)])].filter((name) => wanted.has(name)))
-  for (const file of incoming) await cp(join(sourceDir, file.name), join(modsDir, file.name))
+  for (const file of incoming) await copyFileAtomic(join(sourceDir, file.name), join(modsDir, file.name))
+  await writeFile(join(dirname(modsDir), MODS_CHANGED_FILE), '')
   return true
 }

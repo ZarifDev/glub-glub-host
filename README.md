@@ -34,7 +34,7 @@ O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Mem
 **Ninguém hospedando? Abra você:**
 
 - **Abrir servidor:** você pode sair do jogo e os outros continuam.
-- **Abrir LAN:** pesa menos no PC, mas se você sair todos caem.
+- **Abrir LAN:** pesa menos no PC, mas se você sair todos caem. Depois de clicar, entre no mundo por **Um jogador**.
 
 **Alguém já hospedando?** Deixe o app aberto e, no Minecraft, vá em **Multijogador** e escolha **Nome do grupo (Glub Glub)**.
 

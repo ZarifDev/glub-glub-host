@@ -20,6 +20,7 @@ import { runConcurrently } from '../storage/run-concurrently'
 import { writeFileAtomic } from '../storage/stored-file'
 import { moveSingleplayerPlayer, readSharedPlayerChanges } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
+import { isWorldOpen } from '../world/world-lock'
 import { saveConflictCopy } from './conflict-copy'
 import { HashCache } from './hash-cache'
 import type { LocalFile, LocalFiles } from './local-files'
@@ -54,6 +55,15 @@ const fileTooLargeMessage = (path: string): string => `${path} passa de ${MAX_FI
 export class WorldChangedError extends Error {
   constructor() {
     super(WORLD_CHANGED_MESSAGE)
+  }
+}
+
+/** A game is writing the world: it is sent once closed. */
+const WORLD_STILL_OPEN_MESSAGE = 'Feche o mundo no Minecraft'
+
+export class WorldStillOpenError extends Error {
+  constructor() {
+    super(WORLD_STILL_OPEN_MESSAGE)
   }
 }
 
@@ -305,10 +315,27 @@ export class WorldSync {
   }
 
   async pushFinal(signal: AbortSignal): Promise<void> {
+    await this.assertWorldClosed()
     await this.repairDamaged(signal)
+    // A world that was still open when its game ended carries the host inside level.dat.
+    await this.detachSingleplayerPlayer()
     const state = await this.readState()
-    const commit = await this.push(await listLayoutFiles(await this.layout()), FINAL_COMMIT_TITLE, state, signal)
+    const live = await listLayoutFiles(await this.layout())
+    // Without level.dat nothing is sent, so there is nothing to copy either.
+    const staged = live.has(LEVEL_PATH) ? await this.stageChanged(live, state, signal) : []
+    await this.assertWorldClosed()
+    const commit = await this.push(new Map([...live, ...staged]), FINAL_COMMIT_TITLE, state, signal)
     await this.saveState({ baseCommit: commit, hasUnsentChanges: false })
+  }
+
+  /** Copied aside before being checked again, so a world opened meanwhile never goes up half written. */
+  private async stageChanged(live: LocalFiles, state: SyncState, signal: AbortSignal): Promise<LocalFiles> {
+    const remote = await readExpectedWorld(this.deps.client, state.baseCommit, signal)
+    return stageFiles(findPushCandidates(live, await this.loadCache(), remote.blobs), this.paths.staging, signal)
+  }
+
+  private async assertWorldClosed(): Promise<void> {
+    if (await isWorldOpen(await this.deps.resolveWorldDir())) throw new WorldStillOpenError()
   }
 
   async backup(): Promise<void> {

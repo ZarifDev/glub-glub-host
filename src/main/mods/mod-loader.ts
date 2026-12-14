@@ -5,6 +5,7 @@ import type { ModLoader, ModPack } from '../../shared/contract'
 import { getRuntimeDir } from '../app/app-paths'
 import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { pathExists, writeFileAtomic } from '../storage/stored-file'
+import { readZipEntry } from './zip-entry'
 
 const execFileAsync = promisify(execFile)
 
@@ -59,6 +60,15 @@ async function ensureForgeInstaller({ pack, minecraftVersion, onProgress, signal
   return installer
 }
 
+/** What a launcher needs to know about a Forge build, read from its installer. */
+export async function readForgeProfile(setup: LoaderSetup): Promise<{ versionJson: string; installProfileJson: string }> {
+  const installer = await ensureForgeInstaller(setup)
+  const versionJson = await readZipEntry(installer, 'version.json')
+  const installProfileJson = await readZipEntry(installer, 'install_profile.json')
+  if (!versionJson || !installProfileJson) throw new Error(noLoaderMessage(setup.pack.loader, setup.minecraftVersion))
+  return { versionJson, installProfileJson }
+}
+
 async function runForgeInstaller(setup: LoaderSetup, javaExecutable: string, options: string[]): Promise<void> {
   const installer = await ensureForgeInstaller(setup)
   const run = { cwd: getRuntimeDir(), signal: setup.signal, maxBuffer: Infinity, windowsHide: options.length > 0 }
@@ -88,7 +98,7 @@ export async function ensureServerLoader(setup: LoaderSetup, serverDir: string, 
   return [`@${argumentsFile}`]
 }
 
-/** Puts the loader in the official launcher's folder. Forge has no silent install for players, only its window. */
+/** Puts the loader in the official launcher's folder. */
 export async function installClientLoader(setup: LoaderSetup, minecraftDir: string): Promise<void> {
   const { pack, minecraftVersion, signal } = setup
   const versionId = loaderVersionId(pack, minecraftVersion)
@@ -97,6 +107,13 @@ export async function installClientLoader(setup: LoaderSetup, minecraftDir: stri
   if (pack.loader === 'fabric') {
     return writeFileAtomic(versionFile, await fetchText(`${FABRIC_API}/loader/${minecraftVersion}/${pack.loaderVersion}/profile/json`, signal))
   }
+  try {
+    await runForgeInstaller(setup, setup.javaExecutable, ['--installClient', minecraftDir])
+  } catch (error) {
+    if (signal.aborted) throw error
+    console.warn('Forge não instalado sem janela', error)
+  }
+  if (await pathExists(versionFile)) return
   // javaw shows the installer window without a console behind it.
   await runForgeInstaller(setup, join(dirname(setup.javaExecutable), 'javaw.exe'), [])
   if (!(await pathExists(versionFile))) throw new Error(FORGE_INSTALL_FAILED_MESSAGE)

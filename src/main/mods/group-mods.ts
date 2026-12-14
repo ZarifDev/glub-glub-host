@@ -13,19 +13,22 @@ import { LAUNCHER_PROFILE_FILES } from '../world/saves-dir'
 import type { WorldLocation } from '../world/world-location'
 import type { PlayerProfile } from '../group/player-profiles'
 import { writeMemberSkins } from './member-skins'
-import { GAME_FOLDERS_RECORD, isAnyGameRunning, listRunningGameFolders } from './running-games'
+import { GAME_FOLDERS_RECORD, isAnyGameRunning, isLoadedOutdated, listOpenGames, listRunningGameFolders } from './running-games'
 import { findPackCopies, findWholeCopies, syncPackCopy } from './launcher-copies'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { sharePlayerSettings } from './player-settings'
 import { removeLanFiles } from '../session/lan/lan-world'
+import { removeWorldLinks } from '../session/lan/lan-world-links'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
-import { installClientLoader, loaderVersionId } from './mod-loader'
+import { installClientLoader, loaderVersionId, readForgeProfile } from './mod-loader'
+import { saveCurseForgeInstance } from './curseforge-instance'
 import { prismInstanceId, savePrismInstance } from './prism-instance'
 
 // Nobody is in a match while the app waits for the host to open the world, so looking is cheap enough.
 const WAITING_LOOKUP_INTERVAL_MS = 10_000
+const FORGE_PROFILE_TIMEOUT_MS = 120_000
 // In the app's data folder and in the names of the instances it makes.
 export const APP_FOLDER_MARK = 'glub-glub-'
 
@@ -35,6 +38,7 @@ export interface GroupModsDeps {
   serverDir: string
   minecraftDir: string
   prismDir: string
+  curseForgeDir: string
   worldLocation: WorldLocation
   readMemberProfiles(): Promise<PlayerProfile[]>
   /** A game already open keeps the old mods until it is opened again. */
@@ -51,22 +55,33 @@ export interface ModsRun {
 /** Leaves this PC ready to play the group: game folder, mods, loader, launcher profile and Prism instance. */
 export class GroupMods {
   private hasOpenedInstaller = false
-  private preparedGameDirs: string[] = []
   private preparedPack?: ModPack
+  private lanDirs: string[] = []
+  private ownGameDirs: string[] = []
 
   constructor(private readonly deps: GroupModsDeps) {}
 
+  /** The games that may open the group's world: one lacking a mod would erase its blocks. */
   get gameDirs(): string[] {
-    return this.preparedGameDirs
+    return this.lanDirs
   }
 
   /** Games that can use the group's world now, including one opened from an unusual folder after `prepare`. */
   async findOpenGames(): Promise<string[]> {
     if (!this.preparedPack) return []
     const record = join(dirname(syncPathsFor(this.deps.serverDir).game), GAME_FOLDERS_RECORD)
-    const running = await listRunningGameFolders(record, WAITING_LOOKUP_INTERVAL_MS)
-    const own = running.filter((folder) => !folder.toLowerCase().includes(APP_FOLDER_MARK))
-    return (await findWholeCopies(this.preparedPack, own)).map((modsDir) => dirname(modsDir))
+    // Writes the folder down, so the server list and the next preparation know it too.
+    await listRunningGameFolders(record, WAITING_LOOKUP_INTERVAL_MS)
+    const open = (await listOpenGames()).flatMap(({ dir }) => (dir && !dir.toLowerCase().includes(APP_FOLDER_MARK) ? [dir] : []))
+    // This group's own games too: one left out for holding old mods is welcome once reopened.
+    return this.findReadyGames(this.preparedPack, [...this.ownGameDirs, ...open])
+  }
+
+  private async findReadyGames(pack: ModPack, gameDirs: string[]): Promise<string[]> {
+    const whole = await findWholeCopies(pack, gameDirs.map((dir) => join(dir, MODS_FOLDER)))
+    const ready = []
+    for (const dir of whole.map((modsDir) => dirname(modsDir))) if (!(await isLoadedOutdated(dir, this.deps.prismDir))) ready.push(dir)
+    return ready
   }
 
   /** For whoever plays from their own copy of the pack, in any launcher. */
@@ -122,13 +137,14 @@ export class GroupMods {
   }
 
   async prepare({ isRequested, onProgress, signal }: ModsRun): Promise<void> {
-    const { repo, credentials, serverDir, minecraftDir, prismDir, worldLocation } = this.deps
+    const { repo, credentials, serverDir, minecraftDir, prismDir, curseForgeDir, worldLocation } = this.deps
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials))
     const pack = settings?.mods
     await worldLocation.setModded(repo, Boolean(pack))
     this.preparedPack = pack
     if (!settings || !pack) {
-      this.preparedGameDirs = []
+      // A folder without mods, so LAN answers that this group cannot open it rather than asking to close the game.
+      this.lanDirs = [dirname(syncPathsFor(serverDir).game)]
       return
     }
     const { minecraftVersion } = settings
@@ -145,6 +161,9 @@ export class GroupMods {
     const officialFiles = await Promise.all(LAUNCHER_PROFILE_FILES.map((file) => pathExists(join(minecraftDir, file))))
     const hasOfficialLauncher = officialFiles.includes(true)
     let prismGame: string | undefined
+    let curseForgeGame: string | undefined
+    // Game copies this run could not update, which must not get the world.
+    const failedCopies: string[] = []
     try {
       prismGame = await savePrismInstance(prismDir, { id, name: repo.name, minecraftVersion, pack, memoryMb })
       if (prismGame) {
@@ -156,14 +175,42 @@ export class GroupMods {
       }
     } catch (error) {
       // A game left open in Prism locks its jars, which must not stop the server from opening.
-      if (!hasOfficialLauncher || signal.aborted) throw error
+      // The server needs no game, so none of them may stop it from opening.
+      if (signal.aborted) throw error
       console.warn('Instância do Prism não atualizada', error)
+      if (prismGame) failedCopies.push(prismGame)
     }
-    this.preparedGameDirs = gameDirs
+    try {
+      curseForgeGame = await saveCurseForgeInstance(curseForgeDir, {
+        id,
+        name: repo.name,
+        minecraftVersion,
+        pack,
+        memoryMb,
+        packCopies: copies.gameDirs,
+        // Reading the Forge installer needs no Java.
+        readForgeProfile: () => readForgeProfile({ pack, minecraftVersion, javaExecutable: '', onProgress, signal: AbortSignal.any([signal, AbortSignal.timeout(FORGE_PROFILE_TIMEOUT_MS)]) })
+      })
+      if (curseForgeGame) {
+        gameDirs.push(curseForgeGame)
+        await installMods(pack, curseForgeGame, { repo, credentials }, onProgress, signal, createLocalModFinder([join(game, MODS_FOLDER)]))
+        await this.shareSkins(curseForgeGame, members)
+      }
+    } catch (error) {
+      // Its files are another program's, which must never stop the group from being played.
+      if (signal.aborted) throw error
+      console.warn('Perfil do CurseForge não atualizado', error)
+      if (curseForgeGame) failedCopies.push(curseForgeGame)
+    }
+    const updatedDirs = gameDirs.filter((dir) => !failedCopies.includes(dir))
+    this.ownGameDirs = gameDirs.filter((dir) => dir.toLowerCase().includes(APP_FOLDER_MARK))
+    this.lanDirs = await this.findReadyGames(pack, updatedDirs)
     await removeLanFiles(gameDirs)
+    // A shortcut left by a power cut would open the world with no app looking after it.
+    await removeWorldLinks(await worldLocation.resolveWorldDir(repo), gameDirs)
     await this.shareSettings(gameDirs)
-    // Forge's window needs the official launcher; someone who only has Prism is done here.
-    if (!hasOfficialLauncher && prismGame) return
+    // Without the official launcher there is nothing left to install into.
+    if (!hasOfficialLauncher) return
     const { javaMajorVersion } = await fetchServerRelease(minecraftVersion, signal)
     const javaExecutable = await ensureJava(javaMajorVersion, onProgress, signal)
     if (isRequested || !this.hasOpenedInstaller) {

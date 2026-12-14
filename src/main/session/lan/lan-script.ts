@@ -29,6 +29,9 @@ const NOT_SHARED = 'Glub Glub: a rede não abriu, reinicie o jogo'
 const loadedAt = Date.now()
 let ticks = 0
 let lastCommandId = 0
+// The app turns saving back on; this covers one that was closed halfway through a copy.
+const SAVES_OFF_LIMIT_MS = 600000
+let savesOffAt = 0
 
 const readConfig = () => JsonIO.read(CONFIG_FILE)
 const say = word => console.info('[glub-glub-lan] ' + word)
@@ -47,7 +50,10 @@ const run = (server, line) => {
     let player = server.getPlayer(words[1])
     if (player) player.kick(words.slice(2).join(' '))
   }
-  if (words[0] === 'save-off' || words[0] === 'save-on') server.getAllLevels().forEach(level => { level.noSave = words[0] === 'save-off' })
+  if (words[0] === 'save-off' || words[0] === 'save-on') {
+    savesOffAt = words[0] === 'save-off' ? Date.now() : 0
+    server.getAllLevels().forEach(level => { level.noSave = words[0] === 'save-off' })
+  }
   if (words[0] === 'save-all') {
     let isFlush = words[1] === 'flush'
     server.saveEverything(true, isFlush, true)
@@ -93,6 +99,7 @@ PlayerEvents.loggedIn(event => {
 ServerEvents.tick(event => {
   if (++ticks % COMMAND_CHECK_TICKS !== 0) return
   let server = event.server
+  if (savesOffAt && Date.now() - savesOffAt > SAVES_OFF_LIMIT_MS) run(server, 'save-on')
   let config = readConfig()
   if (server.isDedicatedServer() || !isGroupWorld(server, config)) return
   config.commands.forEach(command => {
