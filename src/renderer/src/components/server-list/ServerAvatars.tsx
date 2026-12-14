@@ -2,7 +2,8 @@ import type { GroupMember } from '../../../../shared/contract'
 import { Avatar } from '../avatar/Avatar'
 import './server-avatars.css'
 
-const MAX_VISIBLE_AVATARS = 4
+// What fits across a server card at the sidebar's fixed width.
+const MAX_VISIBLE_AVATARS = 12
 
 interface ServerAvatarsProps {
   members: GroupMember[]
