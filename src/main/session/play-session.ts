@@ -50,7 +50,8 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const STOP_REQUESTED = new Error('Parado')
 
 const BOOTING_MESSAGE = 'Pode demorar um pouco'
-const OPEN_WORLD_MESSAGE = 'Abra o mundo em Um jogador'
+// Only the profile the app made is sure to show the world; another installation may not be recognized.
+const openWorldMessage = (profile: string): string => `Abra o mundo no perfil ${profile}`
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
 
@@ -80,6 +81,7 @@ export interface PlaySessionDeps {
   removeRelayMod(): Promise<boolean>
   /** Game folders holding the group's mods, known once the mods were prepared. */
   readGameDirs(): string[]
+  findOpenGames?(): Promise<string[]>
   ensureRuntime(
     settings: GroupSettings,
     serverDir: string,
@@ -313,6 +315,7 @@ export class PlaySession {
       {
         worldDir,
         gameDirs: this.deps.readGameDirs(),
+        findOpenGames: this.deps.findOpenGames,
         playerName: this.deps.playerName,
         isOnlineMode,
         options: settings.serverOptions
@@ -323,7 +326,7 @@ export class PlaySession {
     signal.throwIfAborted()
     await this.worldSync.markServerStarted()
     this.runHosted(server)
-    this.publish('starting', { message: OPEN_WORLD_MESSAGE })
+    this.publish('starting', { message: openWorldMessage(this.deps.repo.name) })
   }
 
   /** Same rules as the background sync, then singleplayer's player moves to playerdata so the server loads it. */

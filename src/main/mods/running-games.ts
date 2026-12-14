@@ -36,9 +36,9 @@ export const gameModsFolders = (output: string): string[] =>
  * The mods folders of the games ever seen running on this PC, whatever launcher opened them. They are written
  * down, so a folder in no usual place is already up to date the next time, before the game opens.
  */
-export async function listRunningGameFolders(recordPath: string): Promise<string[]> {
+export async function listRunningGameFolders(recordPath: string, intervalMs = LOOKUP_INTERVAL_MS): Promise<string[]> {
   const known = (await readOwnJson<string[]>(recordPath)) ?? []
-  if (Date.now() - lastLookup < LOOKUP_INTERVAL_MS) return known
+  if (Date.now() - lastLookup < intervalMs) return known
   lastLookup = Date.now()
   try {
     const all = [...new Set([...known, ...gameModsFolders(await queryGameFolders())])]

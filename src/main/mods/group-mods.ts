@@ -14,7 +14,7 @@ import type { WorldLocation } from '../world/world-location'
 import type { PlayerProfile } from '../group/player-profiles'
 import { writeMemberSkins } from './member-skins'
 import { GAME_FOLDERS_RECORD, isAnyGameRunning, listRunningGameFolders } from './running-games'
-import { findPackCopies, syncPackCopy } from './launcher-copies'
+import { findPackCopies, findWholeCopies, syncPackCopy } from './launcher-copies'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { sharePlayerSettings } from './player-settings'
@@ -24,6 +24,8 @@ import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId } from './mod-loader'
 import { prismInstanceId, savePrismInstance } from './prism-instance'
 
+// Nobody is in a match while the app waits for the host to open the world, so looking is cheap enough.
+const WAITING_LOOKUP_INTERVAL_MS = 10_000
 // In the app's data folder and in the names of the instances it makes.
 export const APP_FOLDER_MARK = 'glub-glub-'
 
@@ -50,11 +52,21 @@ export interface ModsRun {
 export class GroupMods {
   private hasOpenedInstaller = false
   private preparedGameDirs: string[] = []
+  private preparedPack?: ModPack
 
   constructor(private readonly deps: GroupModsDeps) {}
 
   get gameDirs(): string[] {
     return this.preparedGameDirs
+  }
+
+  /** Games that can use the group's world now, including one opened from an unusual folder after `prepare`. */
+  async findOpenGames(): Promise<string[]> {
+    if (!this.preparedPack) return []
+    const record = join(dirname(syncPathsFor(this.deps.serverDir).game), GAME_FOLDERS_RECORD)
+    const running = await listRunningGameFolders(record, WAITING_LOOKUP_INTERVAL_MS)
+    const own = running.filter((folder) => !folder.toLowerCase().includes(APP_FOLDER_MARK))
+    return (await findWholeCopies(this.preparedPack, own)).map((modsDir) => dirname(modsDir))
   }
 
   /** For whoever plays from their own copy of the pack, in any launcher. */
@@ -114,6 +126,7 @@ export class GroupMods {
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials))
     const pack = settings?.mods
     await worldLocation.setModded(repo, Boolean(pack))
+    this.preparedPack = pack
     if (!settings || !pack) {
       this.preparedGameDirs = []
       return

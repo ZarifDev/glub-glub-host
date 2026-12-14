@@ -123,6 +123,7 @@ function startApp(): void {
         prepareMods: (run) => mods.prepare(run),
         findMissingMods: (playerName, runDir) => findMissingMods(getServerDir(group), playerName, runDir),
         readGameDirs: () => mods.gameDirs,
+        findOpenGames: () => mods.findOpenGames(),
         readMemberNicks: async () => (await readMemberProfiles(group, credentials)).map(({ nick }) => nick),
         removeRelayMod: () => removeRelayMod(getServerDir(group)),
         repo: group,

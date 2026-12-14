@@ -2,10 +2,12 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
+import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { offlineUuid } from '../../world/carry-player-data'
 import { parseGameLine } from './lan-log'
-import { LAN_SCRIPT } from './lan-script'
+import { LAN_CONFIG_PATH, LAN_SCRIPT } from './lan-script'
+import { LanWorld } from './lan-world'
 import { linkWorld, unlinkWorld } from './lan-world-links'
 
 const NICK = 'Tetrizs'
@@ -72,4 +74,76 @@ describe('linkWorld', () => {
     expect(await readdir(join(other, 'saves'))).toEqual([])
     expect(await readFile(join(world, 'level.dat'), 'utf8')).toBe('mundo')
   })
+
+  it('takes an old copy of the group world out of the list, keeping it', async () => {
+    const world = join(root, 'home', 'saves', 'Amigos')
+    const old = join(root, 'other', 'saves', 'Amigos')
+    await mkdir(world, { recursive: true })
+    await mkdir(old, { recursive: true })
+    await writeFile(join(world, 'level.dat'), levelDat('Amigos'))
+    await writeFile(join(old, 'level.dat'), levelDat('Amigos'))
+    await writeFile(join(old, 'velho'), 'velho')
+    const links = await linkWorld(world, [join(root, 'other')])
+    expect(await readdir(join(root, 'other', 'saves'))).toEqual(['Amigos'])
+    expect(await readdir(old)).toEqual(['level.dat'])
+    const [kept] = await readdir(join(root, 'other', 'Mundos antigos (Glub Glub)'))
+    expect(await readFile(join(root, 'other', 'Mundos antigos (Glub Glub)', kept, 'velho'), 'utf8')).toBe('velho')
+    await unlinkWorld(links)
+  })
+
+  it('shows the world beside a folder that already has its name', async () => {
+    const world = join(root, 'home', 'saves', 'Amigos')
+    const old = join(root, 'other', 'saves', 'Amigos')
+    await mkdir(world, { recursive: true })
+    await mkdir(old, { recursive: true })
+    await writeFile(join(world, 'level.dat'), 'mundo')
+    await writeFile(join(old, 'level.dat'), 'velho')
+    const links = await linkWorld(world, [join(root, 'other')])
+    expect(await readFile(join(root, 'other', 'saves', 'Amigos (Glub Glub)', 'level.dat'), 'utf8')).toBe('mundo')
+    await unlinkWorld(links)
+    expect(await readFile(join(old, 'level.dat'), 'utf8')).toBe('velho')
+  })
+})
+
+// The smallest level.dat that names a world: Data { LevelName }.
+function levelDat(levelName: string): Buffer {
+  const text = (value: string) => Buffer.concat([Buffer.from([0, value.length]), Buffer.from(value)])
+  return gzipSync(Buffer.concat([Buffer.from([10]), text(''), Buffer.from([10]), text('Data'), Buffer.from([8]), text('LevelName'), text(levelName), Buffer.from([0, 0])]))
+}
+
+describe('LanWorld', () => {
+  it('closes a world that opened with the name but is not the group folder', async () => {
+    const worldDir = join(root, 'home', 'saves', 'Amigos')
+    const game = join(root, 'game')
+    await mkdir(worldDir, { recursive: true })
+    await mkdir(join(game, 'mods'), { recursive: true })
+    await mkdir(join(game, 'logs'), { recursive: true })
+    await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
+    await writeFile(join(game, 'mods', 'kubejs-forge-1.jar'), '')
+    await writeFile(join(game, 'logs', 'latest.log'), '')
+    const events: string[] = []
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [game], playerName: 'Ana', isOnlineMode: true }, (event) => events.push(event.kind))
+    // Nothing holds the group world's lock, so the one that opened is another folder.
+    await writeFile(join(game, 'logs', 'latest.log'), '[01:19:17] [Server thread/INFO] [KubeJS Server/]: glub_glub_lan.js#9: [glub-glub-lan] open\n')
+    await expect.poll(async () => readFile(join(game, ...LAN_CONFIG_PATH), 'utf8'), { timeout: 5_000 }).toContain('wrong-world')
+    expect(events).toEqual([])
+    await world.stop()
+  })
+
+  it('takes in a game opened only after LAN was asked for', async () => {
+    const worldDir = join(root, 'home', 'saves', 'Amigos')
+    const [first, later] = [join(root, 'first'), join(root, 'later')]
+    await mkdir(worldDir, { recursive: true })
+    await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
+    for (const game of [first, later]) {
+      await mkdir(join(game, 'mods'), { recursive: true })
+      await writeFile(join(game, 'mods', 'kubejs-forge-1.jar'), '')
+    }
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], playerName: 'Ana', isOnlineMode: true, findOpenGames: async () => [later] }, () => {})
+    await expect.poll(async () => readdir(join(later, 'saves')).catch(() => []), { timeout: 10_000 }).toEqual(['Amigos'])
+    await expect.poll(async () => readdir(join(later, 'kubejs', 'server_scripts')).catch(() => []), { timeout: 5_000 }).toContain('glub_glub_lan.js')
+    await world.stop()
+    expect(await readdir(join(later, 'saves'))).toEqual([])
+    expect(await readdir(join(later, 'kubejs', 'server_scripts'))).toEqual([])
+  }, 20_000)
 })

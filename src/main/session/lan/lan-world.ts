@@ -1,24 +1,23 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { gunzipSync } from 'node:zlib'
 import type { ServerOptions } from '../../../shared/contract'
-import { readFileIfExists, writeFileAtomic, writeJsonAtomic } from '../../storage/stored-file'
+import { writeFileAtomic, writeJsonAtomic } from '../../storage/stored-file'
 import type { HoldSaves } from '../../sync/world-sync'
 import { offlineUuid } from '../../world/carry-player-data'
-import { readLevelName } from '../../world/level-player-tag'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
-import { LEVEL_FILE } from '../../world/world-files'
 import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
 import { MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
 import { GameLogTail } from './lan-log'
 import { LAN_CONFIG_PATH, LAN_SCRIPT, LAN_SCRIPT_PATH, type LanConfig } from './lan-script'
-import { findScriptableGames, linkWorld, unlinkWorld } from './lan-world-links'
+import { findScriptableGames, levelNameOf, linkWorld, unlinkWorld } from './lan-world-links'
 
 const POLL_MS = 1_000
 const STOP_RESEND_MS = 5_000
+// How often a game not yet known is looked for while nobody has opened the world.
+const NEW_GAME_LOOKUP_MS = 5_000
 // The script reads each one within a second; older ones only make the file grow.
 const REMEMBERED_COMMANDS = 20
 const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
@@ -32,6 +31,7 @@ export interface LanLaunch {
   playerName: string
   isOnlineMode: boolean
   options?: ServerOptions
+  findOpenGames?(): Promise<string[]>
 }
 
 /** Takes the script out of the games, also one left behind by a session the app did not see end. */
@@ -50,7 +50,7 @@ export class LanWorld implements HostedServer {
   readonly failure?: ServerFailure
   readonly exited: Promise<void>
   private readonly listeners = new Set<EventListener>()
-  private readonly tails: GameLogTail[]
+  private readonly tails: GameLogTail[] = []
   private isOpened = false
   private isEnded = false
   private links: string[] = []
@@ -58,15 +58,17 @@ export class LanWorld implements HostedServer {
   private timer?: NodeJS.Timeout
   private resolveExited!: () => void
   private queue: Promise<void> = Promise.resolve()
+  private lastGameLookup = Date.now()
+  private adding: Promise<void> = Promise.resolve()
 
   private constructor(
     private readonly worldDir: string,
     private readonly gameDirs: string[],
     private readonly config: LanConfig,
-    onEvent: EventListener
+    onEvent: EventListener,
+    private readonly findOpenGames?: () => Promise<string[]>
   ) {
     this.listeners.add(onEvent)
-    this.tails = gameDirs.map((dir) => new GameLogTail(dir))
     this.exited = new Promise((resolve) => (this.resolveExited = resolve))
   }
 
@@ -74,12 +76,11 @@ export class LanWorld implements HostedServer {
     const { worldDir, playerName, isOnlineMode, options } = launch
     const gameDirs = await findScriptableGames(launch.gameDirs)
     if (gameDirs.length === 0) throw new Error(UNSUPPORTED_MESSAGE)
-    const level = await readFileIfExists(join(worldDir, LEVEL_FILE))
-    const levelName = level && readLevelName(gunzipSync(level))
+    const levelName = await levelNameOf(worldDir)
     if (!levelName) throw new Error(MISSING_WORLD_MESSAGE)
     const hostUuid = isOnlineMode ? undefined : offlineUuid(playerName)
     const config: LanConfig = { levelName, port: MINECRAFT_PORT, isOnlineMode, hostUuid, options, commands: [] }
-    const world = new LanWorld(worldDir, gameDirs, config, onEvent)
+    const world = new LanWorld(worldDir, gameDirs, config, onEvent, launch.findOpenGames)
     try {
       await world.install()
     } catch (error) {
@@ -126,15 +127,37 @@ export class LanWorld implements HostedServer {
   }
 
   private async install(): Promise<void> {
-    this.links = await linkWorld(this.worldDir, this.gameDirs)
     await this.writeConfig()
-    for (const dir of this.gameDirs) {
-      const script = join(dir, ...LAN_SCRIPT_PATH)
-      await mkdir(dirname(script), { recursive: true })
-      await writeFileAtomic(script, Buffer.from(LAN_SCRIPT))
-    }
-    await Promise.all(this.tails.map((tail) => tail.skipToEnd()))
+    for (const dir of this.gameDirs) await this.prepareGame(dir)
     this.schedulePoll()
+  }
+
+  /** Makes one game able to open the world: the world itself, the script and where its log stands. */
+  private async prepareGame(dir: string): Promise<void> {
+    this.links.push(...(await linkWorld(this.worldDir, [dir])))
+    const script = join(dir, ...LAN_SCRIPT_PATH)
+    await mkdir(dirname(script), { recursive: true })
+    await writeFileAtomic(script, Buffer.from(LAN_SCRIPT))
+    const tail = new GameLogTail(dir)
+    await tail.skipToEnd()
+    this.tails.push(tail)
+    // Tells which game folders can see the world when someone reports that theirs does not.
+    console.log('Mundo em LAN disponível em', dir)
+  }
+
+  /** The player may open the game, from a folder never seen before, only after asking for LAN. */
+  private async addOpenGames(): Promise<void> {
+    if (!this.findOpenGames || Date.now() - this.lastGameLookup < NEW_GAME_LOOKUP_MS) return
+    this.lastGameLookup = Date.now()
+    const known = new Set(this.gameDirs.map((dir) => dir.toLowerCase()))
+    const found = (await this.findOpenGames()).filter((dir) => !known.has(dir.toLowerCase()))
+    for (const dir of await findScriptableGames(found)) {
+      if (this.isEnded) return
+      // Listed first, so ending takes the script out even if preparing stops halfway.
+      this.gameDirs.push(dir)
+      await this.writeConfig()
+      await this.prepareGame(dir)
+    }
   }
 
   /** One write at a time: two renames over the same file fail on Windows. */
@@ -162,9 +185,19 @@ export class LanWorld implements HostedServer {
   }
 
   private async poll(): Promise<void> {
+    if (!this.isOpened) {
+      this.adding = this.addOpenGames().catch((error: unknown) => console.warn('Jogo aberto não preparado', error))
+      await this.adding
+    }
     const isOpen = await isWorldOpen(this.worldDir)
     for (const tail of this.tails) {
       for (const { event, gameDir } of await tail.read()) {
+        // The script goes by the level name, which an old copy of the world also carries. Asked after the log
+        // was read, so a world opened in between is not taken for a wrong one.
+        if (event.kind === 'ready' && !(await isWorldOpen(this.worldDir))) {
+          this.sendCommand('wrong-world')
+          continue
+        }
         for (const listener of [...this.listeners]) listener(event, gameDir)
       }
     }
@@ -177,6 +210,7 @@ export class LanWorld implements HostedServer {
     this.isEnded = true
     clearTimeout(this.timer)
     try {
+      await this.adding
       await this.queue
       await removeLanFiles(this.gameDirs)
       await unlinkWorld(this.links)

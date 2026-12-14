@@ -33,6 +33,17 @@ export async function findPackCopies(pack: ModPack, modsFolders: string[]): Prom
   return copies
 }
 
+/** The folders holding every mod of the pack: a game already open can use one only as it is. */
+export async function findWholeCopies(pack: ModPack, modsFolders: string[]): Promise<string[]> {
+  if (pack.files.length === 0) return []
+  const copies = []
+  for (const folder of modsFolders) {
+    const jars = new Set(await listJars(folder))
+    if (pack.files.every((file) => jars.has(file.name))) copies.push(folder)
+  }
+  return copies
+}
+
 async function isSameSize(path: string, file: ModFile): Promise<boolean> {
   try {
     return (await stat(path)).size === file.size

@@ -23,6 +23,8 @@ const COMMAND_CHECK_TICKS = 10
 const GameProfile = Java.loadClass('com.mojang.authlib.GameProfile')
 const UUID = Java.loadClass('java.util.UUID')
 const WRONG_IDENTITY = 'Glub Glub: saia do mundo e use Abrir servidor'
+const WRONG_WORLD = 'Glub Glub: essa é uma cópia, abra o mundo do grupo'
+const NOT_SHARED = 'Glub Glub: a rede não abriu, reinicie o jogo'
 // A command written before the world was loaded belongs to an earlier one.
 const loadedAt = Date.now()
 let ticks = 0
@@ -52,6 +54,11 @@ const run = (server, line) => {
     if (isFlush) say('saved')
   }
   if (words[0] === 'stop') server.halt(false)
+  if (words[0] === 'wrong-world') {
+    let host = server.getPlayer(server.getSingleplayerProfile().getName())
+    if (host) host.kick(WRONG_WORLD)
+    server.halt(false)
+  }
 }
 
 // The host plays as their nick, as on the server, so whatever any mod keeps per player is the same there.
@@ -80,6 +87,7 @@ PlayerEvents.loggedIn(event => {
     attempt(() => server.setPvpAllowed(config.options.isPvpAllowed))
   }
   if (server.publishServer(null, false, config.port)) say('open')
+  else event.player.tell(NOT_SHARED)
 })
 
 ServerEvents.tick(event => {
