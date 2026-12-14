@@ -1,6 +1,7 @@
 import { cp, readdir, readFile, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
-import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, writeJsonAtomic } from '../storage/stored-file'
+import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
+import { adaptToFolder } from './folder-marks'
 
 /** Keybinds, video, server list, mod settings, waypoints and maps. Memory and Java stay with each launcher. */
 const PLAYER_ENTRIES = ['options.txt', 'servers.dat', 'config', 'xaero', 'XaeroWaypoints', 'journeymap', 'local']
@@ -56,12 +57,17 @@ async function copyIfDifferent(sourceDir: string, targetDir: string, file: strin
     if (Math.abs(current.mtimeMs - wanted.mtimeMs) <= DATE_TOLERANCE_MS) return
     if ((await readFile(source)).equals(await readFile(target))) return
   }
+  const adapted = current && adaptToFolder(file, await readFile(source), await readFile(target))
+  // Differing only by what belongs to each folder, there is nothing to bring.
+  if (adapted?.equals(await readFile(target))) return
   if (current && current.mtimeMs > wanted.mtimeMs && COLLECTED_ENTRIES.some((entry) => file.startsWith(entry + sep))) return
   if (current) {
     // Never over an earlier one, which may be the only copy of what the player had.
     const kept = join(targetDir, BACKUP_FOLDER, file)
     await cp(target, (await statIfExists(kept)) ? `${kept}.${Math.round(current.mtimeMs)}` : kept)
   }
+  // Otherwise copied whole, date included, so the next pass sees it is the same.
+  if (adapted) return writeFileAtomic(target, adapted)
   await copyFileAtomic(source, target)
 }
 

@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `R
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Última versão publicada: **0.1.50**. Falta testar com outra pessoa.
+- Última versão publicada: **0.1.51**. Falta testar com outra pessoa.
 
 ## Como funciona
 
@@ -23,7 +23,7 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 | Branches `backup-*` | Cópias antes de trocar ou apagar o mundo |
 | Mundo local | `<saves do Minecraft>/<nome do grupo>`; servidor roda com `--universe` e `--world` |
 | Ajustes do servidor | Dificuldade, PvP e distâncias em `serverOptions` do grupo; aplicados no `server.properties` ao abrir |
-| Ajustes do jogador | Com nenhum jogo aberto, a pasta jogada por último passa teclas, configs e mapas às outras cópias do pack (`main/mods/player-settings.ts`); mapas e itens salvos mais novos nunca são trocados por mais velhos; o substituído fica em `glub-glub-backup`. Antes disso, o que Xaero e JEI guardaram em cada endereço do grupo (pastas reconhecidas pelo nome na lista e pelo id do mundo) é somado em `localhost`, sem apagar nada (`main/mods/server-data.ts`). O mundo aberto em LAN pelo próprio jogo guarda à parte |
+| Ajustes do jogador | Com nenhum jogo aberto, a pasta jogada por último passa teclas, configs e mapas às outras cópias do pack (`main/mods/player-settings.ts`); mapas e itens salvos mais novos nunca são trocados por mais velhos; o que um jogo grava sobre a própria configuração inicial (ex.: `setupDoneFor` do Linggango) fica naquela pasta (`main/mods/folder-marks.ts`); o substituído fica em `glub-glub-backup`. Antes disso, o que Xaero e JEI guardaram em cada endereço do grupo (pastas reconhecidas pelo nome na lista e pelo id do mundo) é somado em `localhost`, sem apagar nada (`main/mods/server-data.ts`). O mundo aberto em LAN pelo próprio jogo guarda à parte |
 | Desempenho do servidor | Flags G1 na abertura, gravação de mapa assíncrona, simulação 6 por padrão e controle automático do ServerCore entre 4 e a distância do grupo (`main/session/minecraft`) |
 | Mundo em LAN | `session/lan`: o jogo do anfitrião abre o mundo na porta 25565 por um script KubeJS que o app põe e tira; a trava, o envio e os mods são os do servidor. Em "Por nick", o script faz o jogo abrir o mundo com o UUID do nick, o mesmo do servidor, então tudo o que os mods guardam por jogador é igual nos dois modos; as outras pastas de jogo veem o mundo por um atalho (junção). Só recebem o mundo os jogos com todos os mods do grupo e abertos depois da última mudança nos mods; o app segue procurando jogos abertos depois do clique. Cópia antiga do mundo com o mesmo nome vai para `Mundos antigos (Glub Glub)`. O mundo não é enviado enquanto um jogo o tiver aberto |
 | Rota reserva | O servidor leva o mod e4mc (`main/setup/relay-mod.ts`), que dá um endereço público sem conta; o app de quem entra usa o Radmin e só troca para a reserva se o Radmin falhar ou ela for bem mais rápida; os dois são medidos juntos, um pico isolado não troca e o app só volta ao Radmin depois de duas respostas seguidas (`main/session/route-choice.ts`). Pela reserva só entra nick de membro; se o servidor não abrir com o mod, abre sem ele |

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -50,6 +50,26 @@ describe('what the player collects', () => {
 
     expect(await optionsOf(old)).toBe('my keys')
     expect(await readFile(join(old, 'xaero', 'points.txt'), 'utf8')).toBe('muitos')
+    await rm(root, { recursive: true })
+  })
+})
+
+describe('a setup made in one game', () => {
+  it('stays made there after the settings of another arrive, pass after pass', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'settings-'))
+    const played = await gameFolder(root, 'played', 'my keys', new Date('2026-02-01'))
+    const other = await gameFolder(root, 'other', 'old keys', new Date('2026-01-01'))
+    const display = join('config', 'display.toml')
+    for (const [folder, mark, look] of [[played, 'aaaa', 'ultra'], [other, 'bbbb', 'low']]) {
+      await mkdir(join(folder, 'config'), { recursive: true })
+      await writeFile(join(folder, display), 'setupDoneFor = "' + mark + '"\nvisuals = "' + look + '"\n')
+    }
+
+    await sharePlayerSettings([played, other])
+    await sharePlayerSettings([played, other])
+
+    expect(await readFile(join(other, display), 'utf8')).toBe('setupDoneFor = "bbbb"\nvisuals = "ultra"\n')
+    expect(await readdir(join(other, 'glub-glub-backup', 'config'))).toEqual(['display.toml'])
     await rm(root, { recursive: true })
   })
 })
