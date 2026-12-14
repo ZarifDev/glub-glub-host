@@ -1,4 +1,4 @@
-# MineServer: regras do projeto
+# Glub Glub Host: regras do projeto
 
 Estas regras valem para todo o projeto: código, arquivos, UI, testes e documentação. Se uma situação não estiver coberta aqui, aplique o espírito das regras, não a letra. Na dúvida, siga o padrão que já existe no projeto. Se não existir padrão, crie um e aplique em tudo.
 
