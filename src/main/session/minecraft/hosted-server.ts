@@ -1,0 +1,16 @@
+import type { HoldSaves } from '../../sync/world-sync'
+import type { ServerFailure } from './server-log'
+
+/** What a play session needs from whatever is serving the world. */
+export interface HostedServer {
+  readonly exited: Promise<void>
+  readonly failure?: ServerFailure
+  /** False while the world was never opened. */
+  readonly hasReachedWorld: boolean
+  /** True when the player ends it from inside the game, which is then no crash. */
+  readonly isClosedByPlayer: boolean
+  readonly holdSaves: HoldSaves
+  sendCommand(command: string): void
+  stop(timeoutMs: number): Promise<void>
+  kill(): void
+}

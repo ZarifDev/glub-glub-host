@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, LocalProfile, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, HostingMode, LocalProfile, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
@@ -177,7 +177,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
 
   ipcMain.handle(IpcChannel.runChecks, () => runChecks(() => deps.worldLocation.findSavesDir()))
-  ipcMain.handle(IpcChannel.play, () => sessions.play())
+  ipcMain.handle(IpcChannel.play, (_event, mode?: HostingMode) => sessions.play(mode === 'lan' ? 'lan' : mode && 'server'))
   ipcMain.handle(IpcChannel.stop, () => sessions.stop())
   ipcMain.handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())
   ipcMain.handle(IpcChannel.installUpdate, () => autoUpdate.install())

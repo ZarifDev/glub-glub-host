@@ -1,6 +1,6 @@
 import { faEarthAmericas, faPuzzlePiece, faServer, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
-import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalProfile } from '../../../../shared/contract'
+import type { CheckItem, GitHubAccount, Group, HostingMode, JoinRequest, LocalProfile } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
 import { canManage, isOwnedBy, repoUrl } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
@@ -61,7 +61,7 @@ export function MainScreen(props: MainScreenProps) {
   const isSessionActive = isActivePhase(status.phase)
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
-  const play = () => run(() => hostApi.play())
+  const play = (mode?: HostingMode) => run(() => hostApi.play(mode))
   const stop = () => run(() => hostApi.stop())
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
@@ -131,12 +131,12 @@ export function MainScreen(props: MainScreenProps) {
           <VersionSelect groupInfo={groupInfo} isEditable={isManager && !isSessionActive} />
         </div>
       </ServerStatus>
-      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
+      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={(mode) => void play(mode)} onStop={() => void stop()} />
       <ListGroup>
-        <ActionRow label="Servidor" icon={faServer} onClick={() => setView('server')} />
-        <ActionRow label="Mundo" icon={faEarthAmericas} onClick={() => setView('world')} />
-        <ActionRow label="Mods" icon={faPuzzlePiece} onClick={() => setView('mods')} />
-        <ActionRow label="Membros" icon={faUserGroup} onClick={() => setView('members')} />
+        <ActionRow label="Servidor" hint="Dificuldade, PvP, distâncias e quem pode entrar" icon={faServer} onClick={() => setView('server')} />
+        <ActionRow label="Mundo" hint="Pasta, backups e troca do mundo" icon={faEarthAmericas} onClick={() => setView('world')} />
+        <ActionRow label="Mods" hint="Mods que o grupo usa" icon={faPuzzlePiece} onClick={() => setView('mods')} />
+        <ActionRow label="Membros" hint="Quem está no grupo" icon={faUserGroup} onClick={() => setView('members')} />
       </ListGroup>
       {/* Whatever appears on its own goes last, so it never moves the controls above. */}
       {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}

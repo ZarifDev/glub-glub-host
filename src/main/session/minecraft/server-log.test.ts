@@ -40,3 +40,20 @@ describe('parseServerLine', () => {
     expect(parseServerLine(line)).toEqual({ kind: 'failure', failure: 'boot-failed' })
   })
 })
+
+describe('relay', () => {
+  it('reads the relay address and a player who came through it', () => {
+    expect(parseServerLine('[10:00:00] [e4mc/INFO] [e4mc/]: Domain assigned: ana.br.e4mc.link')).toEqual({ kind: 'relayed', address: 'ana.br.e4mc.link' })
+    expect(parseServerLine('[10:00:00] [Server thread/INFO] [minecraft/PlayerList]: Ana[QuicStreamAddress{streamId=0}] logged in with entity id 1 at (0, 0, 0)')).toMatchObject({ kind: 'connected', playerName: 'Ana' })
+  })
+})
+
+describe('logins by route', () => {
+  const login = (address: string) => `[01:00:00] [Server thread/INFO] [minecraft/PlayerList]: Ana[${address}] logged in with entity id 1 at (0, 0, 0)`
+
+  it('reads Radmin and relay logins, and not a LAN host', () => {
+    expect(parseServerLine(login('/26.1.2.3:5000'))).toEqual({ kind: 'connected', playerName: 'Ana', address: '26.1.2.3' })
+    expect(parseServerLine(login('QuicStreamAddress{streamId=0}'))).toEqual({ kind: 'connected', playerName: 'Ana', address: 'QuicStreamAddress{streamId=0}' })
+    expect(parseServerLine(login('local:E:6d9f2151'))).toBeUndefined()
+  })
+})

@@ -1,5 +1,6 @@
-import { faPlay, faStop } from '@fortawesome/free-solid-svg-icons'
-import type { SessionStatus, SyncStatus } from '../../../../shared/contract'
+import { faNetworkWired, faPlay, faStop } from '@fortawesome/free-solid-svg-icons'
+import type { HostingMode, SessionStatus, SyncStatus } from '../../../../shared/contract'
+import { ActionPair } from '../action-pair/ActionPair'
 import { Button } from '../button/Button'
 
 const STOPPABLE_PHASES: SessionStatus['phase'][] = ['downloading', 'starting', 'hosting']
@@ -13,7 +14,7 @@ interface PlayButtonProps {
   syncPhase: SyncStatus['phase']
   isPlayBlocked: boolean
   isActionBusy: boolean
-  onPlay: () => void
+  onPlay: (mode?: HostingMode) => void
   onStop: () => void
 }
 
@@ -26,6 +27,13 @@ export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onP
     return <Button label="Parar" icon={faStop} variant="danger" isBusy={isBusy} isDisabled={!STOPPABLE_PHASES.includes(status.phase)} onClick={onStop} />
   }
   const transferLabel = TRANSFER_LABELS[syncPhase]
-  if (transferLabel) return <Button label={transferLabel} icon={faPlay} variant="success" isBusy onClick={onPlay} />
-  return <Button label="Abrir servidor" icon={faPlay} variant="success" isBusy={isBusy} isDisabled={isPlayBlocked} onClick={onPlay} />
+  if (transferLabel) return <Button label={transferLabel} icon={faPlay} variant="success" isBusy />
+  return (
+    <ActionPair
+      tone="success"
+      isDisabled={isBusy || isPlayBlocked}
+      primary={{ label: 'Abrir servidor', icon: faPlay, hint: 'Servidor à parte: você pode sair do jogo que ele segue aberto', onClick: () => onPlay('server') }}
+      secondary={{ label: 'Abrir LAN', icon: faNetworkWired, hint: 'Abre o seu mundo: se você sair, todos são desconectados', onClick: () => onPlay('lan') }}
+    />
+  )
 }

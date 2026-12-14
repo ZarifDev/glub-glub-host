@@ -1,0 +1,212 @@
+import type { Duplex } from 'node:stream'
+
+const DATA_FRAME = 0
+const RECEIVED_FRAME = 1
+const END_FRAME = 2
+const POSITION_BYTES = 6
+const LENGTH_AT = 1 + POSITION_BYTES
+const HEADER_BYTES = LENGTH_AT + 4
+// Past this much unconfirmed the local side waits, as it would on a direct connection to a slow peer.
+const MAX_UNCONFIRMED_BYTES = 4 * 1024 * 1024
+const HEARTBEAT_MS = 1_000
+// A receipt sent at once goes out just ahead of the reply, and a relay then holds the reply behind it.
+const RECEIPT_DELAY_MS = 200
+// A network can stop carrying a connection without ever closing it.
+const SILENT_PATH_MS = 3_500
+// No side sends more than one read of a socket at once; a longer frame is not from the bridge.
+const MAX_FRAME_BYTES = 1024 * 1024
+// Twice what the game itself waits: after that nobody is coming back for this connection.
+const ABANDONED_AFTER_MS = 60_000
+
+function frame(type: number, position: number, payload: Buffer = Buffer.alloc(0)): Buffer {
+  const header = Buffer.alloc(HEADER_BYTES)
+  header.writeUInt8(type)
+  header.writeUIntBE(position, 1, POSITION_BYTES)
+  header.writeUInt32BE(payload.length, LENGTH_AT)
+  return Buffer.concat([header, payload])
+}
+
+/** Told to a path that comes asking for a connection already over. */
+export const CLOSED_NOTICE = frame(END_FRAME, 0)
+
+interface Chunk {
+  position: number
+  bytes: Buffer
+}
+
+interface PathState {
+  /** Where this path writes from; unknown until the peer says where it is. */
+  next?: number
+  heardAt: number
+  isToldEnd: boolean
+}
+
+/**
+ * Carries one local connection over every path at once: each byte goes down all of them, the first copy to
+ * arrive counts, and what the peer has not confirmed is kept to be sent again. A path can die and come back
+ * without the local connection noticing.
+ */
+export class MultipathLink {
+  private readonly paths = new Map<Duplex, PathState>()
+  private readonly unconfirmed: Chunk[] = []
+  private sent = 0
+  private confirmed = 0
+  private received = 0
+  private isEnding = false
+  private isClosed = false
+  private abandonment?: NodeJS.Timeout
+  private receipt?: NodeJS.Timeout
+  private readonly heartbeat: NodeJS.Timeout
+
+  constructor(
+    private readonly local: Duplex,
+    private readonly onClose: () => void
+  ) {
+    local.on('data', (bytes: Buffer) => this.send(bytes))
+    local.on('error', () => local.destroy())
+    local.on('close', () => this.end())
+    this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS).unref()
+  }
+
+  /** `buffered` is what arrived on the path before it was handed over. */
+  attach(path: Duplex, buffered: Buffer = Buffer.alloc(0)): void {
+    if (this.isClosed) return void path.destroy()
+    const state: PathState = { heardAt: Date.now(), isToldEnd: false }
+    let pending: Buffer = Buffer.alloc(0)
+    const read = (bytes: Buffer): void => {
+      state.heardAt = Date.now()
+      pending = Buffer.concat([pending, bytes])
+      while (pending.length >= HEADER_BYTES) {
+        const length = pending.readUInt32BE(LENGTH_AT)
+        if (length > MAX_FRAME_BYTES) return void path.destroy()
+        if (pending.length < HEADER_BYTES + length) return
+        const position = pending.readUIntBE(1, POSITION_BYTES)
+        this.accept(path, pending.readUInt8(), position, pending.subarray(HEADER_BYTES, HEADER_BYTES + length))
+        pending = pending.subarray(HEADER_BYTES + length)
+      }
+    }
+    clearTimeout(this.abandonment)
+    this.paths.set(path, state)
+    path.on('data', read)
+    path.on('drain', () => this.pump(path, state))
+    path.on('error', () => path.destroy())
+    path.on('close', () => {
+      this.paths.delete(path)
+      if (this.paths.size === 0 && !this.isClosed) this.abandonment = setTimeout(() => this.close(), ABANDONED_AFTER_MS).unref()
+    })
+    path.write(frame(RECEIVED_FRAME, this.received))
+    read(buffered)
+  }
+
+  close(): void {
+    if (this.isClosed) return
+    this.local.destroy()
+    this.leave()
+  }
+
+  private send(bytes: Buffer): void {
+    this.unconfirmed.push({ position: this.sent, bytes })
+    this.sent += bytes.length
+    if (this.sent - this.confirmed > MAX_UNCONFIRMED_BYTES) this.local.pause()
+    this.pumpAll()
+  }
+
+  private pumpAll(): void {
+    for (const [path, state] of this.paths) this.pump(path, state)
+  }
+
+  /** Writes as far as the path takes it, so a slow one falls behind without holding the others. */
+  private pump(path: Duplex, state: PathState): void {
+    if (this.isClosed || state.next === undefined) return
+    while (!path.writableNeedDrain) {
+      const chunk = this.chunkAt(Math.max(state.next, this.confirmed))
+      if (!chunk) break
+      path.write(frame(DATA_FRAME, chunk.position, chunk.bytes))
+      state.next = chunk.position + chunk.bytes.length
+    }
+    if (this.isEnding && !state.isToldEnd && Math.max(state.next, this.confirmed) >= this.sent) {
+      state.isToldEnd = true
+      path.write(frame(END_FRAME, this.sent))
+    }
+  }
+
+  private chunkAt(position: number): Chunk | undefined {
+    if (position >= this.sent) return undefined
+    let low = 0
+    let high = this.unconfirmed.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if (this.unconfirmed[middle].position <= position) low = middle
+      else high = middle - 1
+    }
+    return this.unconfirmed[low]
+  }
+
+  private beat(): void {
+    for (const [path, state] of this.paths) {
+      if (Date.now() - state.heardAt > SILENT_PATH_MS) path.destroy()
+      else path.write(frame(RECEIVED_FRAME, this.received))
+    }
+  }
+
+  /** The local side is done: the peer closes after it has everything sent before this. */
+  private end(): void {
+    if (this.isClosed || this.isEnding) return
+    this.isEnding = true
+    if (![...this.paths.values()].some((state) => state.next !== undefined)) return this.close()
+    this.pumpAll()
+  }
+
+  private accept(path: Duplex, type: number, position: number, payload: Buffer): void {
+    if (this.isClosed) return
+    if (type === RECEIVED_FRAME) return this.confirm(path, position)
+    if (type === END_FRAME) {
+      if (position <= this.received) this.finish()
+      return
+    }
+    // Another path brought it first.
+    if (position > this.received || position + payload.length <= this.received) return
+    const fresh = payload.subarray(this.received - position)
+    this.received = position + payload.length
+    this.local.write(fresh)
+    this.receipt ??= setTimeout(() => this.sendReceipt(), RECEIPT_DELAY_MS)
+  }
+
+  private sendReceipt(): void {
+    this.receipt = undefined
+    for (const path of this.paths.keys()) path.write(frame(RECEIVED_FRAME, this.received))
+  }
+
+  private confirm(path: Duplex, position: number): void {
+    // The peer holds what was never sent here: it belongs to a host that opened again, and cannot resume.
+    if (position > this.sent) return this.close()
+    this.confirmed = Math.max(this.confirmed, position)
+    while (this.unconfirmed.length > 0 && this.unconfirmed[0].position + this.unconfirmed[0].bytes.length <= this.confirmed) {
+      this.unconfirmed.shift()
+    }
+    if (this.sent - this.confirmed <= MAX_UNCONFIRMED_BYTES && this.local.isPaused()) this.local.resume()
+    const state = this.paths.get(path)
+    if (!state) return
+    state.next ??= position
+    this.pump(path, state)
+  }
+
+  private finish(): void {
+    // Ended, not destroyed, so what was just written still reaches the game.
+    this.local.end()
+    this.leave()
+  }
+
+  /** The peer is told on every path, so it neither waits nor dials again. */
+  private leave(): void {
+    this.isClosed = true
+    clearTimeout(this.abandonment)
+    clearInterval(this.heartbeat)
+    clearTimeout(this.receipt)
+    for (const [path, state] of this.paths) {
+      if (!state.isToldEnd) path.write(frame(END_FRAME, this.sent))
+      path.end()
+    }
+    this.onClose()
+  }
+}

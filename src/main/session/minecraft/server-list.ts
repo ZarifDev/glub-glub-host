@@ -34,10 +34,10 @@ const emptyServerList = (): Buffer =>
   Buffer.concat([Buffer.from([TAG_COMPOUND, 0, 0, TAG_LIST]), sized(LIST_TAG), listHeader(0), Buffer.from([0])])
 
 /** Where the group's server answers right now, if anywhere. */
-export function serverAddressOf({ phase, host }: SessionStatus): string | undefined {
+export function serverAddressOf({ phase, host, hostAddress }: SessionStatus): string | undefined {
   if (phase === 'hosting') return OWN_SERVER_ADDRESS
   if (phase !== 'remote-host' || !host || isUploadLock(host)) return undefined
-  return host.radminIp
+  return hostAddress ?? host.radminIp
 }
 
 /**

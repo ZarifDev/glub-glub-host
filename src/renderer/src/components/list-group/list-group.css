@@ -28,6 +28,6 @@
   backdrop-filter: none;
 }
 
-.list-group-body[data-fields] > :is(.info-row, .action-row) {
+.list-group-body[data-fields] > :is(.info-row, .action-row, .toggle-row) {
   border-radius: var(--radius-md);
 }

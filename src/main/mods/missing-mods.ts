@@ -13,7 +13,8 @@ const SERVER_DEBUG_LOG = join('logs', 'debug.log')
 // The login line can reach the console before the file; reading too soon would judge an older login.
 const LOG_SETTLE_MS = 2_000
 const MOD_LIST_LINE = /Received client connection with modlist \[([^\]]*)\]/
-const LOGIN_LINE = /\]: [A-Za-z0-9_]{1,16}\[\/.+\] logged in with entity id /
+// Through the relay or in a world opened to LAN there is no slash before the address, and the list is there all the same.
+const LOGIN_LINE = /\]: [A-Za-z0-9_]{1,16}\[.+\] logged in with entity id /
 // A game is refused right after its list is read, which then belongs to nobody who gets in.
 const REFUSAL_LINE = /GameProfile@.+ lost connection: Connection closed/
 
@@ -32,7 +33,7 @@ export function findClientModLists(log: string, playerName: string): string[][] 
     if (!LOGIN_LINE.test(line)) continue
     // A login with no list of its own arrived together with the one before it.
     const candidates = arriving.length > 0 ? arriving : previous
-    if (line.includes(`]: ${playerName}[/`)) found = candidates
+    if (line.includes(`]: ${playerName}[`)) found = candidates
     previous = candidates
     arriving = []
   }
@@ -63,11 +64,11 @@ async function readRequiredIds(files: ModFile[], modsDir: string): Promise<strin
   return files.map((file) => idsBySha1.get(file.sha1)!).filter((ids) => ids.length > 0)
 }
 
-/** Which of the group's mods this player's game came without. */
-export async function findMissingMods(serverDir: string, playerName: string): Promise<string[]> {
+/** Which of the group's mods this player's game came without. `runDir` holds the log of whoever served them. */
+export async function findMissingMods(serverDir: string, playerName: string, runDir = serverDir): Promise<string[]> {
   await delay(LOG_SETTLE_MS)
   const settings = await readJsonIfExists<GroupSettings>(join(serverDir, SETTINGS_FILE))
-  const log = await readFileIfExists(join(serverDir, SERVER_DEBUG_LOG))
+  const log = await readFileIfExists(join(runDir, SERVER_DEBUG_LOG))
   const lists = log ? findClientModLists(log.toString('utf8'), playerName) : []
   if (!settings?.mods || lists.length === 0) return []
   const required = await readRequiredIds(settings.mods.files.filter(isNeededToJoin), join(syncPathsFor(serverDir).game, MODS_FOLDER))

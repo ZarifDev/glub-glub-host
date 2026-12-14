@@ -1,4 +1,4 @@
-import type { GitHubAccount, Group, LocalProfile, SessionStatus, SyncStatus } from '../../shared/contract'
+import type { GitHubAccount, Group, HostingMode, LocalProfile, SessionStatus, SyncStatus } from '../../shared/contract'
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase } from '../../shared/session-phases'
 import { findActiveGroup } from '../../shared/world-repo'
@@ -80,9 +80,9 @@ export class SessionController {
   }
 
   /** Progress and failures arrive through the published status, so the call returns at once. */
-  play(): void {
+  play(mode?: HostingMode): void {
     if (!this.session) throw new Error(NO_GROUP_MESSAGE)
-    void this.session.play()
+    void this.session.play(mode)
   }
 
   async stop(): Promise<void> {

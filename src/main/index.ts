@@ -35,9 +35,10 @@ import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
 import { syncPathsFor } from './sync/sync-paths'
 import { findRadminIp, waitForRadminIp } from './setup/radmin'
 import { radminNetworks } from './setup/radmin-network'
+import { removeRelayMod } from './setup/relay-mod'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
-import { renamePrismInstance } from './mods/prism-instance'
+import { findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
 import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
 import { carryPlayerData } from './world/carry-player-data'
@@ -74,7 +75,7 @@ function startApp(): void {
 
   const profiles = new ProfileStore({ path: getProfilePath(), onChange: (profile) => void applyProfile(profile) })
   const loginFlow = new LoginFlow({ profiles, tokens: new TokenStore(getTokenPath()) })
-  const firewall = { hasRules: () => profiles.hasFirewallRules(), markRules: () => profiles.markFirewallRules() }
+  const firewall = { hasRules: () => profiles.hasHostingFirewallRules(), markRules: () => profiles.markHostingFirewallRules() }
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
   const lanAnnouncer = new LanAnnouncer(MINECRAFT_PORT, findRadminIp)
@@ -82,9 +83,11 @@ function startApp(): void {
   const readSettings = async () => (await profiles.load()).settings
   const listGroupServer = async (group: WorldRepo, status: SessionStatus): Promise<void> => {
     const address = serverAddressOf(status)
-    const savesDir = address && (await worldLocation.findSavesDirOf(group))
+    if (!address) return
+    const savesDir = await worldLocation.findSavesDirOf(group)
     // The game keeps the list next to its saves folder.
-    if (address && savesDir) await listServer(join(dirname(savesDir), SERVER_LIST_FILE), `${group.name} (Glub Glub)`, address)
+    const gameDirs = [savesDir && dirname(savesDir), await findPrismGameDir(prismDir, group)].filter((dir): dir is string => Boolean(dir))
+    for (const gameDir of gameDirs) await listServer(join(gameDir, SERVER_LIST_FILE), `${group.name} (Glub Glub)`, address)
   }
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
@@ -102,7 +105,10 @@ function startApp(): void {
       })
       return new PlaySession({
         prepareMods: (run) => mods.prepare(run),
-        findMissingMods: (playerName) => findMissingMods(getServerDir(group), playerName),
+        findMissingMods: (playerName, runDir) => findMissingMods(getServerDir(group), playerName, runDir),
+        readGameDirs: () => mods.gameDirs,
+        readMemberNicks: async () => (await readMemberProfiles(group, credentials)).map(({ nick }) => nick),
+        removeRelayMod: () => removeRelayMod(getServerDir(group)),
         repo: group,
         credentials,
         login: account.login,
@@ -210,6 +216,7 @@ function startApp(): void {
     mainWindow = window
     registerWindowFrame(window, (state) => events.send(IpcChannel.windowState, state))
     window.webContents.on('did-finish-load', () => events.replay())
+    window.on('focus', () => autoUpdate.checkOnFocus())
     guardClose(window, {
       isActive: () => sessions.isActive,
       keepsRunningInBackground: () => isBackgroundSyncOn,

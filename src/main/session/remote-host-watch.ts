@@ -1,9 +1,10 @@
 import type { HostLock } from '../../shared/contract'
+import { HOST_BRIDGE_PORT, type Bridge, type Endpoint } from '../bridge/bridge'
 import { MS_PER_MINUTE } from '../../shared/initial-states'
 import { isUploadLock } from '../../shared/host-lock'
 import type { HostLease } from './host-lease'
-import { MINECRAFT_PORT } from './minecraft/server-files'
 import { fetchOnlinePlayers } from './minecraft/server-list-ping'
+import { RouteChooser, type Route } from './route-choice'
 
 const POLL_INTERVAL_MS = 15_000
 const BOOT_GRACE_MINUTES = 15
@@ -15,6 +16,8 @@ const BOOT_GRACE_MS = BOOT_GRACE_MINUTES * MS_PER_MINUTE
 export interface RemoteHostView {
   lock: HostLock
   players: string[]
+  /** The address to join by; unset until the server answers. */
+  address?: string
   isReachable: boolean
   /** The host holds the lock but its server has not answered yet. */
   isStarting: boolean
@@ -23,6 +26,8 @@ export interface RemoteHostView {
 export interface RemoteHostWatchDeps {
   lease: Pick<HostLease, 'findRemoteHost'>
   onChange(view: RemoteHostView | undefined): void
+  /** Lets a game survive a dropped connection to the host. */
+  openBridge?(paths: () => (Endpoint | undefined)[]): Promise<Bridge>
 }
 
 /** Shows who hosts while this app is not hosting itself, from app start until the user opens the server. */
@@ -31,8 +36,11 @@ export class RemoteHostWatch {
   private isRefreshing = false
   private failedPings = 0
   private pingedHostKey?: string
-  private hasAnswered = false
+  private address?: string
+  private routes = new RouteChooser()
   private watchingSince = Date.now()
+  private bridge?: Promise<Bridge | undefined>
+  private bridgedLock?: HostLock
 
   constructor(private readonly deps: RemoteHostWatchDeps) {}
 
@@ -45,6 +53,32 @@ export class RemoteHostWatch {
   stop(): void {
     clearInterval(this.timer)
     this.timer = undefined
+  }
+
+  /** Stops watching and lets go of the bridge, which otherwise outlives a pause: a game may be using it. */
+  dispose(): void {
+    this.stop()
+    void this.bridge?.then((bridge) => bridge?.close())
+    this.bridge = undefined
+  }
+
+  /** The bridge's address when the host answers through it; an older host has none and is joined directly. */
+  private async bridged(lock: HostLock): Promise<Route | undefined> {
+    this.bridgedLock = lock
+    this.bridge ??= this.deps.openBridge?.(() => [{ host: this.bridgedLock!.radminIp, port: HOST_BRIDGE_PORT }, this.bridgedLock!.tunnel]).catch((error: unknown) => {
+      console.warn('Ponte não aberta, entrada direta', error)
+      // Tried again on the next look.
+      this.bridge = undefined
+      return undefined
+    })
+    const bridge = await this.bridge
+    if (!bridge) return undefined
+    try {
+      const players = await fetchOnlinePlayers('127.0.0.1', bridge.port)
+      return { address: `127.0.0.1:${bridge.port}`, players }
+    } catch {
+      return undefined
+    }
   }
 
   private async refresh(): Promise<void> {
@@ -71,14 +105,16 @@ export class RemoteHostWatch {
     if (hostKey !== this.pingedHostKey) {
       this.pingedHostKey = hostKey
       this.failedPings = 0
-      this.hasAnswered = false
+      this.address = undefined
+      this.routes = new RouteChooser()
       this.watchingSince = Date.now()
     }
     const players = await this.ping(lock)
-    const isBooting = !this.hasAnswered && Date.now() - this.watchingSince < BOOT_GRACE_MS
+    const isBooting = !this.address && Date.now() - this.watchingSince < BOOT_GRACE_MS
     return {
       lock,
       players,
+      address: this.address,
       isReachable: isBooting || this.failedPings < UNREACHABLE_AFTER_FAILURES,
       isStarting: isBooting && this.failedPings > 0
     }
@@ -86,9 +122,14 @@ export class RemoteHostWatch {
 
   private async ping(lock: HostLock): Promise<string[]> {
     try {
-      const players = await fetchOnlinePlayers(lock.radminIp, MINECRAFT_PORT)
+      // The bridge already takes whatever arrives first, so it is preferred; the rest is for hosts without it.
+      // Asked together, so a host without the bridge costs no extra wait.
+      const [bridged, direct] = await Promise.allSettled([this.bridged(lock), this.routes.find(lock)])
+      const route = bridged.status === 'fulfilled' ? bridged.value : undefined
+      if (!route && direct.status === 'rejected') throw direct.reason
+      const { address, players } = route ?? (direct as PromiseFulfilledResult<Route>).value
       this.failedPings = 0
-      this.hasAnswered = true
+      this.address = address
       return players
     } catch {
       this.failedPings++

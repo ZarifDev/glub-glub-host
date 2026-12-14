@@ -11,6 +11,8 @@ describe('serverArguments', () => {
       serverDir: join('C:', 'servidor'),
       worldDir: join(savesDir, 'amigos')
     })
-    expect(args).toEqual(['-Xmx2048M', '-jar', 'server.jar', '--nogui', '--universe', savesDir, '--world', 'amigos'])
+    expect(args[0]).toBe('-Xmx2048M')
+    expect(args.indexOf('-XX:+UnlockExperimentalVMOptions')).toBeLessThan(args.indexOf('-XX:G1NewSizePercent=30'))
+    expect(args.slice(args.indexOf('-jar'))).toEqual(['-jar', 'server.jar', '--nogui', '--universe', savesDir, '--world', 'amigos'])
   })
 })

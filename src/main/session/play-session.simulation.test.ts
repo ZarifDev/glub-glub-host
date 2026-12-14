@@ -1,0 +1,627 @@
+/**
+ * Whole evenings between friends: the real session, lock, sync and LAN script, against a GitHub in memory
+ * that fails on demand, a fake dedicated server and a fake game.
+ */
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Script } from 'node:vm'
+import { gunzipSync, gzipSync } from 'node:zlib'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { HostingMode, SessionStatus } from '../../shared/contract'
+import { gitBlobSha } from '../github/git-blob-sha'
+import { SETTINGS_FILE } from '../group/repo-layout'
+import { offlineUuid } from '../world/carry-player-data'
+import { PlaySession } from './play-session'
+
+const HOST_ADDRESS = '26.0.0.1'
+const RELAY_ADDRESS = 'mundo.e4mc.link'
+const LEVEL_NAME = 'mundo'
+
+const world = vi.hoisted(() => ({
+  open: new Set<string>(),
+  serving: new Set<string>(),
+  servers: [] as FakeServerHandle[],
+  bridges: { opened: 0, closed: 0, tunnels: 0 }
+}))
+
+interface FakeServerHandle {
+  commands: string[]
+  emit(event: object): void
+  play(playerName: string): void
+  exit(failure?: string, hasReachedWorld?: boolean): void
+  worldDir: string
+}
+
+// Every wait in the app, retries included, passes in milliseconds.
+vi.mock('node:timers/promises', async (original) => {
+  const real = await original<typeof import('node:timers/promises')>()
+  return { ...real, setTimeout: (ms: number, value?: unknown, options?: object) => real.setTimeout(Math.min(ms, 15), value, options) }
+})
+vi.mock('../sync/retry-backoff', () => ({ retryDelay: () => 10 }))
+vi.mock('../world/world-lock', () => ({ isWorldOpen: async (dir: string) => world.open.has(dir) }))
+vi.mock('../bridge/bridge', () => ({
+  openHostBridge: async () => (world.bridges.opened++, { port: 0, sealedPort: 0, key: 'chave', close: () => world.bridges.closed++ }),
+  openGuestBridge: async () => ({ port: 0, close: () => {} }),
+  HOST_BRIDGE_PORT: 0
+}))
+vi.mock('../bridge/public-tunnel', () => ({
+  openPublicTunnel: ({ onAddress }: { onAddress: (address: object) => void }) => {
+    world.bridges.tunnels++
+    onAddress({ host: 'tunel', port: 1 })
+    return { close: () => {} }
+  }
+}))
+vi.mock('./tcp-probe', () => ({ isPortOpen: async (ip: string) => world.serving.has(ip) }))
+vi.mock('./own-address', () => ({ isOwnAddress: (address: string) => address === '26.0.0.1' }))
+vi.mock('./minecraft/server-list-ping', () => ({ fetchOnlinePlayers: async () => [] }))
+vi.mock('./minecraft/minecraft-server', () => ({
+  MinecraftServerProcess: class {
+    commands: string[] = []
+    failure?: string
+    hasReachedWorld = false
+    readonly isClosedByPlayer = false
+    readonly worldDir: string
+    readonly exited: Promise<void>
+    private done!: () => void
+    private readonly players = new Set<string>()
+
+    constructor(
+      launch: { worldDir: string },
+      readonly emit: (event: object) => void
+    ) {
+      this.worldDir = launch.worldDir
+      this.exited = new Promise((resolve) => (this.done = resolve))
+      world.open.add(this.worldDir)
+      world.serving.add('26.0.0.1')
+      world.servers.push(this as unknown as FakeServerHandle)
+    }
+
+    /** Loads the world and lets someone in, who leaves a mark on it and on their own file. */
+    play(playerName: string): void {
+      this.hasReachedWorld = true
+      this.emit({ kind: 'ready' })
+      this.emit({ kind: 'joined', playerName })
+      appendFileSync(join(this.worldDir, 'history.txt'), `${playerName}\n`)
+      addItem(this.worldDir, offlineUuid(playerName), playerName)
+    }
+
+    exit(failure?: string, hasReachedWorld = this.hasReachedWorld): void {
+      this.failure = failure
+      this.hasReachedWorld = hasReachedWorld
+      world.open.delete(this.worldDir)
+      world.serving.delete('26.0.0.1')
+      this.done()
+    }
+
+    sendCommand(line: string): void {
+      this.commands.push(line)
+    }
+    holdSaves = <T>(task: () => Promise<T>): Promise<T> => task()
+    async stop(): Promise<void> {
+      this.exit()
+    }
+    kill(): void {
+      this.exit()
+    }
+  }
+}))
+
+// NBT, only the parts the app reads.
+const text = (value: string): Buffer => {
+  const bytes = Buffer.from(value)
+  const length = Buffer.alloc(2)
+  length.writeUInt16BE(bytes.length)
+  return Buffer.concat([length, bytes])
+}
+const tag = (type: number, name: string, payload: Buffer): Buffer => Buffer.concat([Buffer.from([type]), text(name), payload])
+const compound = (...entries: Buffer[]): Buffer => Buffer.concat([...entries, Buffer.from([0])])
+const uuidTag = (uuid: string): Buffer => {
+  const payload = Buffer.alloc(20)
+  payload.writeInt32BE(4)
+  Buffer.from(uuid.replaceAll('-', ''), 'hex').copy(payload, 4)
+  return tag(11, 'UUID', payload)
+}
+const level = (player?: Buffer): Buffer =>
+  gzipSync(tag(10, '', compound(tag(10, 'Data', compound(tag(8, 'LevelName', text(LEVEL_NAME)), ...(player ? [tag(10, 'Player', player)] : []))))))
+
+const playerFile = (worldDir: string, uuid: string): string => join(worldDir, 'playerdata', `${uuid}.dat`)
+/** A player file is the unnamed compound; the items are kept as one readable string inside it. */
+const itemsOf = (worldDir: string, uuid: string): string[] => {
+  if (!existsSync(playerFile(worldDir, uuid))) return []
+  return /items=([A-Za-z0-9_,]*);/.exec(gunzipSync(readFileSync(playerFile(worldDir, uuid))).toString())?.[1].split(',') ?? []
+}
+const playerPayload = (uuid: string, items: string[]): Buffer => compound(uuidTag(uuid), tag(8, 'Items', text(`items=${items.join(',')};`)))
+function addItem(worldDir: string, uuid: string, item: string): Buffer {
+  const payload = playerPayload(uuid, [...itemsOf(worldDir, uuid), item])
+  mkdirSync(join(worldDir, 'playerdata'), { recursive: true })
+  writeFileSync(playerFile(worldDir, uuid), gzipSync(tag(10, '', payload)))
+  return payload
+}
+
+type Fault = 'offline' | 'lost-answer' | 'server-error'
+
+/** A GitHub in memory. The world branch may only move to a world that contains the one it replaces. */
+class FakeGitHub {
+  private readonly blobs = new Map<string, Buffer>()
+  private readonly trees = new Map<string, Map<string, string>>()
+  private readonly commits = new Map<string, string>()
+  private readonly files = new Map<string, { sha: string; content: string }>()
+  private sequence = 0
+  head?: string
+  isDown = false
+  nextFault: () => Fault | undefined = () => undefined
+  readonly violations: string[] = []
+
+  readonly fetch = async (url: string, init: RequestInit): Promise<Response> => {
+    if (this.isDown) throw new TypeError('offline')
+    const fault = this.nextFault()
+    if (fault === 'offline') throw new TypeError('offline')
+    if (fault === 'server-error') return this.json({ message: 'boom' }, 502)
+    const response = this.answer(url.split('/repos/amigos/mundo')[1] ?? '', init.method ?? 'GET', init.body ? JSON.parse(String(init.body)) : undefined)
+    if (fault === 'lost-answer') throw new TypeError('answer lost')
+    return response
+  }
+
+  read(path: string): string | undefined {
+    const sha = this.head && this.trees.get(this.commits.get(this.head)!)!.get(path)
+    return sha ? this.blobs.get(sha)!.toString() : undefined
+  }
+
+  readBytes(path: string): Buffer {
+    return this.blobs.get(this.trees.get(this.commits.get(this.head!)!)!.get(path)!)!
+  }
+
+  lock(): { playerName: string; relayAddress?: string; tunnel?: object; hasUnsentWorld: boolean } | undefined {
+    const file = this.files.get('host.json')
+    return file && JSON.parse(Buffer.from(file.content, 'base64').toString())
+  }
+
+  stealLock(login: string): void {
+    const lock = { login, playerName: login, radminIp: '26.0.0.9', heartbeatAt: new Date().toISOString(), hasUnsentWorld: false }
+    this.files.set('host.json', { sha: `file-${++this.sequence}`, content: Buffer.from(JSON.stringify(lock)).toString('base64') })
+  }
+
+  private json(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), { status })
+  }
+
+  private move(commit: string): Response {
+    const before = this.read('world/history.txt') ?? ''
+    this.head = commit
+    const after = this.read('world/history.txt') ?? ''
+    if (!after.startsWith(before)) this.violations.push(`history ${JSON.stringify(before)} replaced by ${JSON.stringify(after)}`)
+    const stored = this.trees.get(this.commits.get(commit)!)!
+    if (!stored.has('world/level.dat')) this.violations.push('world sent without level.dat')
+    else if (gunzipSync(this.blobs.get(stored.get('world/level.dat')!)!).includes('Player')) this.violations.push('world sent with a player inside level.dat')
+    return this.json({})
+  }
+
+  private answer(path: string, method: string, body: any): Response {
+    const missing = () => this.json({ message: 'Not Found' }, 404)
+    const id = path.split('/').pop()!.split('?')[0]
+    if (path.startsWith('/contents/')) return this.contents(id, method, body)
+    if (path === '/git/ref/heads/lock') return this.json({ object: { sha: 'lock-commit' } })
+    if (path.startsWith('/git/ref/')) return this.head ? this.json({ object: { sha: this.head } }) : missing()
+    if (path.startsWith('/git/refs')) return this.move(body.sha)
+    if (path === '/git/blobs') {
+      const content = Buffer.from(body.content, 'base64')
+      this.blobs.set(gitBlobSha(content), content)
+      return this.json({ sha: gitBlobSha(content) })
+    }
+    if (path.startsWith('/git/blobs/')) return new Response(new Uint8Array(this.blobs.get(id)!))
+    if (path === '/git/trees') {
+      const tree = new Map(this.trees.get(body.base_tree) ?? [])
+      for (const change of body.tree) change.sha ? tree.set(change.path, change.sha) : tree.delete(change.path)
+      this.trees.set(`tree-${++this.sequence}`, tree)
+      return this.json({ sha: `tree-${this.sequence}` })
+    }
+    if (path.startsWith('/git/trees/')) {
+      const sha = this.commits.get(id)!
+      const tree = [...this.trees.get(sha)!].map(([file, blob]) => ({ path: file, type: 'blob', sha: blob, size: this.blobs.get(blob)!.length }))
+      return this.json({ sha, truncated: false, tree })
+    }
+    if (path === '/git/commits') {
+      this.commits.set(`commit-${++this.sequence}`, body.tree)
+      return this.json({ sha: `commit-${this.sequence}` })
+    }
+    if (path.startsWith('/git/commits/')) return this.json({ author: { name: 'ana', date: '2026-01-01T00:00:00Z' } })
+    return missing()
+  }
+
+  private contents(name: string, method: string, body: any): Response {
+    const current = this.files.get(name)
+    if (method === 'GET') return current ? this.json(current) : this.json({ message: 'Not Found' }, 404)
+    if (current?.sha !== body.sha) return this.json({ message: 'conflict' }, 409)
+    if (method === 'DELETE') {
+      this.files.delete(name)
+      return this.json({})
+    }
+    const file = { sha: `file-${++this.sequence}`, content: body.content as string }
+    this.files.set(name, file)
+    return this.json({ content: { sha: file.sha }, commit: { sha: `c-${this.sequence}` } })
+  }
+}
+
+interface Pc {
+  name: string
+  session: PlaySession
+  status(): SessionStatus
+  worldDir: string
+  gameDir: string
+  isRelayModRemoved(): boolean
+  play(mode: HostingMode): Promise<void>
+  until(...phases: SessionStatus['phase'][]): Promise<void>
+}
+
+let root: string
+let github: FakeGitHub
+let pcs: Pc[]
+
+async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
+  const serverDir = join(root, name, 'servidor')
+  const gameDir = join(root, name, 'jogo')
+  const worldDir = join(gameDir, 'saves', LEVEL_NAME)
+  await mkdir(serverDir, { recursive: true })
+  await mkdir(join(gameDir, 'mods'), { recursive: true })
+  await mkdir(join(gameDir, 'logs'), { recursive: true })
+  await writeFile(join(gameDir, 'mods', 'kubejs-forge-1.jar'), '')
+  await writeFile(join(gameDir, 'logs', 'latest.log'), '')
+  if (hasWorld) {
+    await mkdir(worldDir, { recursive: true })
+    await writeFile(join(worldDir, 'level.dat'), level())
+    await writeFile(join(worldDir, 'history.txt'), '')
+    await writeFile(join(serverDir, SETTINGS_FILE), JSON.stringify({ isOnlineMode: false }))
+  }
+  let status: SessionStatus
+  let isRelayModRemoved = false
+  const session = new PlaySession({
+    repo: { owner: 'amigos', name: 'mundo' },
+    credentials: { token: 't', onUnauthorized: () => undefined },
+    login: name,
+    playerName: name,
+    serverDir,
+    resolveWorldDir: async () => worldDir,
+    readBackupLimit: async () => 1,
+    readSyncIntervalMs: async () => 3_600_000,
+    isAutoSyncEnabled: async () => false,
+    publishStatus: (next) => (status = next),
+    publishSyncStatus: () => undefined,
+    loginAtAddress: () => undefined,
+    readLoginsInGame: () => [],
+    shareLoginsInGame: () => undefined,
+    waitForRadminIp: async () => HOST_ADDRESS,
+    joinRadminNetwork: async () => undefined,
+    prepareMods: async () => undefined,
+    findMissingMods: async () => [],
+    readMemberNicks: async () => ['ana', 'bia'],
+    removeRelayMod: async () => {
+      const hadMod = !isRelayModRemoved
+      isRelayModRemoved = true
+      return hadMod
+    },
+    readGameDirs: () => [gameDir],
+    ensureRuntime: async () => ({}) as never,
+    ensureFirewallRules: async () => undefined,
+    carryPlayerData: async () => undefined,
+    killOrphanServer: async () => undefined,
+    rejectCrashingMods: async () => false
+  })
+  const pc: Pc = {
+    name,
+    session,
+    worldDir,
+    gameDir,
+    status: () => status,
+    isRelayModRemoved: () => isRelayModRemoved,
+    play: (mode) => session.play(mode),
+    until: (...phases) => vi.waitFor(() => expect(phases).toContain(status.phase), { timeout: 15_000, interval: 5 })
+  }
+  session.open()
+  pcs.push(pc)
+  return pc
+}
+
+const server = (): FakeServerHandle => world.servers[world.servers.length - 1]
+
+/** The host's game: runs the script the app installed, as KubeJS would, under an account that is not the nick. */
+function startGame(pc: Pc) {
+  const account = 'affc3b7e-4bf8-404a-bcc5-3c180e995833'
+  const handlers: Record<string, (event: unknown) => void> = {}
+  const log = (line: string) => appendFileSync(join(pc.gameDir, 'logs', 'latest.log'), `[01:00:00] [Server thread/INFO] ${line}\n`)
+  class GameProfile {
+    constructor(
+      readonly id: string,
+      readonly name: string
+    ) {}
+    getId = () => this.id
+    getName = () => this.name
+    getProperties = () => ({ putAll: () => undefined })
+  }
+  let profile = new GameProfile(account, 'Conta')
+  let inventory: Buffer
+  let timer: NodeJS.Timeout
+  const save = () => {
+    writeFileSync(join(pc.worldDir, 'level.dat'), level(inventory))
+    writeFileSync(playerFile(pc.worldDir, profile.id), gzipSync(tag(10, '', inventory)))
+  }
+  const close = () => {
+    clearInterval(timer)
+    world.open.delete(pc.worldDir)
+  }
+  const fakeServer = {
+    isDedicatedServer: () => false,
+    isPublished: () => false,
+    publishServer: () => true,
+    getWorldData: () => ({ getLevelName: () => LEVEL_NAME }),
+    getSingleplayerProfile: () => profile,
+    setSingleplayerProfile: (next: GameProfile) => (profile = next),
+    setUsesAuthentication: () => undefined,
+    getPlayerList: () => ({ op: () => undefined }),
+    getPlayer: () => undefined,
+    getAllLevels: () => [],
+    saveEverything: save,
+    halt: () => {
+      save()
+      log('[MinecraftServer/]: Conta left the game')
+      close()
+    }
+  }
+  new Script(readFileSync(join(pc.gameDir, 'kubejs', 'server_scripts', 'glub_glub_lan.js'), 'utf8')).runInNewContext({
+    console: { info: (line: string) => log(`[KubeJS Server/]: glub_glub_lan.js#1: ${line}`), error: (line: string) => log(line) },
+    JsonIO: {
+      read: (path: string) => (existsSync(join(pc.gameDir, path)) ? JSON.parse(readFileSync(join(pc.gameDir, path), 'utf8')) : null)
+    },
+    Java: { loadClass: (name: string) => (name.endsWith('UUID') ? { fromString: (value: string) => value } : GameProfile) },
+    ServerEvents: { loaded: (run: never) => (handlers.loaded = run), tick: (run: never) => (handlers.tick = run) },
+    PlayerEvents: { loggedIn: (run: never) => (handlers.loggedIn = run) }
+  })
+  world.open.add(pc.worldDir)
+  handlers.loaded({ server: fakeServer })
+  inventory = addItem(pc.worldDir, profile.id, pc.name)
+  appendFileSync(join(pc.worldDir, 'history.txt'), `${pc.name}\n`)
+  log('[MinecraftServer/]: Conta joined the game')
+  handlers.loggedIn({ server: fakeServer, player: { getGameProfile: () => profile, tell: () => undefined } })
+  timer = setInterval(() => handlers.tick({ server: fakeServer }), 10)
+  return {
+    uuid: () => profile.id,
+    save,
+    /** Leaving through the menu. */
+    quit: () => fakeServer.halt(),
+    /** The game dies: nothing else is saved or logged. */
+    crash: close
+  }
+}
+
+async function hostServer(pc: Pc): Promise<FakeServerHandle> {
+  await pc.play('server')
+  await pc.until('starting')
+  server().play(pc.name)
+  await pc.until('hosting')
+  return server()
+}
+
+async function hostLan(pc: Pc) {
+  await pc.play('lan')
+  await pc.until('starting')
+  const game = startGame(pc)
+  await pc.until('hosting')
+  return game
+}
+
+async function stop(pc: Pc): Promise<void> {
+  await pc.session.stop()
+  await pc.until('idle')
+}
+
+const history = (): string[] => (github.read('world/history.txt') ?? '').split('\n').filter(Boolean)
+const items = async (nick: string): Promise<string[]> => {
+  const path = `world/playerdata/${offlineUuid(nick)}.dat`
+  return /items=([A-Za-z0-9_,]*);/.exec(gunzipSync(github.readBytes(path)).toString())?.[1].split(',') ?? []
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'glub-sim-'))
+  github = new FakeGitHub()
+  pcs = []
+  world.open.clear()
+  world.serving.clear()
+  world.servers.length = 0
+  Object.assign(world.bridges, { opened: 0, closed: 0, tunnels: 0 })
+  vi.stubGlobal('fetch', github.fetch)
+  vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+})
+
+afterEach(async () => {
+  github.isDown = false
+  github.nextFault = () => undefined
+  for (const pc of pcs) {
+    await pc.session.shutdown()
+    pc.session.close()
+  }
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  await rm(root, { recursive: true, force: true })
+})
+
+describe('evenings between friends', { timeout: 60_000 }, () => {
+  it('passes the world along between two hosts', async () => {
+    const ana = await setUpPc('ana', true)
+    const bia = await setUpPc('bia')
+    await hostServer(ana)
+
+    await bia.play('server')
+    expect(bia.status()).toMatchObject({ phase: 'remote-host', host: { playerName: 'ana' } })
+
+    await stop(ana)
+    expect(github.lock()).toBeUndefined()
+    await hostServer(bia)
+    await stop(bia)
+    expect(history()).toEqual(['ana', 'bia'])
+    expect(github.violations).toEqual([])
+  })
+
+  it('keeps one inventory per nick across LAN and server, whatever the account', async () => {
+    const ana = await setUpPc('ana', true)
+    const bia = await setUpPc('bia')
+    const game = await hostLan(ana)
+    expect(game.uuid()).toBe(offlineUuid('ana'))
+    game.quit()
+    await ana.until('idle')
+    expect(await items('ana')).toEqual(['ana'])
+    expect(await readdir(join(ana.gameDir, 'kubejs', 'server_scripts'))).toEqual([])
+
+    await hostServer(bia)
+    await stop(bia)
+    await hostServer(ana)
+    await stop(ana)
+    const again = await hostLan(ana)
+    again.quit()
+    await ana.until('idle')
+
+    expect(await items('ana')).toEqual(['ana', 'ana', 'ana'])
+    expect(await items('bia')).toEqual(['bia'])
+    expect(history()).toEqual(['ana', 'bia', 'ana', 'ana'])
+    expect(github.violations).toEqual([])
+  })
+
+  it('closes the LAN world when asked and when the game dies', async () => {
+    const ana = await setUpPc('ana', true)
+    await hostLan(ana)
+    await stop(ana)
+    const game = await hostLan(ana)
+    game.save()
+    game.crash()
+    await ana.until('idle')
+    expect(history()).toEqual(['ana', 'ana'])
+    expect(github.lock()).toBeUndefined()
+    expect(github.violations).toEqual([])
+  })
+
+  it('gives up a LAN world nobody opened', async () => {
+    const ana = await setUpPc('ana', true)
+    await ana.play('lan')
+    await stop(ana)
+    expect(github.lock()).toBeUndefined()
+    expect(await readdir(join(ana.gameDir, 'kubejs', 'server_scripts'))).toEqual([])
+  })
+
+  it('opens the spare ways with the server and closes them with it, unless the group turned them off', async () => {
+    const ana = await setUpPc('ana', true)
+    await hostServer(ana)
+    await vi.waitFor(() => expect(github.lock()).toMatchObject({ tunnel: { host: 'tunel', port: 1, key: 'chave' } }))
+    await stop(ana)
+    await vi.waitFor(() => expect(world.bridges).toEqual({ opened: 1, closed: 1, tunnels: 1 }))
+
+    await writeFile(join(root, 'ana', 'servidor', SETTINGS_FILE), JSON.stringify({ isOnlineMode: false, serverOptions: { isAutoSwitchEnabled: false } }))
+    await hostServer(ana)
+    expect(github.lock()).not.toHaveProperty('tunnel')
+    expect(world.bridges).toEqual({ opened: 1, closed: 1, tunnels: 1 })
+  })
+
+  it('lets only one of two hosts who press play together', async () => {
+    const ana = await setUpPc('ana', true)
+    await hostServer(ana)
+    await stop(ana)
+    const bia = await setUpPc('bia')
+    await Promise.all([ana.play('server'), bia.play('server')])
+    await vi.waitFor(() => expect([ana, bia].map((pc) => pc.status().phase).sort()).toEqual(['remote-host', 'starting']))
+    expect(world.servers).toHaveLength(2)
+  })
+
+  it('turns away strangers who come through the relay, and only them', async () => {
+    const ana = await setUpPc('ana', true)
+    const running = await hostServer(ana)
+    running.emit({ kind: 'relayed', address: RELAY_ADDRESS })
+    await vi.waitFor(() => expect(github.lock()?.relayAddress).toBe(RELAY_ADDRESS))
+    const enter = (playerName: string, address: string) => running.emit({ kind: 'connected', playerName, address })
+    enter('bia', 'QuicStreamAddress{streamId=0}')
+    enter('estranho', '26.0.0.7')
+    enter('intruso', 'QuicStreamAddress{streamId=4}')
+    enter('ana', 'QuicStreamAddress{streamId=8}')
+    await vi.waitFor(() => expect(running.commands.filter((line) => line.startsWith('kick'))).toHaveLength(2))
+    expect(running.commands.join()).toMatch(/kick intruso/)
+    expect(running.commands.join()).toMatch(/kick ana/)
+  })
+
+  it('opens again without the relay mod when the server dies before the world', async () => {
+    const ana = await setUpPc('ana', true)
+    await ana.play('server')
+    server().exit('boot-failed', false)
+    await vi.waitFor(() => expect(world.servers).toHaveLength(2))
+    expect(ana.isRelayModRemoved()).toBe(true)
+    server().play('ana')
+    await stop(ana)
+    expect(history()).toEqual(['ana'])
+  })
+
+  it('holds the world and the lock while GitHub is out, then delivers', async () => {
+    const ana = await setUpPc('ana', true)
+    await hostServer(ana)
+    github.isDown = true
+    void ana.session.stop()
+    await ana.until('saving')
+    expect(history()).toEqual([])
+    github.isDown = false
+    await ana.until('idle')
+    expect(history()).toEqual(['ana'])
+    expect(github.lock()).toBeUndefined()
+  })
+
+  it('never overwrites what another host sent after taking over', async () => {
+    const ana = await setUpPc('ana', true)
+    await hostServer(ana)
+    await stop(ana)
+    await hostServer(ana)
+    github.isDown = true
+    void ana.session.stop()
+    await ana.until('saving')
+    // Long enough for the first attempt to have failed.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    github.stealLock('bia')
+    github.isDown = false
+    await ana.until('error', 'remote-host')
+    expect(history()).toEqual(['ana'])
+    expect(github.violations).toEqual([])
+  })
+
+  it.each([1, 2, 3, 4, 5, 6])('survives a bad night of network failures, draw %i', async (seed) => {
+    let state = seed * 7919
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647
+    const ana = await setUpPc('ana', true)
+    await hostServer(ana)
+    await stop(ana)
+    const bia = await setUpPc('bia')
+    const faults: Fault[] = ['offline', 'lost-answer', 'server-error']
+    const played = ['ana']
+    for (let round = 0; round < 6; round++) {
+      const pc = random() < 0.5 ? ana : bia
+      const mode: HostingMode = random() < 0.4 ? 'lan' : 'server'
+      github.nextFault = () => (random() < 0.08 ? faults[Math.floor(random() * faults.length)] : undefined)
+      await pc.play(mode)
+      await pc.until('starting', 'error', 'remote-host', 'idle')
+      if (pc.status().phase === 'starting') {
+        if (mode === 'lan') {
+          const game = startGame(pc)
+          await pc.until('hosting')
+          game.quit()
+        } else {
+          server().play(pc.name)
+          await pc.session.stop()
+        }
+        played.push(pc.name)
+      }
+      // The network comes back before the next one plays.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      github.nextFault = () => undefined
+      // A second stop would give up on an upload still being retried, so the night just waits for it.
+      await pc.until('idle', 'error', 'remote-host')
+      // What could not go up at once is delivered by the background sync, which then frees the lock.
+      await vi.waitFor(() => expect([history(), github.lock()]).toEqual([played, undefined]), { timeout: 15_000 })
+    }
+    expect(github.violations).toEqual([])
+    expect(world.open.size).toBe(0)
+  })
+})

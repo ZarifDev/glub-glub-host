@@ -49,8 +49,6 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
           isDisabled={isDisabled}
           onChange={(difficulty) => void change({ difficulty: difficulty as Difficulty })}
         />
-      </ListGroup>
-      <ListGroup>
         <ToggleRow label="PvP" isOn={options?.isPvpAllowed ?? false} isDisabled={isDisabled} onChange={(isPvpAllowed) => void change({ isPvpAllowed })} />
       </ListGroup>
       <ListGroup title="Desempenho" hasFields>
@@ -67,6 +65,14 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
           options={DISTANCE_OPTIONS}
           isDisabled={isDisabled}
           onChange={(chunks) => void change({ simulationDistance: Number(chunks) })}
+        />
+      </ListGroup>
+      <ListGroup title="Conexão" hasFields>
+        <ToggleRow
+          label="Troca automática"
+          isOn={options?.isAutoSwitchEnabled ?? false}
+          isDisabled={isDisabled}
+          onChange={(isAutoSwitchEnabled) => void change({ isAutoSwitchEnabled })}
         />
       </ListGroup>
       <ErrorMessage message={errorMessage} />

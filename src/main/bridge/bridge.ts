@@ -1,0 +1,150 @@
+import { randomBytes } from 'node:crypto'
+import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
+import { CLOSED_NOTICE, MultipathLink } from './multipath-link'
+import { sourceAddressFor } from './peer-address'
+import { createBridgeKey, seal } from './sealed-stream'
+
+export const HOST_BRIDGE_PORT = 25566
+// The same on every start, so the entry in the game's server list stays valid.
+const GUEST_BRIDGE_PORT = 25570
+
+// A new path says first which connection it belongs to.
+const LINK_ID_BYTES = 16
+const REDIAL_MS = 250
+// The host knows a friend by the Radmin address, so a path through a third party is opened a moment later.
+const DIRECT_HEAD_START_MS = 500
+// Windows alone keeps trying a dead address for over 20 s, long after it may be back.
+const CONNECT_TIMEOUT_MS = 3_000
+// A path that never says which connection it belongs to is not from the bridge.
+const INTRODUCTION_TIMEOUT_MS = 10_000
+
+export interface Endpoint {
+  host: string
+  port: number
+  /** Set on a path through a third party, which is then encrypted. */
+  key?: string
+}
+
+export interface Bridge {
+  port: number
+  close(): void
+}
+
+export interface HostBridge extends Bridge {
+  /** Local door for paths through a third party: only whoever holds the key gets past it. */
+  sealedPort: number
+  key: string
+}
+
+function listen(server: Server, links: Set<MultipathLink>, host: string, port: number): Promise<Bridge> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, host, () =>
+      resolve({
+        port: (server.address() as AddressInfo).port,
+        close: () => {
+          server.close()
+          for (const link of links) link.close()
+        }
+      })
+    )
+  })
+}
+
+const dial = ({ host, port }: Endpoint, localAddress?: string): Socket => connect({ host, port, localAddress }).setNoDelay(true)
+
+/** On the joining PC: the game connects here, and every path to the host is kept open underneath. */
+export function openGuestBridge(paths: () => (Endpoint | undefined)[], port = GUEST_BRIDGE_PORT): Promise<Bridge> {
+  const links = new Set<MultipathLink>()
+  const server = createServer((game) => {
+    const id = randomBytes(LINK_ID_BYTES)
+    const startedAt = Date.now()
+    const dialed = new Set<string>()
+    const link = new MultipathLink(game.setNoDelay(true), () => {
+      clearInterval(redial)
+      links.delete(link)
+    })
+    links.add(link)
+    // Every address not yet connected is dialed, so one that changes is joined while the old one still works.
+    const connectPaths = (): void => {
+      for (const endpoint of paths()) {
+        if (!endpoint || (endpoint.key && Date.now() - startedAt < DIRECT_HEAD_START_MS)) continue
+        const address = `${endpoint.host}:${endpoint.port}`
+        if (dialed.has(address)) continue
+        dialed.add(address)
+        const socket = dial(endpoint)
+        socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy())
+        socket.once('connect', () => {
+          socket.setTimeout(0)
+          const path = endpoint.key ? seal(socket, endpoint.key, 'guest') : socket
+          path.write(id)
+          link.attach(path)
+        })
+        socket.on('error', () => socket.destroy())
+        socket.once('close', () => dialed.delete(address))
+      }
+    }
+    const redial = setInterval(connectPaths, REDIAL_MS).unref()
+    connectPaths()
+  })
+  return listen(server, links, '127.0.0.1', port).catch(() => listen(server, links, '127.0.0.1', 0))
+}
+
+/** On the host PC: paths naming the same connection join into one towards the Minecraft server. */
+export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_PORT, listenAddress = '0.0.0.0'): Promise<HostBridge> {
+  const links = new Set<MultipathLink>()
+  const linkById = new Map<string, MultipathLink>()
+  const finished = new Set<string>()
+
+  const accept = (path: Duplex, peer: string | undefined): void => {
+    path.on('error', () => path.destroy())
+    let head = Buffer.alloc(0)
+    const silent = setTimeout(() => path.destroy(), INTRODUCTION_TIMEOUT_MS)
+    path.once('close', () => clearTimeout(silent))
+    const readId = (bytes: Buffer): void => {
+      head = Buffer.concat([head, bytes])
+      if (head.length < LINK_ID_BYTES) return
+      path.off('data', readId)
+      clearTimeout(silent)
+      const id = head.toString('hex', 0, LINK_ID_BYTES)
+      if (finished.has(id)) return void path.end(CLOSED_NOTICE)
+      let link = linkById.get(id)
+      if (!link) {
+        const created = new MultipathLink(dial(minecraft, sourceAddressFor(peer)), () => {
+          finished.add(id)
+          links.delete(created)
+          linkById.delete(id)
+        })
+        links.add(created)
+        linkById.set(id, created)
+        link = created
+      }
+      link.attach(path, head.subarray(LINK_ID_BYTES))
+    }
+    path.on('data', readId)
+  }
+
+  const key = createBridgeKey()
+  const direct = await listen(
+    createServer((socket) => accept(socket.setNoDelay(true), socket.remoteAddress)),
+    links,
+    listenAddress,
+    port
+  )
+  const sealed = await listen(
+    createServer((socket) => accept(seal(socket.setNoDelay(true), key, 'host'), undefined)),
+    links,
+    '127.0.0.1',
+    0
+  )
+  return {
+    port: direct.port,
+    sealedPort: sealed.port,
+    key,
+    close: () => {
+      direct.close()
+      sealed.close()
+    }
+  }
+}

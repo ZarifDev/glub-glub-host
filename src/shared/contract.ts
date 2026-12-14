@@ -89,12 +89,21 @@ export interface ServerOptions {
   /** In chunks. */
   viewDistance: number
   simulationDistance: number
+  /** Spare ways to the host, switched to without anyone noticing. Off, friends come by Radmin only. */
+  isAutoSwitchEnabled: boolean
 }
+
+/** A dedicated server, or the host's own game opening the world to LAN. */
+export type HostingMode = 'server' | 'lan'
 
 export interface HostLock {
   login: string
   playerName: string
   radminIp: string
+  /** Public relay of the running server, for whoever has a bad route on Radmin. */
+  relayAddress?: string
+  /** Second way to the host through a third party; the key is this hosting's and encrypts that path. */
+  tunnel?: { host: string; port: number; key: string }
   heartbeatAt: string
   hasUnsentWorld: boolean
   /** Missing on locks written by older versions. */
@@ -188,6 +197,8 @@ export interface SessionStatus {
   players: string[]
   /** Members by login who are in the game now, matched by connection address because game names differ from logins. */
   loginsInGame: string[]
+  /** The host's address that answers this PC best. */
+  hostAddress?: string
   isHostReachable?: boolean
   isHostStarting?: boolean
   recovery?: RecoveryAction
@@ -383,7 +394,7 @@ export interface GlubGlubHostApi {
   checkForUpdate(): Promise<boolean>
   openLogsFolder(): Promise<void>
   runChecks(): Promise<CheckItem[]>
-  play(): Promise<void>
+  play(mode?: HostingMode): Promise<void>
   stop(): Promise<void>
   installUpdate(): Promise<void>
   openRadmin(): Promise<void>

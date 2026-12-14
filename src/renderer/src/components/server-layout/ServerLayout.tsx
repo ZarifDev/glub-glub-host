@@ -1,3 +1,4 @@
+import { faPlus, faRightToBracket } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Group, Picture, UpdateState, WorldRepo } from '../../../../shared/contract'
@@ -12,7 +13,7 @@ import { AppUpdate } from '../app-update/AppUpdate'
 import { Avatar } from '../avatar/Avatar'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ErrorMessage } from '../error-message/ErrorMessage'
-import { ServerActionBar } from '../server-action-bar/ServerActionBar'
+import { ActionPair } from '../action-pair/ActionPair'
 import { ServerList } from '../server-list/ServerList'
 import './server-layout.css'
 
@@ -73,7 +74,11 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
         />
         <footer className="server-sidebar-footer">
           <ErrorMessage message={errorMessage} />
-          <ServerActionBar isDisabled={isLocked} onCreate={() => onChooseGroupStep('create')} onJoin={() => onChooseGroupStep('groups')} />
+          <ActionPair
+            isDisabled={isLocked}
+            primary={{ label: 'Criar', icon: faPlus, hint: 'Criar um grupo novo', onClick: () => onChooseGroupStep('create') }}
+            secondary={{ label: 'Entrar', icon: faRightToBracket, hint: 'Entrar no grupo de um amigo', onClick: () => onChooseGroupStep('groups') }}
+          />
         </footer>
       </aside>
       <main className="server-stage">{children}</main>

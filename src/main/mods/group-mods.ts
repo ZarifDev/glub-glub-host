@@ -18,6 +18,7 @@ import { findPackCopies, syncPackCopy } from './launcher-copies'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { sharePlayerSettings } from './player-settings'
+import { removeLanFiles } from '../session/lan/lan-world'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId } from './mod-loader'
@@ -48,8 +49,13 @@ export interface ModsRun {
 /** Leaves this PC ready to play the group: game folder, mods, loader, launcher profile and Prism instance. */
 export class GroupMods {
   private hasOpenedInstaller = false
+  private preparedGameDirs: string[] = []
 
   constructor(private readonly deps: GroupModsDeps) {}
+
+  get gameDirs(): string[] {
+    return this.preparedGameDirs
+  }
 
   /** For whoever plays from their own copy of the pack, in any launcher. */
   private async syncLauncherCopies(pack: ModPack, game: string, members: PlayerProfile[]): Promise<{ hasChanged: boolean; gameDirs: string[] }> {
@@ -108,7 +114,10 @@ export class GroupMods {
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials))
     const pack = settings?.mods
     await worldLocation.setModded(repo, Boolean(pack))
-    if (!settings || !pack) return
+    if (!settings || !pack) {
+      this.preparedGameDirs = []
+      return
+    }
     const { minecraftVersion } = settings
     const { game } = syncPathsFor(serverDir)
     const findLocal = createLocalModFinder(await listLauncherModFolders())
@@ -126,16 +135,19 @@ export class GroupMods {
     try {
       prismGame = await savePrismInstance(prismDir, { id, name: repo.name, minecraftVersion, pack, memoryMb })
       if (prismGame) {
+        // Listed first: a game left open locks its jars, and it can still open the world to LAN.
+        gameDirs.push(prismGame)
         // Copies, so whatever the player changes in Prism stays in Prism.
         await installMods(pack, prismGame, { repo, credentials }, onProgress, signal, createLocalModFinder([join(game, MODS_FOLDER)]))
         await this.shareSkins(prismGame, members)
-        gameDirs.push(prismGame)
       }
     } catch (error) {
       // A game left open in Prism locks its jars, which must not stop the server from opening.
       if (!hasOfficialLauncher || signal.aborted) throw error
       console.warn('Instância do Prism não atualizada', error)
     }
+    this.preparedGameDirs = gameDirs
+    await removeLanFiles(gameDirs)
     await this.shareSettings(gameDirs)
     // Forge's window needs the official launcher; someone who only has Prism is done here.
     if (!hasOfficialLauncher && prismGame) return

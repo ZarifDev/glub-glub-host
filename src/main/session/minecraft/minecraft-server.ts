@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline'
 import type { HoldSaves } from '../../sync/world-sync'
 import { clearServerPid, recordServerPid } from './orphan-server'
 import { serverArguments, universeUserCache, type ServerLaunch } from './server-arguments'
+import type { HostedServer } from './hosted-server'
 import { parseServerLine, type ServerFailure, type ServerLogEvent } from './server-log'
 
 const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
@@ -16,7 +17,8 @@ const CLOSED_MESSAGE = 'O servidor fechou'
 
 type EventListener = (event: ServerLogEvent) => void
 
-export class MinecraftServerProcess {
+export class MinecraftServerProcess implements HostedServer {
+  readonly isClosedByPlayer = false
   readonly exited: Promise<void>
   failure?: ServerFailure
   private readonly child: ChildProcessWithoutNullStreams

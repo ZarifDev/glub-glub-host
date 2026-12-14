@@ -14,7 +14,7 @@ export function InviteButton() {
   return (
     <>
       <ErrorMessage message={errorMessage ?? copyError} />
-      <button className="invite-button" type="button" disabled={isBusy} onMouseDown={skipMouseFocus} onClick={() => void copyInvite()}>
+      <button className="invite-button" type="button" title="Copiar o código de convite" disabled={isBusy} onMouseDown={skipMouseFocus} onClick={() => void copyInvite()}>
         <FontAwesomeIcon icon={isCopied ? faCheck : faUserPlus} />
         {isCopied ? 'Copiado' : 'Convidar'}
       </button>

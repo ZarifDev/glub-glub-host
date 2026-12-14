@@ -4,6 +4,7 @@ import { findEntry, findLevelData, MalformedNbtError, readCompound, TAG_COMPOUND
  * Takes the singleplayer player out of level.dat: it is cut out as raw bytes, so the rest stays byte for byte.
  */
 const TAG_LONG = 4
+const TAG_STRING = 8
 const TAG_INT_ARRAY = 11
 const UUID_INTS = 4
 const PLAYER_TAG = 'Player'
@@ -76,5 +77,13 @@ export function detachPlayer(level: Buffer): DetachedPlayer | undefined {
       player: Buffer.concat([unnamedRoot, level.subarray(player.payloadStart, player.end)]),
       uuid
     }
+  })
+}
+
+/** The name the game reports for the open world. */
+export function readLevelName(level: Buffer): string | undefined {
+  return readOrSkip(() => {
+    const entry = findDataEntry(level, 'LevelName', TAG_STRING)
+    return entry && level.toString('utf8', entry.payloadStart + 2, entry.end)
   })
 }

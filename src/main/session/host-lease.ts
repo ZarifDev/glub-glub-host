@@ -26,7 +26,7 @@ export interface StoredLock {
   sha: string
 }
 
-export type LockFields = Pick<HostLock, 'playerName' | 'radminIp' | 'hasUnsentWorld'>
+export type LockFields = Pick<HostLock, 'playerName' | 'radminIp' | 'relayAddress' | 'tunnel' | 'hasUnsentWorld'>
 
 export type ClaimResult = { kind: 'claimed' } | { kind: 'taken'; lock: HostLock }
 
@@ -80,6 +80,8 @@ export class HostLease {
   private readonly queue = new SerialQueue()
   private held?: StoredLock & { lock: HostLock }
   private heartbeat?: NodeJS.Timeout
+  /** Kept apart so a write GitHub refused is made again at the next heartbeat. */
+  private addresses: Pick<HostLock, 'relayAddress' | 'tunnel'> = {}
 
   constructor(private readonly deps: HostLeaseDeps) {}
 
@@ -102,6 +104,7 @@ export class HostLease {
 
   claim(fields: LockFields): Promise<ClaimResult> {
     return this.queue.run(async () => {
+      this.addresses = {}
       for (let attempt = 1; attempt <= CLAIM_ATTEMPTS; attempt++) {
         const current = await readLock(this.deps.client)
         const other = current?.lock && !isOwnLock(current.lock, this.deps.login) ? current.lock : undefined
@@ -151,6 +154,12 @@ export class HostLease {
     return this.queue.run(() => this.rewrite({}))
   }
 
+  /** Spare ways to this server, known only after it opens. */
+  announce(addresses: Pick<HostLock, 'relayAddress' | 'tunnel'>): Promise<boolean> {
+    this.addresses = { ...this.addresses, ...addresses }
+    return this.queue.run(() => this.rewrite({}))
+  }
+
   /** Resolves false when the lock turned out to belong to someone else. */
   markUnsentWorld(): Promise<boolean> {
     return this.queue.run(() => this.rewrite({ hasUnsentWorld: true }))
@@ -182,7 +191,7 @@ export class HostLease {
 
   private async rewrite(change: Partial<LockFields>): Promise<boolean> {
     for (let attempt = 1; attempt <= CLAIM_ATTEMPTS && this.held; attempt++) {
-      const lock = this.buildLock({ ...this.held.lock, ...change })
+      const lock = this.buildLock({ ...this.held.lock, ...this.addresses, ...change })
       const sha = await this.writeLock(lock, this.held.sha)
       if (sha) {
         this.held = { lock, sha }

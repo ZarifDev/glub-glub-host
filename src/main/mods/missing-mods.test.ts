@@ -29,3 +29,25 @@ describe('findAbsentMods', () => {
     expect(findAbsentMods([['a'], ['b']], [['a'], []])).toEqual(['b'])
   })
 })
+
+describe('a LAN host', () => {
+  it('keeps their own mod list away from the next player', () => {
+    const log = [
+      '[x] [y]: Received client connection with modlist [create, jei]',
+      '[x] [y]: Tetrizs[local:E:6d9f2151] logged in with entity id 1 at (0, 0, 0)',
+      '[x] [y]: Received client connection with modlist [jei]',
+      '[x] [y]: Ana[/26.1.2.3:5000] logged in with entity id 2 at (0, 0, 0)'
+    ].join('\n')
+    expect(findClientModLists(log, 'Ana')).toEqual([['jei']])
+  })
+})
+
+describe('a player who came through the relay', () => {
+  it('has their own mod list checked', () => {
+    const log = [
+      '[x] [y]: Received client connection with modlist [jei]',
+      '[x] [y]: Ana[QuicStreamAddress{streamId=0}] logged in with entity id 2 at (0, 0, 0)'
+    ].join('\n')
+    expect(findClientModLists(log, 'Ana')).toEqual([['jei']])
+  })
+})

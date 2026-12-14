@@ -14,6 +14,8 @@ interface StoredProfile extends Omit<LocalProfile, 'groups' | 'settings'> {
   settings?: Partial<LocalSettings>
   groups?: StoredGroup[]
   group?: StoredGroup
+  hasHostingFirewallRules?: boolean
+  /** Written by older versions. */
   hasFirewallRules?: boolean
 }
 
@@ -30,12 +32,12 @@ function fromStoredGroup({ encryptedRadminPassword, ...publicFields }: StoredGro
   return { ...publicFields, radminPassword: decryptSecret(Buffer.from(encryptedRadminPassword, 'base64')) }
 }
 
-function toStored({ groups, ...rest }: LocalProfile, hasFirewallRules: boolean): StoredProfile {
-  return { ...rest, hasFirewallRules, groups: groups.map(toStoredGroup) }
+function toStored({ groups, ...rest }: LocalProfile, hasHostingFirewallRules: boolean): StoredProfile {
+  return { ...rest, hasHostingFirewallRules, groups: groups.map(toStoredGroup) }
 }
 
 function fromStored(stored: StoredProfile): LocalProfile {
-  const { groups: _groups, group: _group, hasFirewallRules: _hasFirewallRules, activeGroup: _activeGroup, settings, ...rest } = stored
+  const { groups: _groups, group: _group, hasHostingFirewallRules: _hasHostingFirewallRules, hasFirewallRules: _outdatedMark, activeGroup: _activeGroup, settings, ...rest } = stored
   const migrated = migrateLegacyGroup(stored)
   return {
     ...rest,
@@ -47,7 +49,7 @@ function fromStored(stored: StoredProfile): LocalProfile {
 
 export class ProfileStore {
   private readonly queue = new SerialQueue()
-  private cached?: { profile: LocalProfile; hasFirewallRules: boolean }
+  private cached?: { profile: LocalProfile; hasHostingFirewallRules: boolean }
 
   constructor(private readonly deps: ProfileStoreDeps) {}
 
@@ -59,40 +61,40 @@ export class ProfileStore {
     return this.queue.run(async () => {
       const current = await this.read()
       const profile = change(current.profile)
-      await this.write(profile, current.hasFirewallRules)
+      await this.write(profile, current.hasHostingFirewallRules)
       this.deps.onChange(profile)
       return profile
     })
   }
 
-  async hasFirewallRules(): Promise<boolean> {
-    return (await this.queue.run(() => this.read())).hasFirewallRules
+  async hasHostingFirewallRules(): Promise<boolean> {
+    return (await this.queue.run(() => this.read())).hasHostingFirewallRules
   }
 
-  markFirewallRules(): Promise<void> {
+  markHostingFirewallRules(): Promise<void> {
     return this.queue.run(async () => this.write((await this.read()).profile, true))
   }
 
-  private async read(): Promise<{ profile: LocalProfile; hasFirewallRules: boolean }> {
+  private async read(): Promise<{ profile: LocalProfile; hasHostingFirewallRules: boolean }> {
     this.cached ??= await this.readFromDisk()
     return this.cached
   }
 
-  private async write(profile: LocalProfile, hasFirewallRules: boolean): Promise<void> {
-    await writeJsonAtomic(this.deps.path, toStored(profile, hasFirewallRules))
-    this.cached = { profile, hasFirewallRules }
+  private async write(profile: LocalProfile, hasHostingFirewallRules: boolean): Promise<void> {
+    await writeJsonAtomic(this.deps.path, toStored(profile, hasHostingFirewallRules))
+    this.cached = { profile, hasHostingFirewallRules }
   }
 
-  private async readFromDisk(): Promise<{ profile: LocalProfile; hasFirewallRules: boolean }> {
+  private async readFromDisk(): Promise<{ profile: LocalProfile; hasHostingFirewallRules: boolean }> {
     try {
       const stored = await readJsonIfExists<StoredProfile>(this.deps.path)
-      if (!stored) return { profile: EMPTY_PROFILE, hasFirewallRules: false }
-      return { profile: fromStored(stored), hasFirewallRules: stored.hasFirewallRules === true }
+      if (!stored) return { profile: EMPTY_PROFILE, hasHostingFirewallRules: false }
+      return { profile: fromStored(stored), hasHostingFirewallRules: stored.hasHostingFirewallRules === true }
     } catch (error) {
       // An unreadable profile must never leave the app blank: keep it aside and start over.
       console.warn('Perfil ilegível, guardado como .bak', error)
       await rename(this.deps.path, this.deps.path + UNREADABLE_BACKUP_SUFFIX)
-      return { profile: EMPTY_PROFILE, hasFirewallRules: false }
+      return { profile: EMPTY_PROFILE, hasHostingFirewallRules: false }
     }
   }
 }

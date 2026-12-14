@@ -7,6 +7,8 @@ import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
 import { downloadVerified, hashFile, type ProgressListener } from './download-file'
 import { ensureJava } from './java-runtime'
+import { addRelayMod } from './relay-mod'
+import { isAutoSwitchOn } from '../../shared/initial-states'
 import { fetchServerRelease, type ServerRelease } from './version-manifest'
 
 const DOWNLOADING_SERVER_MESSAGE = 'Baixando o servidor'
@@ -45,7 +47,7 @@ async function ensureServerJar(minecraftVersion: string, onProgress: ProgressLis
 }
 
 export async function ensureRuntime(
-  { minecraftVersion, mods }: GroupSettings,
+  { minecraftVersion, mods, serverOptions }: GroupSettings,
   serverDir: string,
   onProgress: RuntimeProgressListener,
   signal: AbortSignal
@@ -60,6 +62,13 @@ export async function ensureRuntime(
   const javaExecutable = await ensureJava(javaMajorVersion, onJava, signal)
   onProgress(undefined, COPYING_MODS_MESSAGE)
   await copyModsToServer(mods, syncPathsFor(serverDir).game, serverDir)
+  // The relay is only a spare route: without it the server still opens on Radmin.
+  if (isAutoSwitchOn(serverOptions)) {
+    await addRelayMod(mods, minecraftVersion, serverDir, onServer, signal).catch((error: unknown) => {
+      if (signal.aborted) throw error
+      console.warn('Rota reserva indisponível', error)
+    })
+  }
   const setup = { pack: mods, minecraftVersion, javaExecutable, onProgress: onServer, signal }
   const onInstall = () => onProgress(undefined, INSTALLING_LOADER_MESSAGE)
   return { javaExecutable, launchArgs: await ensureServerLoader(setup, serverDir, onInstall) }

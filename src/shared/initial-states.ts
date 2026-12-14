@@ -7,8 +7,11 @@ export const MIN_SYNC_INTERVAL_MINUTES = 1
 export const MAX_SYNC_INTERVAL_MINUTES = 30
 export const MIN_CHUNK_DISTANCE = 4
 export const MAX_CHUNK_DISTANCE = 16
-/** Minecraft's own, which a new server starts with. */
-export const DEFAULT_SERVER_OPTIONS: ServerOptions = { difficulty: 'easy', isPvpAllowed: true, viewDistance: 10, simulationDistance: 10 }
+/** What a server starts with: Minecraft's own, except a shorter simulation, the main cost of a heavy pack. */
+export const DEFAULT_SERVER_OPTIONS: ServerOptions = { difficulty: 'easy', isPvpAllowed: true, viewDistance: 10, simulationDistance: 6, isAutoSwitchEnabled: true }
+
+/** Groups saved by an older version say nothing, which means on. */
+export const isAutoSwitchOn = (options: Partial<ServerOptions> | undefined): boolean => options?.isAutoSwitchEnabled !== false
 export const DEFAULT_SETTINGS: LocalSettings = { backupLimit: 4, isAutoSyncEnabled: true, opensAtLogin: true, syncIntervalMinutes: 2 }
 export const EMPTY_PROFILE: LocalProfile = { playerName: '', hasAcceptedEula: false, groups: [], settings: DEFAULT_SETTINGS }
 export const IDLE_SESSION_STATUS: SessionStatus = { phase: 'idle', players: [], loginsInGame: [] }

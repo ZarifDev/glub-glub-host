@@ -31,6 +31,13 @@ export interface PrismInstance {
 /** Also the group's key in the official launcher. */
 export const prismInstanceId = ({ owner, name }: WorldRepo): string => `glub-glub-${owner}-${name}`.toLowerCase()
 
+/** The group's game folder in Prism, only once the instance exists. */
+export async function findPrismGameDir(prismDir: string, repo: WorldRepo): Promise<string | undefined> {
+  const instances = await findInstancesFolder(prismDir)
+  const gameDir = instances && join(instances, prismInstanceId(repo), INSTANCE_GAME_FOLDER)
+  return gameDir && (await pathExists(gameDir)) ? gameDir : undefined
+}
+
 export async function findInstancesFolder(prismDir: string): Promise<string | undefined> {
   const settings = await readFileIfExists(join(prismDir, PRISM_SETTINGS_FILE))
   if (!settings) return undefined

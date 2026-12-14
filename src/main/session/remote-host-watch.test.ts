@@ -27,6 +27,37 @@ describe('RemoteHostWatch', () => {
     ping.mockReset()
   })
 
+  it('joins by the relay only when the direct route is bad', async () => {
+    watch = new RemoteHostWatch({ lease: { findRemoteHost: async () => ({ ...lock, relayAddress: 'ana.e4mc.link' }) }, onChange: (view) => views.push(view) })
+    let radminDelayMs = 0
+    ping.mockImplementation((address: string) => new Promise((resolve) => setTimeout(() => resolve([]), address === lock.radminIp ? radminDelayMs : 100)))
+    watch.start()
+    await pollFor(0.1)
+    expect(lastView().address).toBe(lock.radminIp)
+    radminDelayMs = 900
+    await pollFor(0.5)
+    expect(lastView().address).toBe('ana.e4mc.link')
+  })
+
+  it('joins through the bridge when the host answers there, and directly when it does not', async () => {
+    watch = new RemoteHostWatch({
+      lease: { findRemoteHost: async () => lock },
+      onChange: (view) => views.push(view),
+      openBridge: async () => ({ port: 25570, close: () => undefined })
+    })
+    let isHostOld = false
+    ping.mockImplementation(async (address: string) => {
+      if (isHostOld && address === '127.0.0.1') throw new Error('refused')
+      return []
+    })
+    watch.start()
+    await pollFor(0.1)
+    expect(lastView().address).toBe('127.0.0.1:25570')
+    isHostOld = true
+    await pollFor(0.3)
+    expect(lastView().address).toBe(lock.radminIp)
+  })
+
   it('shows a host that has not answered yet as starting, not as lost', async () => {
     ping.mockRejectedValue(new Error('refused'))
     watch.start()

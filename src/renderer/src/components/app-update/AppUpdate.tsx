@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { UpdateState } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
@@ -12,10 +12,8 @@ interface AppUpdateProps {
   isBlocked: boolean
 }
 
-const checkLabel = (hasUpdate: boolean | undefined): string => {
-  if (hasUpdate === undefined) return 'Procurar atualizações'
-  return hasUpdate ? 'Não baixou' : 'App em dia'
-}
+// The answer to a search is news for a moment, not the button's name from then on.
+const NOTICE_MS = 5_000
 
 /** The app's own update, as a link beside the profile picture: searching, downloading and restarting into it. */
 export function AppUpdate({ update, isBlocked }: AppUpdateProps) {
@@ -23,13 +21,22 @@ export function AppUpdate({ update, isBlocked }: AppUpdateProps) {
   const [hasUpdate, setHasUpdate] = useState<boolean>()
   const isReady = update.phase === 'ready'
   const isDownloading = update.phase === 'downloading'
-  const check = () => run(async () => setHasUpdate(await hostApi.checkForUpdate()))
+  const check = () => {
+    setHasUpdate(undefined)
+    void run(async () => setHasUpdate(await hostApi.checkForUpdate()))
+  }
+
+  useEffect(() => {
+    if (hasUpdate === undefined) return
+    const timer = setTimeout(() => setHasUpdate(undefined), NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [hasUpdate])
   const install = () => run(() => hostApi.installUpdate())
 
   const label = (): string => {
     if (isReady) return 'Clique para atualizar'
     if (isDownloading) return 'Baixando atualização'
-    return isBusy ? 'Procurando' : checkLabel(hasUpdate)
+    return isBusy ? 'Procurando' : 'Procurar atualizações'
   }
 
   if (isReady && isBlocked) return null
@@ -42,10 +49,16 @@ export function AppUpdate({ update, isBlocked }: AppUpdateProps) {
         data-ready={isReady || undefined}
         disabled={isBusy || isDownloading}
         onMouseDown={skipMouseFocus}
-        onClick={() => void (isReady ? install() : check())}
+        onClick={() => (isReady ? void install() : check())}
       >
         {label()}
       </button>
+      {/* A newer version that did not arrive by itself is as much news as none. */}
+      {hasUpdate !== undefined && !isReady && !isDownloading && (
+        <span className="app-update-notice" role="status">
+          {hasUpdate ? 'Não baixou' : 'Em dia'}
+        </span>
+      )}
       <ErrorMessage message={errorMessage} />
     </>
   )

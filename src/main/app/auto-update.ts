@@ -5,6 +5,8 @@ import { NO_UPDATE_STATE } from '../../shared/initial-states'
 import { readFileIfExists, writeFileAtomic } from '../storage/stored-file'
 
 const CHECK_INTERVAL_MS = 5 * 60_000
+// Switching windows back and forth must not turn into a request each time.
+const FOCUS_CHECK_GAP_MS = 30_000
 // An update found this soon after opening restarts the app before anyone is in the middle of something.
 const STARTUP_INSTALL_MS = 3 * 60_000
 const CHECK_FAILED_MESSAGE = 'Não deu para buscar agora'
@@ -19,6 +21,7 @@ export interface AutoUpdateDeps {
 export class AutoUpdate {
   private state: UpdateState = NO_UPDATE_STATE
   private startedAt = 0
+  private checkedAt = 0
 
   constructor(private readonly deps: AutoUpdateDeps) {}
 
@@ -38,6 +41,12 @@ export class AutoUpdate {
     })
     this.check()
     setInterval(() => this.check(), CHECK_INTERVAL_MS)
+  }
+
+  /** Whoever comes back to the app sees a new version without waiting for the next round. */
+  checkOnFocus(): void {
+    if (!app.isPackaged || Date.now() - this.checkedAt < FOCUS_CHECK_GAP_MS) return
+    this.check()
   }
 
   /** Ignored while hosting: quitting now would cut the world upload. */
@@ -68,7 +77,8 @@ export class AutoUpdate {
   }
 
   private check(): void {
-    if (this.state.phase === 'ready') return
+    if (this.state.phase !== 'none') return
+    this.checkedAt = Date.now()
     autoUpdater.checkForUpdates().catch((error) => console.error('Falha ao buscar atualização', error))
   }
 

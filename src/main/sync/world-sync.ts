@@ -18,11 +18,11 @@ import {
 import { LOCK_BRANCH, WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
 import { runConcurrently } from '../storage/run-concurrently'
 import { writeFileAtomic } from '../storage/stored-file'
-import { moveSingleplayerPlayer } from '../world/singleplayer-player'
+import { moveSingleplayerPlayer, readSharedPlayerChanges } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
 import { saveConflictCopy } from './conflict-copy'
 import { HashCache } from './hash-cache'
-import type { LocalFiles } from './local-files'
+import type { LocalFile, LocalFiles } from './local-files'
 import { stageFiles } from './staging'
 import { totalSize, trackProgress, type SyncListener } from './transfer-progress'
 import { findPushCandidates, uploadChangedFiles, type UploadRequest } from './upload-files'
@@ -126,6 +126,9 @@ export async function pushFiles(request: PushRequest): Promise<string | undefine
   else await moveBranch(client, WORLD_BRANCH, commitSha, signal)
   return commitSha
 }
+
+// A date of its own, so the hash cache never answers for these bytes with those of an earlier copy.
+const builtFile = (content: Buffer): LocalFile => ({ size: content.length, mtimeMs: Date.now(), read: async () => content })
 
 type PathScope = (repoPath: string) => boolean
 
@@ -279,7 +282,10 @@ export class WorldSync {
     const files = await holdSaves(async () => {
       const live = await listLayoutFiles(layout)
       const staged = await stageFiles(findPushCandidates(live, cache, remote.blobs), this.paths.staging, signal)
-      return new Map([...live, ...staged])
+      // A world open in a game carries its host inside level.dat; the copy sent must not.
+      const shared = await readSharedPlayerChanges(layout.worldDir)
+      const detached = [...shared].map(([path, content]) => [`${WORLD_FOLDER}/${path}`, builtFile(content)] as const)
+      return new Map([...live, ...staged, ...detached])
     })
     const commit = await this.push(files, SNAPSHOT_COMMIT_TITLE, state, signal)
     await this.saveState({ baseCommit: commit, hasUnsentChanges: true })

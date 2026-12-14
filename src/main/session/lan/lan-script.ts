@@ -1,0 +1,96 @@
+import type { ServerOptions } from '../../../shared/contract'
+
+export const LAN_SCRIPT_PATH = ['kubejs', 'server_scripts', 'glub_glub_lan.js']
+export const LAN_CONFIG_PATH = ['kubejs', 'config', 'glub_glub_lan.json']
+
+/** What the script reads from LAN_CONFIG_PATH. */
+export interface LanConfig {
+  levelName: string
+  port: number
+  isOnlineMode: boolean
+  /** The UUID the server gives the host's nick; absent when accounts are what identify players. */
+  hostUuid?: string
+  options?: ServerOptions
+  commands: { id: number; at: number; line: string }[]
+}
+
+/**
+ * Runs inside the game through KubeJS: opens the group's world to LAN and obeys the commands the app would
+ * type into a server, most of which the integrated server does not have. The names are KubeJS's.
+ */
+export const LAN_SCRIPT = `const CONFIG_FILE = '${LAN_CONFIG_PATH.join('/')}'
+const COMMAND_CHECK_TICKS = 10
+const GameProfile = Java.loadClass('com.mojang.authlib.GameProfile')
+const UUID = Java.loadClass('java.util.UUID')
+const WRONG_IDENTITY = 'Glub Glub: saia do mundo e use Abrir servidor'
+// A command written before the world was loaded belongs to an earlier one.
+const loadedAt = Date.now()
+let ticks = 0
+let lastCommandId = 0
+
+const readConfig = () => JsonIO.read(CONFIG_FILE)
+const say = word => console.info('[glub-glub-lan] ' + word)
+const attempt = action => {
+  try {
+    action()
+  } catch (error) {
+    console.error('[glub-glub-lan] ' + error)
+  }
+}
+const isGroupWorld = (server, config) => config && server.getWorldData().getLevelName() == config.levelName
+
+const run = (server, line) => {
+  let words = String(line).split(' ')
+  if (words[0] === 'kick') {
+    let player = server.getPlayer(words[1])
+    if (player) player.kick(words.slice(2).join(' '))
+  }
+  if (words[0] === 'save-off' || words[0] === 'save-on') server.getAllLevels().forEach(level => { level.noSave = words[0] === 'save-off' })
+  if (words[0] === 'save-all') {
+    let isFlush = words[1] === 'flush'
+    server.saveEverything(true, isFlush, true)
+    if (isFlush) say('saved')
+  }
+  if (words[0] === 'stop') server.halt(false)
+}
+
+// The host plays as their nick, as on the server, so whatever any mod keeps per player is the same there.
+ServerEvents.loaded(event => {
+  let server = event.server
+  let config = readConfig()
+  if (server.isDedicatedServer() || !isGroupWorld(server, config) || !config.hostUuid) return
+  attempt(() => {
+    let account = server.getSingleplayerProfile()
+    let identity = new GameProfile(UUID.fromString(config.hostUuid), account.getName())
+    attempt(() => identity.getProperties().putAll(account.getProperties()))
+    server.setSingleplayerProfile(identity)
+  })
+})
+
+PlayerEvents.loggedIn(event => {
+  let server = event.server
+  let config = readConfig()
+  if (server.isDedicatedServer() || server.isPublished() || !isGroupWorld(server, config)) return
+  // Under the account's identity the host would start empty, so the world is not shared.
+  if (config.hostUuid && String(event.player.getGameProfile().getId()) !== config.hostUuid) return event.player.tell(WRONG_IDENTITY)
+  attempt(() => server.setUsesAuthentication(config.isOnlineMode))
+  attempt(() => server.getPlayerList().op(event.player.getGameProfile()))
+  if (config.options) {
+    attempt(() => server.setDifficulty(config.options.difficulty, true))
+    attempt(() => server.setPvpAllowed(config.options.isPvpAllowed))
+  }
+  if (server.publishServer(null, false, config.port)) say('open')
+})
+
+ServerEvents.tick(event => {
+  if (++ticks % COMMAND_CHECK_TICKS !== 0) return
+  let server = event.server
+  let config = readConfig()
+  if (server.isDedicatedServer() || !isGroupWorld(server, config)) return
+  config.commands.forEach(command => {
+    if (command.id <= lastCommandId || command.at < loadedAt) return
+    lastCommandId = command.id
+    attempt(() => run(server, command.line))
+  })
+})
+`

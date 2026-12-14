@@ -1,10 +1,14 @@
 import { totalmem } from 'node:os'
+import { isIP } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { GroupSettings, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
+import type { GroupSettings, HostingMode, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { isUploadLock } from '../../shared/host-lock'
-import { MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
+import { isAutoSwitchOn, MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
+import { openGuestBridge, openHostBridge, type Bridge } from '../bridge/bridge'
+import { openPublicTunnel } from '../bridge/public-tunnel'
+import { peerAddressOf } from '../bridge/peer-address'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
@@ -13,9 +17,11 @@ import { isUnsendableWorld, WorldMissingError, WorldSync } from '../sync/world-s
 import { isWorldOpen } from '../world/world-lock'
 import { AutoSync } from './auto-sync'
 import { createGroupLease, type HostLease } from './host-lease'
+import { LanWorld } from './lan/lan-world'
+import type { HostedServer } from './minecraft/hosted-server'
 import { serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
-import { prepareServerFiles } from './minecraft/server-files'
+import { MINECRAFT_PORT, prepareServerFiles } from './minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
 import { isOwnAddress } from './own-address'
 import { timed } from './step-timing'
@@ -44,6 +50,7 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const STOP_REQUESTED = new Error('Parado')
 
 const BOOTING_MESSAGE = 'Pode demorar um pouco'
+const OPEN_WORLD_MESSAGE = 'Abra o mundo no Minecraft'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
 
@@ -65,7 +72,13 @@ export interface PlaySessionDeps {
   waitForRadminIp(signal: AbortSignal): Promise<string>
   joinRadminNetwork(signal: AbortSignal): Promise<void>
   prepareMods(run: ModsRun): Promise<void>
-  findMissingMods(playerName: string): Promise<string[]>
+  findMissingMods(playerName: string, runDir: string): Promise<string[]>
+  /** The game names published by the group's members. */
+  readMemberNicks(): Promise<string[]>
+  /** True when the server had the relay mod, which is then left out. */
+  removeRelayMod(): Promise<boolean>
+  /** Game folders holding the group's mods, known once the mods were prepared. */
+  readGameDirs(): string[]
   ensureRuntime(
     settings: GroupSettings,
     serverDir: string,
@@ -87,6 +100,7 @@ interface PreparingRun {
   done: Promise<void>
 }
 
+const STRANGER_MESSAGE = 'Nick fora do grupo. Entre pelo Radmin ou abra o Glub Glub Host com este nick.'
 const MODS_NAMED_IN_KICK = 4
 const missingModsMessage = (mods: string[]): string => {
   const rest = mods.length - MODS_NAMED_IN_KICK
@@ -96,8 +110,10 @@ const missingModsMessage = (mods: string[]): string => {
 const SNAPSHOT_TICK_MS = MIN_SYNC_INTERVAL_MINUTES * MS_PER_MINUTE
 
 interface HostingRun {
-  server: MinecraftServerProcess
-  runtime: RuntimePaths
+  server: HostedServer
+  bridge: Promise<Bridge | undefined>
+  /** Absent when the host's game serves the world. */
+  runtime?: RuntimePaths
   isPortRetry: boolean
   startedAt: number
   abort: AbortController
@@ -128,6 +144,9 @@ export class PlaySession {
   private readonly players = new Set<string>()
   private readonly addressByPlayer = new Map<string, string>()
   private phase: SessionPhase = 'idle'
+  private mode: HostingMode = 'server'
+  /** The group's choice, read each time the server opens. */
+  private isAutoSwitching = true
   private remote?: RemoteHostView
   private preparing?: PreparingRun
   private hosting?: HostingRun
@@ -147,7 +166,7 @@ export class PlaySession {
         onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_GITHUB_MESSAGE })
       }
     })
-    this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view) })
+    this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view), openBridge: openGuestBridge })
     this.autoSync = new AutoSync({
       worldSync: this.worldSync,
       lease: this.lease,
@@ -178,7 +197,7 @@ export class PlaySession {
 
   close(): void {
     this.deps.shareLoginsInGame(() => [])
-    this.watch.stop()
+    this.watch.dispose()
     this.autoSync.stop()
   }
 
@@ -199,9 +218,11 @@ export class PlaySession {
     this.sending?.abort.abort(new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
   }
 
-  async play(): Promise<void> {
+  /** Without a mode, as when trying again, the last one is kept. */
+  async play(mode: HostingMode = this.mode): Promise<void> {
     if (this.sending) return this.sending.wake.abort()
     if (this.isWorking) return
+    this.mode = mode
     this.watch.stop()
     this.publish('checking')
     const abort = new AbortController()
@@ -255,6 +276,8 @@ export class PlaySession {
     await timed('atualizar o mundo', () => this.bringWorldUpToDate(signal))
     const settings = await readJsonIfExists<GroupSettings>(join(this.deps.serverDir, SETTINGS_FILE))
     if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
+    this.isAutoSwitching = isAutoSwitchOn(settings.serverOptions)
+    if (this.mode === 'lan') return this.startLanWorld(settings, signal)
     const runtime = await timed('Java, Forge e mods do servidor', () =>
       this.deps.ensureRuntime(
         settings,
@@ -269,6 +292,29 @@ export class PlaySession {
     await timed('regras do firewall', () => this.deps.ensureFirewallRules())
     signal.throwIfAborted()
     await this.startServer(runtime, false)
+  }
+
+  private async startLanWorld(settings: GroupSettings, signal: AbortSignal): Promise<void> {
+    const isOnlineMode = settings.isOnlineMode ?? true
+    if (!isOnlineMode) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
+    await timed('regras do firewall', () => this.deps.ensureFirewallRules())
+    signal.throwIfAborted()
+    const worldDir = await this.deps.resolveWorldDir()
+    const server = await LanWorld.prepare(
+      {
+        worldDir,
+        gameDirs: this.deps.readGameDirs(),
+        playerName: this.deps.playerName,
+        isOnlineMode,
+        options: settings.serverOptions
+      },
+      (event, gameDir) => this.onServerEvent(event, gameDir)
+    )
+    if (signal.aborted) await server.stop()
+    signal.throwIfAborted()
+    await this.worldSync.markServerStarted()
+    this.runHosted(server)
+    this.publish('starting', { message: OPEN_WORLD_MESSAGE })
   }
 
   /** Same rules as the background sync, then singleplayer's player moves to playerdata so the server loads it. */
@@ -300,10 +346,17 @@ export class PlaySession {
     const startedAt = Date.now()
     const server = new MinecraftServerProcess(
       { runtime, memoryMb: serverMemoryMb(totalmem()), serverDir: this.deps.serverDir, worldDir },
-      (event) => this.onServerEvent(event)
+      (event) => this.onServerEvent(event, this.deps.serverDir)
     )
+    this.runHosted(server, runtime, isPortRetry, startedAt)
+    this.publish('starting', { message: BOOTING_MESSAGE })
+  }
+
+  private runHosted(server: HostedServer, runtime?: RuntimePaths, isPortRetry = false, startedAt = Date.now()): void {
     const run: HostingRun = {
       server,
+      // A spare: without it friends still join straight over Radmin.
+      bridge: this.isAutoSwitching ? this.openBridge() : Promise.resolve(undefined),
       runtime,
       isPortRetry,
       startedAt,
@@ -316,25 +369,71 @@ export class PlaySession {
     }
     run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
     this.hosting = run
-    this.publish('starting', { message: BOOTING_MESSAGE })
   }
 
-  private onServerEvent(event: ServerLogEvent): void {
+  /** Friends reach it straight over Radmin and through the public tunnel; without either they still join directly. */
+  private async openBridge(): Promise<Bridge | undefined> {
+    try {
+      const bridge = await openHostBridge({ host: '127.0.0.1', port: MINECRAFT_PORT })
+      const tunnel = openPublicTunnel({
+        localPort: bridge.sealedPort,
+        onAddress: (address) => {
+          this.lease.announce({ tunnel: { ...address, key: bridge.key } }).catch((error: unknown) => console.warn('Túnel não publicado', error))
+        }
+      })
+      return {
+        port: bridge.port,
+        close: () => {
+          tunnel.close()
+          bridge.close()
+        }
+      }
+    } catch (error) {
+      console.warn('Ponte não aberta', error)
+      return undefined
+    }
+  }
+
+  private onServerEvent(logged: ServerLogEvent, runDir: string): void {
+    // Whoever came through the bridge is told apart by the address they came from, not by localhost.
+    const event = logged.kind === 'connected' ? { ...logged, address: peerAddressOf(logged.address) } : logged
     if (event.kind === 'connected') this.addressByPlayer.set(event.playerName, event.address)
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
     if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
-    if (event.kind === 'ready' && this.hosting) console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de iniciar o Java`)
-    if (event.kind === 'connected') void this.turnAwayWithoutMods(event.playerName)
+    if (event.kind === 'ready' && this.hosting) console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de começar`)
+    if (event.kind === 'connected') void this.screenPlayer(event.playerName, event.address, runDir)
+    if (event.kind === 'relayed' && this.isAutoSwitching) this.lease.announce({ relayAddress: event.address }).catch((error: unknown) => console.warn('Endereço reserva não publicado', error))
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
   }
 
-  /** Some mods only fail in the middle of the game, so whoever lacks one is sent back at the door. */
-  private async turnAwayWithoutMods(playerName: string): Promise<void> {
+  private async screenPlayer(playerName: string, address: string, runDir: string): Promise<void> {
+    // Only the relay has no IP, and anyone who learns its public address can reach it.
+    if (isIP(address) === 0 && (await this.isStranger(playerName))) {
+      this.hosting?.server.sendCommand(`kick ${playerName} ${STRANGER_MESSAGE}`)
+      return
+    }
+    await this.turnAwayWithoutMods(playerName, runDir)
+  }
+
+  /** The host never comes through the relay, so their nick there is someone else's. */
+  private async isStranger(playerName: string): Promise<boolean> {
+    if (playerName === this.deps.playerName) return true
     try {
-      const missing = await this.deps.findMissingMods(playerName)
+      const nicks = await this.deps.readMemberNicks()
+      return !nicks.includes(playerName)
+    } catch (error) {
+      console.warn('Nicks do grupo não lidos', error)
+      return false
+    }
+  }
+
+  /** Some mods only fail in the middle of the game, so whoever lacks one is sent back at the door. */
+  private async turnAwayWithoutMods(playerName: string, runDir: string): Promise<void> {
+    try {
+      const missing = await this.deps.findMissingMods(playerName, runDir)
       if (missing.length > 0) this.hosting?.server.sendCommand(`kick ${playerName} ${missingModsMessage(missing)}`)
     } catch (error) {
       console.warn('Mods de quem entrou não conferidos', error)
@@ -344,7 +443,9 @@ export class PlaySession {
   private hostedLogins(): string[] {
     return [...this.players].flatMap((name) => {
       const address = this.addressByPlayer.get(name)
-      const login = address && (isOwnAddress(address) ? this.deps.login : this.deps.loginAtAddress(address))
+      // Whoever opens their own world to LAN never connects to it, so no address is logged.
+      const isLanHost = this.mode === 'lan' && name === this.deps.playerName
+      const login = isLanHost || (address && isOwnAddress(address)) ? this.deps.login : address && this.deps.loginAtAddress(address)
       return login ? [login] : []
     })
   }
@@ -380,6 +481,7 @@ export class PlaySession {
   private async onServerExit(run: HostingRun): Promise<void> {
     clearInterval(run.snapshotTimer)
     await run.snapshot
+    void run.bridge.then((bridge) => bridge?.close())
     this.hosting = undefined
     this.players.clear()
     this.addressByPlayer.clear()
@@ -388,10 +490,12 @@ export class PlaySession {
       return this.fail(new RecoverableError(LEASE_LOST_MESSAGE, 'retry'))
     }
     const { failure } = run.server
-    if (!run.isStopRequested && failure === 'port-in-use' && !run.isPortRetry) return this.restartServer(run.runtime)
+    const { runtime } = run
+    if (!run.isStopRequested && runtime && failure === 'port-in-use' && !run.isPortRetry) return this.restartServer(runtime)
     // Each retry leaves at least one more mod out, so this ends.
-    if (!run.isStopRequested && (await this.deps.rejectCrashingMods(run.startedAt))) return this.restartServer(run.runtime)
-    const crash = run.isStopRequested ? undefined : new Error(failure ? FAILURE_MESSAGES[failure] : CRASH_MESSAGE)
+    if (!run.isStopRequested && runtime && (await this.deps.rejectCrashingMods(run.startedAt))) return this.restartServer(runtime)
+    if (!run.isStopRequested && runtime && !run.server.hasReachedWorld && (await this.deps.removeRelayMod())) return this.restartServer(runtime)
+    const crash = run.isStopRequested || run.server.isClosedByPlayer ? undefined : new Error(failure ? FAILURE_MESSAGES[failure] : CRASH_MESSAGE)
     this.publish('saving', { message: SAVING_MESSAGE })
     await this.worldSync.backup()
     this.startSending(crash, !run.server.hasReachedWorld)
@@ -554,6 +658,7 @@ export class PlaySession {
       host: remote?.lock ?? ownHost,
       players: remote ? remote.players : [...this.players],
       loginsInGame: remote ? this.deps.readLoginsInGame() : this.hostedLogins(),
+      hostAddress: remote?.address,
       isHostReachable: remote?.isReachable,
       isHostStarting: remote?.isStarting
     })
