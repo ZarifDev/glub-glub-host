@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `R
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Última versão publicada: **0.1.42**. Falta testar com outra pessoa.
+- Última versão publicada: **0.1.43**. Falta testar com outra pessoa.
 
 ## Como funciona
 
@@ -15,7 +15,8 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 |---|---|
 | Grupo | 1 grupo = 1 mundo = 1 repositório GitHub **sempre privado** |
 | Login | OAuth Device Flow, conta de cada um; token cifrado com `safeStorage` |
-| Membros | O dono adiciona pelo login do GitHub. Operadores (`operators` nas configurações) mudam mods, versão e mundo |
+| Membros | Entrada por código de convite (`ggh2.`, leva repositório, rede e senha do Radmin) ou pela lista de grupos vistos na rede; o dono aceita o pedido. O dono também adiciona pelo login do GitHub. Operadores (`operators` nas configurações) mudam mods, versão e mundo |
+| Interface | Primeiro acesso: boas-vindas (EULA), GitHub, nick e, se faltarem, Radmin e pasta do Minecraft. Depois, barra lateral com um item por grupo e os botões "Criar" e "Entrar"; o grupo abre as telas Servidor, Mundo, Mods e Membros; Ajustes pelo avatar |
 | Branch `main` | `world/` + arquivos do servidor + `glub-glub-host.json` (versão, rede, `online-mode`). Um commit sem pai a cada envio, sem histórico |
 | Branch `lock` | `host.json`, a trava: só um hospeda por vez. Hora vem do GitHub; velha após 20 min, ou 2 h se o PC ainda deve o mundo |
 | Branch `players` | Nick e foto de cada membro |

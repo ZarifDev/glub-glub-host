@@ -1,10 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { GlubGlubHostApi } from '../shared/contract'
 import { IpcChannel } from '../shared/ipc-channels'
+import { keepLatest } from './latest-value'
 
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
 
-function subscribe<Payload>(channel: string): (listener: (payload: Payload) => void) => () => void {
+const subscribeState = <Payload>(channel: string) =>
+  keepLatest<Payload>((receive) => void ipcRenderer.on(channel, (_event, payload: Payload) => receive(payload)))
+
+/** For what happens rather than what is: a screen opened later must not hear it. */
+function subscribeEvent<Payload>(channel: string): (listener: (payload: Payload) => void) => () => void {
   return (listener) => {
     const forward = (_event: unknown, payload: Payload): void => listener(payload)
     ipcRenderer.on(channel, forward)
@@ -87,16 +92,16 @@ const api: GlubGlubHostApi = {
   closeWindow: () => invoke(IpcChannel.closeWindow),
   startWindowResize: (edge) => invoke(IpcChannel.startWindowResize, edge),
   stopWindowResize: () => invoke(IpcChannel.stopWindowResize),
-  onProfile: subscribe(IpcChannel.profile),
-  onStatus: subscribe(IpcChannel.sessionStatus),
-  onSyncStatus: subscribe(IpcChannel.syncStatus),
-  onNearbyGroups: subscribe(IpcChannel.nearbyGroups),
-  onJoinState: subscribe(IpcChannel.joinState),
-  onJoinRequests: subscribe(IpcChannel.joinRequests),
-  onUpdate: subscribe(IpcChannel.updateState),
-  onModsProgress: subscribe(IpcChannel.modsProgress),
-  onWindowState: subscribe(IpcChannel.windowState),
-  onWindowHidden: subscribe(IpcChannel.windowHidden)
+  onProfile: subscribeState(IpcChannel.profile),
+  onStatus: subscribeState(IpcChannel.sessionStatus),
+  onSyncStatus: subscribeState(IpcChannel.syncStatus),
+  onNearbyGroups: subscribeState(IpcChannel.nearbyGroups),
+  onJoinState: subscribeState(IpcChannel.joinState),
+  onJoinRequests: subscribeState(IpcChannel.joinRequests),
+  onUpdate: subscribeState(IpcChannel.updateState),
+  onModsProgress: subscribeState(IpcChannel.modsProgress),
+  onWindowState: subscribeState(IpcChannel.windowState),
+  onWindowHidden: subscribeEvent(IpcChannel.windowHidden)
 }
 
 contextBridge.exposeInMainWorld('glubGlubHost', api)
