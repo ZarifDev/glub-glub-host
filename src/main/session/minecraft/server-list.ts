@@ -1,5 +1,5 @@
 import { readFileIfExists, writeFileAtomic } from '../../storage/stored-file'
-import type { SessionStatus } from '../../../shared/contract'
+import type { SessionStatus, WorldRepo } from '../../../shared/contract'
 import { findEntry, readCompound, TAG_COMPOUND, TAG_STRING } from '../../world/nbt'
 import { isUploadLock } from '../../../shared/host-lock'
 
@@ -72,4 +72,23 @@ export async function listServer(path: string, name: string, address: string): P
   const list = (await readFileIfExists(path)) ?? emptyServerList()
   const next = withListedServer(list, name, address)
   if (next) await writeFileAtomic(path, next)
+}
+
+// An address that only answers while this app is open.
+const THROUGH_APP_PREFIX = '127.'
+
+/**
+ * Keeps each group's entry pointing where its server answers. An address through the app is put back to the
+ * host's own as soon as it stops working, so the entry never leads nowhere.
+ */
+export function keepServerListed(write: (group: WorldRepo, address: string) => Promise<void>) {
+  const directAddresses = new Map<string, string>()
+  return (group: WorldRepo & { name: string }, status: SessionStatus): Promise<void> => {
+    const key = `${group.owner}/${group.name}`
+    const address = serverAddressOf(status) ?? directAddresses.get(key)
+    if (!address) return Promise.resolve()
+    if (address.startsWith(THROUGH_APP_PREFIX) && status.host) directAddresses.set(key, status.host.radminIp)
+    else directAddresses.delete(key)
+    return write(group, address)
+  }
 }

@@ -178,3 +178,16 @@ describe('after this PC stalls', { timeout: 30_000 }, () => {
     expect(dials).toBe(1)
   })
 })
+
+describe('a host whose bridge port is taken', () => {
+  it('still opens the bridge for the tunnel', async () => {
+    const server = await minecraft()
+    const taken = await listening(createServer())
+    const host = await openHostBridge({ host: LOCAL, port: server.port }, taken, LOCAL)
+    const guest = await openGuestBridge(() => [{ host: LOCAL, port: host.sealedPort, key: host.key }], 0)
+    cleanups.push(guest.close, host.close)
+    const { game, heard } = play(guest.port)
+    game.write('oi')
+    await vi.waitFor(() => expect(heard()).toBe('oi'), { timeout: 4_000 })
+  })
+})

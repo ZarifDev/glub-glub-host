@@ -28,7 +28,7 @@ import { GroupBeacon } from './lan/group-beacon'
 import { LanAnnouncer } from './lan/lan-announcer'
 import { killOrphanServer } from './session/minecraft/orphan-server'
 import { MINECRAFT_PORT } from './session/minecraft/server-files'
-import { listServer, SERVER_LIST_FILE, serverAddressOf } from './session/minecraft/server-list'
+import { keepServerListed, listServer, SERVER_LIST_FILE } from './session/minecraft/server-list'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
@@ -81,20 +81,13 @@ function startApp(): void {
   const lanAnnouncer = new LanAnnouncer(MINECRAFT_PORT, findRadminIp)
   const prismDir = join(app.getPath('appData'), 'PrismLauncher')
   const readSettings = async () => (await profiles.load()).settings
-  // What each group's entry goes back to when the address through the app stops working.
-  const directAddresses = new Map<string, string>()
   let restoreServerList = async (): Promise<void> => {}
-  const listGroupServer = async (group: WorldRepo, status: SessionStatus): Promise<void> => {
-    const key = `${group.owner}/${group.name}`
-    const address = serverAddressOf(status) ?? directAddresses.get(key)
-    if (!address) return
-    if (address.startsWith('127.') && status.host) directAddresses.set(key, status.host.radminIp)
-    else directAddresses.delete(key)
+  const listGroupServer = keepServerListed(async (group, address) => {
     const savesDir = await worldLocation.findSavesDirOf(group)
     // The game keeps the list next to its saves folder.
     const gameDirs = [savesDir && dirname(savesDir), await findPrismGameDir(prismDir, group)].filter((dir): dir is string => Boolean(dir))
     for (const gameDir of gameDirs) await listServer(join(gameDir, SERVER_LIST_FILE), `${group.name} (Glub Glub)`, address)
-  }
+  })
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
     publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),

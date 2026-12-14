@@ -137,12 +137,12 @@ export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_POR
   }
 
   const key = createBridgeKey()
-  const direct = await listen(
-    createServer((socket) => accept(socket.setNoDelay(true), socket.remoteAddress)),
-    links,
-    listenAddress,
-    port
-  )
+  const direct = (at: number) => listen(createServer((socket) => accept(socket.setNoDelay(true), socket.remoteAddress)), links, listenAddress, at)
+  // Taken by another program, friends lose only the straight way in: the tunnel still needs the bridge.
+  const open = await direct(port).catch((error: unknown) => {
+    console.warn('Porta da ponte ocupada, só o túnel', error)
+    return direct(0)
+  })
   const sealed = await listen(
     createServer((socket) => accept(seal(socket.setNoDelay(true), key, 'host'), undefined)),
     links,
@@ -150,11 +150,11 @@ export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_POR
     0
   )
   return {
-    port: direct.port,
+    port: open.port,
     sealedPort: sealed.port,
     key,
     close: () => {
-      direct.close()
+      open.close()
       sealed.close()
     }
   }

@@ -32,8 +32,8 @@ export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onP
     <ActionPair
       tone="success"
       isDisabled={isBusy || isPlayBlocked}
-      primary={{ label: 'Abrir servidor', icon: faPlay, hint: 'Servidor à parte: você pode sair do jogo que ele segue aberto', onClick: () => onPlay('server') }}
-      secondary={{ label: 'Abrir LAN', icon: faNetworkWired, hint: 'Abre o seu mundo: se você sair, todos são desconectados', onClick: () => onPlay('lan') }}
+      primary={{ label: 'Abrir servidor', icon: faPlay, hint: 'Servidor à parte (mais pesado): você pode sair do jogo que ele segue aberto', onClick: () => onPlay('server') }}
+      secondary={{ label: 'Abrir LAN', icon: faNetworkWired, hint: 'Abre o seu mundo (mais leve): se você sair, todos são desconectados', onClick: () => onPlay('lan') }}
     />
   )
 }
