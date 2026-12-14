@@ -32,7 +32,7 @@ describe('parseServerLine', () => {
 
   it('reads where a player connected from', () => {
     const line = '[01:51:16] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Ana[/[::1]:56817] logged in with entity id 1745 at (0, 0, 0)'
-    expect(parseServerLine(line)).toEqual({ kind: 'connected', playerName: 'Ana', address: '[::1]' })
+    expect(parseServerLine(line)).toEqual({ kind: 'connected', playerName: 'Ana', address: '::1' })
   })
 
   it('notices a server that gave up while starting', () => {
@@ -55,5 +55,12 @@ describe('logins by route', () => {
     expect(parseServerLine(login('/26.1.2.3:5000'))).toEqual({ kind: 'connected', playerName: 'Ana', address: '26.1.2.3' })
     expect(parseServerLine(login('QuicStreamAddress{streamId=0}'))).toEqual({ kind: 'connected', playerName: 'Ana', address: 'QuicStreamAddress{streamId=0}' })
     expect(parseServerLine(login('local:E:6d9f2151'))).toBeUndefined()
+  })
+})
+
+describe('a connection over IPv6', () => {
+  it('reads as a plain address, so the host on localhost is not taken for a stranger', () => {
+    const line = '[14dez.2026 08:18:34.021] [Server thread/INFO] [net.minecraft.server.players.PlayerList/]: Tetrizs[/[::1]:54095] logged in with entity id 1667 at (1.0, 2.0, 3.0)'
+    expect(parseServerLine(line)).toEqual({ kind: 'connected', playerName: 'Tetrizs', address: '::1' })
   })
 })

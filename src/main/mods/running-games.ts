@@ -6,6 +6,7 @@ import { MODS_FOLDER } from './pack-folders'
 
 const execFileAsync = promisify(execFile)
 
+export const GAME_FOLDERS_RECORD = 'game-folders.json'
 const LOOKUP_TIMEOUT_MS = 20_000
 // Starting PowerShell costs some CPU, and whoever asks may be in the middle of a match.
 const LOOKUP_INTERVAL_MS = 60_000

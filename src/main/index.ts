@@ -1,6 +1,6 @@
 import { app, Menu, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
-import type { LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
+import type { Group, LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
 import { IDLE_SESSION_STATUS, IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
 import { detectPlayerName } from './account/detect-player-name'
@@ -28,7 +28,7 @@ import { GroupBeacon } from './lan/group-beacon'
 import { LanAnnouncer } from './lan/lan-announcer'
 import { killOrphanServer } from './session/minecraft/orphan-server'
 import { MINECRAFT_PORT } from './session/minecraft/server-files'
-import { keepServerListed, listServer, SERVER_LIST_FILE } from './session/minecraft/server-list'
+import { findGoneGroups, keepServerListed, listedNameOf, listServerInGames, unlistServerInGames } from './session/minecraft/server-list'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
@@ -38,6 +38,8 @@ import { radminNetworks } from './setup/radmin-network'
 import { removeRelayMod } from './setup/relay-mod'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
+import { listLauncherGameDirs } from './mods/launcher-game-dirs'
+import { GAME_FOLDERS_RECORD } from './mods/running-games'
 import { findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
 import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
@@ -85,9 +87,21 @@ function startApp(): void {
   const listGroupServer = keepServerListed(async (group, address) => {
     const savesDir = await worldLocation.findSavesDirOf(group)
     // The game keeps the list next to its saves folder.
-    const gameDirs = [savesDir && dirname(savesDir), await findPrismGameDir(prismDir, group)].filter((dir): dir is string => Boolean(dir))
-    for (const gameDir of gameDirs) await listServer(join(gameDir, SERVER_LIST_FILE), `${group.name} (Glub Glub)`, address)
+    const ownDirs = [savesDir && dirname(savesDir), await findPrismGameDir(prismDir, group)].filter((dir): dir is string => Boolean(dir))
+    const runningRecord = join(dirname(syncPathsFor(getServerDir(group)).game), GAME_FOLDERS_RECORD)
+    await listServerInGames([...ownDirs, ...(await listLauncherGameDirs(runningRecord))], listedNameOf(group), address)
   })
+  let knownGroups: Group[] = []
+  const unlistGroup = async (gone: Group, remaining: Group[], savesDir?: string): Promise<void> => {
+    const dirs = savesDir ? [dirname(savesDir)] : []
+    // A renamed group's folders already carry the new name, so the remaining groups' are looked at too.
+    for (const group of [gone, ...remaining]) {
+      const gameDir = syncPathsFor(getServerDir(group)).game
+      const prismGameDir = await findPrismGameDir(prismDir, group)
+      dirs.push(gameDir, ...(prismGameDir ? [prismGameDir] : []), ...(await listLauncherGameDirs(join(dirname(gameDir), GAME_FOLDERS_RECORD))))
+    }
+    await unlistServerInGames(dirs, listedNameOf(gone))
+  }
   const sessions = new SessionController({
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
     publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),
@@ -190,6 +204,12 @@ function startApp(): void {
 
   async function applyProfile(profile: LocalProfile): Promise<void> {
     isBackgroundSyncOn = profile.settings.isAutoSyncEnabled
+    for (const gone of findGoneGroups(knownGroups, profile.groups)) {
+      listGroupServer
+        .forget(gone, () => unlistGroup(gone, profile.groups, profile.settings.savesDir))
+        .catch((error: unknown) => console.warn('Servidor antigo não tirado do Multijogador', error))
+    }
+    knownGroups = profile.groups
     if (!isWindowStarted) return
     events.send(IpcChannel.profile, profile)
     const credentials = await loginFlow.loadCredentials()

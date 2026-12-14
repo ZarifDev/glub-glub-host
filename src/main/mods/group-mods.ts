@@ -13,7 +13,7 @@ import { LAUNCHER_PROFILE_FILES } from '../world/saves-dir'
 import type { WorldLocation } from '../world/world-location'
 import type { PlayerProfile } from '../group/player-profiles'
 import { writeMemberSkins } from './member-skins'
-import { isAnyGameRunning, listRunningGameFolders } from './running-games'
+import { GAME_FOLDERS_RECORD, isAnyGameRunning, listRunningGameFolders } from './running-games'
 import { findPackCopies, syncPackCopy } from './launcher-copies'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
@@ -25,7 +25,7 @@ import { installClientLoader, loaderVersionId } from './mod-loader'
 import { prismInstanceId, savePrismInstance } from './prism-instance'
 
 // In the app's data folder and in the names of the instances it makes.
-const APP_FOLDER_MARK = 'glub-glub-'
+export const APP_FOLDER_MARK = 'glub-glub-'
 
 export interface GroupModsDeps {
   repo: WorldRepo
@@ -62,7 +62,7 @@ export class GroupMods {
     let hasChanged = false
     const gameDirs: string[] = []
     try {
-      const known = [...(await listLauncherModFolders()), ...(await listRunningGameFolders(join(dirname(game), 'game-folders.json')))]
+      const known = [...(await listLauncherModFolders()), ...(await listRunningGameFolders(join(dirname(game), GAME_FOLDERS_RECORD)))]
       // Windows paths come in any casing. The app's own folders, this group's or another's, are installed whole.
       const unique = [...new Map(known.map((folder) => [folder.toLowerCase(), folder])).values()]
       const folders = unique.filter((folder) => !folder.toLowerCase().includes(APP_FOLDER_MARK))

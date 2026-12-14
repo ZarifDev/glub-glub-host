@@ -23,8 +23,8 @@ const ALL_SAVED_PATTERN = serverMessage(/ThreadedAnvilChunkStorage: All dimensio
 const SAVED_PATTERN = serverMessage(/Saved the game$/)
 const PLAYER_PATTERN = serverMessage(/([A-Za-z0-9_]{1,16}) (joined|left) the game$/)
 // Through the relay the address is netty's "QuicStreamAddress{streamId=N}", with no slash and no port. A LAN host's
-// own "local:" login is not a connection.
-const CONNECTED_PATTERN = serverMessage(/([A-Za-z0-9_]{1,16})\[(?!local:)\/?(.+?)(?::\d+)?\] logged in with entity id /)
+// own "local:" login is not a connection. An IPv6 address is logged in brackets, which are not part of it.
+const CONNECTED_PATTERN = serverMessage(/([A-Za-z0-9_]{1,16})\[(?!local:)\/?\[?(.+?)\]?(?::\d+)?\] logged in with entity id /)
 const RELAYED_PATTERN = serverMessage(/Domain assigned: ([A-Za-z0-9.-]+)$/)
 const PORT_IN_USE_PATTERN = /FAILED TO BIND TO PORT/
 const BOOT_FAILED_PATTERN = serverMessage(/Failed to start the minecraft server$/)
