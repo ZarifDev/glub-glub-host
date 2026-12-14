@@ -1,35 +1,58 @@
 # Glub Glub Host
 
-Servidor de Minecraft Java compartilhado entre amigos pela rede Radmin VPN. Não há host fixo: quem clica em **Abrir servidor** ou **Abrir LAN** hospeda, se ninguém estiver hospedando.
+Jogue o mesmo mundo de Minecraft Java com amigos, sem alugar servidor: quem estiver disponível abre o mundo no próprio PC.
+
+**[Baixar para Windows](https://github.com/ZarifDev/glub-glub-host/releases/latest)**: pegue o arquivo que termina em `.exe`.
 
 ## Instalar
 
-Baixe o `GlubGlubHost-Setup` na aba Releases e execute. É preciso ter o [Radmin VPN](https://www.radmin-vpn.com/) instalado. O app se atualiza sozinho pelas Releases.
+Você precisa de Windows 10 ou 11, Minecraft Java e uma conta no GitHub (gratuita).
 
-## Usar
+1. Abra o arquivo baixado. Se o Windows avisar que o editor é desconhecido, clique em **Mais informações** e **Executar assim mesmo**.
+2. No app, clique em **Entrar** e confirme no GitHub o código mostrado.
+3. Se o app pedir o Radmin VPN, clique em **Baixar Radmin**. É ele que liga os PCs do grupo.
 
-- **Entrar:** cada jogador entra com a própria conta GitHub (código exibido no app, confirmado em github.com/login/device).
-- **Criar grupo:** escolha um repositório privado novo ou existente, a rede e a senha do Radmin e a versão do Minecraft. O app cria a rede. Dá para importar um mundo.
-- **Entrar no grupo:** cole o código de convite (o dono copia em Membros). O app entra na rede do Radmin e o dono aceita o pedido.
-- **Jogar:** o app entra na rede do Radmin sozinho. Com o servidor livre, ele baixa o mundo, hospeda e envia o mundo de volta ao parar. **Abrir servidor** roda um servidor à parte; **Abrir LAN** abre o mundo dentro do seu jogo, mais leve.
-- **Multijogador:** o app põe o grupo na lista do jogo, como "Nome (Glub Glub)", nos launchers que encontra no PC. Entre por essa entrada: ela usa a troca automática de conexão. Ao sair ou renomear o grupo, a entrada antiga é removida.
-- **Mods:** em Mods, o dono ou um operador escolhe um modpack do PC ou adiciona mods avulsos. Cada membro recebe os mods numa pasta própria do grupo, com um perfil no launcher oficial e, se houver Prism, uma instância nele. Cópias do mesmo pack em outros launchers também são atualizadas. No Forge, o instalador abre uma vez e pede um OK.
+## Montar o grupo
 
-## Como o mundo fica seguro
+**Se você vai criar:**
 
-- O mundo vive no branch `main` do repositório; a trava (`host.json` no branch `lock`) diz quem hospeda e é renovada a cada 5 minutos.
-- O envio só acontece se o `main` ainda estiver no commit que o host baixou. Um envio que falha é repetido sozinho, e a trava fica marcada para ninguém assumir antes.
-- Antes de cada envio final e antes de substituir um mundo não enviado, o app guarda uma cópia local (as 4 últimas, ajustável em Ajustes).
+1. Clique em **Criar grupo**.
+2. Copie o código de convite e mande aos amigos.
+3. Aceite cada pedido.
+
+**Se você foi convidado:**
+
+1. Clique em **Entrar com código** e cole o código.
+2. Espere o dono aceitar.
+
+## Jogar
+
+**Ninguém hospedando? Abra você:**
+
+- **Abrir servidor:** você pode sair do jogo e os outros continuam.
+- **Abrir LAN:** pesa menos no PC, mas se você sair todos caem.
+
+**Alguém já hospedando?** Deixe o app aberto e, no Minecraft, vá em **Multijogador** e escolha **Nome do grupo (Glub Glub)**.
+
+**Terminou de hospedar?** Clique em **Parar** e espere o envio do mundo antes de fechar o app.
+
+## Deu errado?
+
+| O que aparece | O que fazer |
+|---|---|
+| Pasta do Minecraft não encontrada | Abra o Minecraft uma vez ou escolha a pasta em **Ajustes** |
+| O grupo não está no Multijogador | Deixe o app e o Radmin abertos e reabra a tela Multijogador |
+| Outro erro | Veja **Ajustes > Abrir registros** |
 
 ## Desenvolvimento
 
 ```
-npm i
+npm ci
 npm run dev
 ```
 
-`npm test`, `npm run typecheck` e `npm run build` verificam o projeto. `npm run dist` gera o instalador local.
+Verificação: `npm test`, `npm run typecheck`, `npm run build`. Instalador local: `npm run dist`.
 
-### Login do GitHub (uma vez, pelo dono do app)
+Em um fork, ponha o Client ID de um OAuth App com **Device Flow** em `src/main/github/oauth-app.ts`.
 
-Registre um OAuth App em GitHub > Settings > Developer settings > OAuth Apps, marque **Enable Device Flow** e ponha o Client ID em `src/main/github/oauth-app.ts`. O Client ID não é segredo.
+[Arquitetura](CONTEXTO.md) · [Regras](REGRAS.md)
