@@ -302,10 +302,13 @@ export class GroupService {
     const playerNames = this.deps.beacon.onlinePlayerNames(group)
     if (isActive) playerNames.set(profile.account.login.toLowerCase(), profile.playerName)
     const client = GitHubClient.forRepo(group, credentials)
-    const settings = await readGroupSettings(client).catch((error: unknown) => void console.warn('Operadores não lidos', error))
+    const [settings, members] = await Promise.all([
+      readGroupSettings(client).catch((error: unknown) => void console.warn('Operadores não lidos', error)),
+      listMembers(group, credentials)
+    ])
     const operators = settings?.operators ?? []
     return Promise.all(
-      (await listMembers(group, credentials)).map(async (member) => {
+      members.map(async (member) => {
         const announced = playerNames.get(member.login.toLowerCase())
         const isSelf = member.login.toLowerCase() === profile.account.login.toLowerCase()
         const shared = isSelf

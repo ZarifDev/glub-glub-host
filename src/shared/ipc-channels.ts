@@ -80,6 +80,7 @@ export const IpcChannel = {
   sessionStatus: 'session:status',
   syncStatus: 'sync:status',
   nearbyGroups: 'group:nearby',
+  presence: 'group:presence',
   joinState: 'group:join-state',
   joinRequests: 'group:join-requests',
   updateState: 'update:state',

@@ -173,6 +173,7 @@ function startApp(): void {
   })
   const beacon = new GroupBeacon({
     onNearbyGroups: (groups) => events.send(IpcChannel.nearbyGroups, groups),
+    onPresenceChanged: (presence) => events.send(IpcChannel.presence, presence),
     onJoinRequests: (requests) => {
       events.send(IpcChannel.joinRequests, requests)
       notifyJoinRequests(requests)

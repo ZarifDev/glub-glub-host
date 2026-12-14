@@ -49,12 +49,13 @@ export class WorldLocation {
   /** Switching takes the world along; whatever sat at the destination is set aside, never mistaken for progress. */
   async setModded(repo: WorldRepo, hasMods: boolean): Promise<void> {
     if (Boolean((await this.requireGroup(repo)).hasMods) === hasMods) return
-    const previous = await this.resolveWorldDir(repo)
+    // A PC with no Minecraft folder has no world there to take along.
+    const previous = (await this.findSavesDirOf(repo)) ? await this.resolveWorldDir(repo) : undefined
     await this.setHasMods(repo, hasMods)
     try {
       const next = await this.resolveWorldDir(repo)
       if (await pathExists(next)) await moveFolder(next, `${next} (antigo ${Date.now()})`)
-      if (await pathExists(previous)) await moveFolder(previous, next)
+      if (previous && (await pathExists(previous))) await moveFolder(previous, next)
     } catch (error) {
       // Left switched, the next sync would take the empty destination for the world.
       await this.setHasMods(repo, !hasMods)

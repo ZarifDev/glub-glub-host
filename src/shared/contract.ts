@@ -421,6 +421,8 @@ export interface GlubGlubHostApi {
   onStatus(listener: (status: SessionStatus) => void): () => void
   onSyncStatus(listener: (status: SyncStatus) => void): () => void
   onNearbyGroups(listener: (groups: NearbyGroup[]) => void): () => void
+  /** Changes whenever who is online may have. */
+  onPresence(listener: (presence: string) => void): () => void
   onJoinState(listener: (state: JoinState) => void): () => void
   onJoinRequests(listener: (requests: JoinRequest[]) => void): () => void
   onUpdate(listener: (state: UpdateState) => void): () => void

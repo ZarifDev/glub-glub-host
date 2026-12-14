@@ -18,6 +18,8 @@ export interface GroupBeaconDeps {
   onNearbyGroups(groups: NearbyGroup[]): void
   onJoinRequests(requests: JoinRequest[]): void
   onJoinDeclined(repo: WorldRepo): void
+  /** Changes when a member's app shows up, leaves or takes another name. */
+  onPresenceChanged?(presence: string): void
 }
 
 interface PendingJoinRequest {
@@ -41,6 +43,7 @@ export class GroupBeacon {
   private pendingRequest?: PendingJoinRequest
   private lastNearbyGroups = ''
   private lastJoinRequests = ''
+  private lastPresence = ''
 
   constructor(private readonly deps: GroupBeaconDeps) {}
 
@@ -168,6 +171,7 @@ export class GroupBeacon {
     if (!message || message.senderId === this.senderId) return
     if (message.kind === 'announce') {
       const { radminNetwork, playerName, isOwner, login, loginsInGame } = message
+      const isNewSender = !this.announcements.get(message.senderId)
       this.announcements.set(message.senderId, {
         repo: messageRepo(message),
         radminNetwork,
@@ -177,6 +181,8 @@ export class GroupBeacon {
         loginsInGame,
         address: sender.address
       })
+      // Answered at once, so an app just opened does not wait for the next round to see who is here.
+      if (isNewSender) this.repeatActive()
     }
     if (message.kind === 'join-request') this.receiveJoinRequest(message)
     if (message.kind === 'join-answer') this.receiveJoinAnswer(message)
@@ -204,6 +210,12 @@ export class GroupBeacon {
   }
 
   private publishChanges(): void {
+    const members = this.announcements.values().map(({ repo, login, playerName }) => [repo.owner, repo.name, login, playerName].join('/'))
+    const presence = members.sort().join()
+    if (presence !== this.lastPresence) {
+      this.lastPresence = presence
+      this.deps.onPresenceChanged?.(presence)
+    }
     const nearbyGroups = summarizeNearbyGroups(this.announcements.values())
     const nearbyKey = JSON.stringify(nearbyGroups)
     if (nearbyKey !== this.lastNearbyGroups) {

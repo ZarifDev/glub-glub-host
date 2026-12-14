@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import type { HostLock } from '../../shared/contract'
 import { HOST_BRIDGE_PORT, type Endpoint, type GuestBridge } from '../bridge/bridge'
 import { MS_PER_MINUTE } from '../../shared/initial-states'
@@ -8,6 +9,8 @@ import { RouteChooser, type Route } from './route-choice'
 
 const POLL_INTERVAL_MS = 15_000
 const BOOT_GRACE_MINUTES = 15
+// How much longer the bridge is waited for once the host has answered directly: a host without it would cost a whole timeout.
+const BRIDGE_PREFERENCE_MS = 1_000
 // One lost ping over Radmin is common; only a second one in a row means the host is out of reach.
 const UNREACHABLE_AFTER_FAILURES = 2
 // A modded server needs minutes to load its mods before the port opens; until it first answers, silence is not a failure.
@@ -115,6 +118,8 @@ export class RemoteHostWatch {
       this.address = undefined
       this.routes = new RouteChooser()
       this.watchingSince = Date.now()
+      // Who hosts is known already, so it is shown before the server is asked anything.
+      if (this.timer) this.deps.onChange({ lock, players: [], isReachable: true, isStarting: false })
     }
     const players = await this.ping(lock)
     const isBooting = !this.address && Date.now() - this.watchingSince < BOOT_GRACE_MS
@@ -130,11 +135,17 @@ export class RemoteHostWatch {
   private async ping(lock: HostLock): Promise<string[]> {
     try {
       // The bridge already takes whatever arrives first, so it is preferred; the rest is for hosts without it.
-      // Asked together, so a host without the bridge costs no extra wait.
-      const [bridged, direct] = await Promise.allSettled([this.bridged(lock), this.routes.find(lock)])
-      const route = bridged.status === 'fulfilled' ? bridged.value : undefined
-      if (!route && direct.status === 'rejected') throw direct.reason
-      const { address, players } = route ?? (direct as PromiseFulfilledResult<Route>).value
+      // Asked together, and a direct answer waits only a moment for the bridge.
+      const bridged = this.bridged(lock)
+      const direct = this.routes.find(lock)
+      const preferred = await Promise.race([
+        bridged,
+        direct.then(
+          () => delay(BRIDGE_PREFERENCE_MS, undefined, { ref: false }),
+          () => bridged
+        )
+      ])
+      const { address, players } = preferred ?? (await direct)
       this.failedPings = 0
       this.address = address
       return players
