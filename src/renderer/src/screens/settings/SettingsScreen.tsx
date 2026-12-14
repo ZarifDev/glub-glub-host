@@ -1,4 +1,4 @@
-import { faFileLines, faFolderOpen, faRightLeft } from '@fortawesome/free-solid-svg-icons'
+import { faFileLines, faFolderOpen, faRightLeft, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import type { GitHubAccount, LocalProfile } from '../../../../shared/contract'
 import { MAX_BACKUP_LIMIT, MIN_BACKUP_LIMIT } from '../../../../shared/initial-states'
 import { hostApi } from '../../app/glub-glub-host'
@@ -55,7 +55,15 @@ export function SettingsScreen({ account, profile, isSessionActive, onAccountSwi
           onClick={() => void run(() => hostApi.pickMinecraftFolder())}
         />
       </ListGroup>
-      <ListGroup hasFields>
+      <ListGroup title="Backups" hasFields>
+        <ActionRow
+          label="Pasta dos backups"
+          detail={settings.backupsDir ?? 'Padrão'}
+          icon={faFolderOpen}
+          isDisabled={isBusy}
+          onClick={() => void run(() => hostApi.pickBackupsFolder())}
+        />
+        {settings.backupsDir && <ActionRow label="Usar a pasta padrão" icon={faRotateLeft} isDisabled={isBusy} onClick={() => void run(() => hostApi.resetBackupsFolder())} />}
         <SelectRow
           label="Backups guardados"
           value={String(settings.backupLimit)}

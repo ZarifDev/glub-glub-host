@@ -9,6 +9,7 @@ import { retryDelay } from '../sync/retry-backoff'
 import { hasUnsentWorld } from '../sync/sync-state'
 import { WorldSync } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
+import { backupsDirFor } from './backups-dir'
 import type { WorldLocation } from '../world/world-location'
 import { getServerDir } from './app-paths'
 
@@ -38,7 +39,8 @@ function passOnce(group: Group, account: Account, deps: LoginSyncDeps, signal: A
     playerName: account.profile.playerName,
     listener: NO_PROGRESS,
     resolveWorldDir,
-    readBackupLimit: async () => account.profile.settings.backupLimit
+    readBackupLimit: async () => account.profile.settings.backupLimit,
+    readBackupsDir: async () => backupsDirFor(group, account.profile.settings)
   })
   return runSyncPass(
     {

@@ -36,6 +36,10 @@ export async function changeBackupLimit(profiles: ProfileStore, limit: number): 
   await updateSettings(profiles, { backupLimit: limit })
 }
 
+export async function changeBackupsDir(profiles: ProfileStore, backupsDir: string | undefined): Promise<void> {
+  await updateSettings(profiles, { backupsDir })
+}
+
 const INVALID_INTERVAL_MESSAGE = `Escolha de ${MIN_SYNC_INTERVAL_MINUTES} a ${MAX_SYNC_INTERVAL_MINUTES} min`
 
 const updateSettings = (profiles: ProfileStore, change: Partial<LocalSettings>): Promise<LocalProfile> =>

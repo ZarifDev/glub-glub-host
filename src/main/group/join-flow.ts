@@ -43,6 +43,10 @@ export class JoinFlow {
 
   constructor(private readonly deps: JoinFlowDeps) {}
 
+  get isWaiting(): boolean {
+    return this.run !== undefined
+  }
+
   start(repo: WorldRepo, inviteGroup?: Group): void {
     this.stopRun()
     const run: JoinRun = { repo, inviteGroup, isChecking: false, hasGitHubFailed: false, isOutsideNetwork: false, networkTries: 0, polls: 0, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }

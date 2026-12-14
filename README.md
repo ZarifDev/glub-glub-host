@@ -9,21 +9,25 @@ Jogue o mesmo mundo de Minecraft Java com amigos, sem alugar servidor: quem esti
 Você precisa de Windows 10 ou 11, Minecraft Java e uma conta no GitHub (gratuita).
 
 1. Abra o arquivo baixado. Se o Windows avisar que o editor é desconhecido, clique em **Mais informações** e **Executar assim mesmo**.
-2. No app, clique em **Entrar** e confirme no GitHub o código mostrado.
-3. Se o app pedir o Radmin VPN, clique em **Baixar Radmin**. É ele que liga os PCs do grupo.
+2. No app, clique em **Entrar com GitHub** (ao continuar, você aceita o EULA do Minecraft), depois em **Entrar**, e confirme no GitHub o código mostrado.
+3. Escolha o seu nick do Minecraft.
+4. Se o app pedir o Radmin VPN, clique em **Baixar Radmin**. É ele que liga os PCs do grupo.
 
 ## Montar o grupo
 
+Cada grupo aparece na barra lateral, onde também ficam os botões **Criar** e **Entrar**.
+
 **Se você vai criar:**
 
-1. Clique em **Criar grupo**.
+1. Clique em **Criar** (na primeira vez, **Criar grupo**).
 2. Copie o código de convite e mande aos amigos.
-3. Aceite cada pedido.
 
-**Se você foi convidado:**
+**Se você foi convidado**, clique em **Entrar** e escolha um caminho:
 
-1. Clique em **Entrar com código** e cole o código.
-2. Espere o dono aceitar.
+- **Entrar com código:** cole o código recebido.
+- **Grupo na lista:** se o dono estiver online na rede do Radmin, o grupo aparece na própria tela.
+
+O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Membros**.
 
 ## Jogar
 

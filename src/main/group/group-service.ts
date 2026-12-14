@@ -94,7 +94,8 @@ export interface GroupServiceDeps {
   isSessionActive(): boolean
   resetSyncState(repo: WorldRepo): Promise<void>
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
-  backupsDirOf(repo: WorldRepo): string
+  /** The folder in use first, then any other that still holds backups. */
+  backupsDirsOf(repo: WorldRepo): Promise<string[]>
   /** Closes the session on the group first, since it reads and writes that folder. */
   moveLocalGroup(from: WorldRepo, to: WorldRepo): Promise<void>
 }
@@ -117,7 +118,7 @@ interface PendingUpdate {
 
 export class GroupService {
   private joinFlow?: JoinFlow
-  private isPublishingMods = false
+  isPublishingMods = false
   private readonly publishedProfiles = new Map<string, string>()
   // In order, so an older picture never lands after a newer one.
   private readonly profileQueue = new SerialQueue()
@@ -125,6 +126,11 @@ export class GroupService {
   private readonly modsQueue = new SerialQueue()
 
   constructor(private readonly deps: GroupServiceDeps) {}
+
+  /** A request to join lives only in memory, so closing the app would drop it. */
+  get isJoining(): boolean {
+    return this.joinFlow?.isWaiting ?? false
+  }
 
   /** Keeps the LAN announcement and any pending join in step with the saved profile. */
   applyProfile(profile: LocalProfile, credentials: GitHubCredentials | undefined): void {
@@ -562,7 +568,7 @@ export class GroupService {
     const { credentials, group } = await this.requireActiveGroup()
     const signal = new AbortController().signal
     const [local, remote] = await Promise.all([
-      listLocalBackups(this.deps.backupsDirOf(group)),
+      this.deps.backupsDirsOf(group).then(listLocalBackups),
       listGitHubBackups(GitHubClient.forRepo(group, credentials), signal)
     ])
     return [...local, ...remote].sort((first, second) => (second.createdAt ?? '').localeCompare(first.createdAt ?? ''))
@@ -571,7 +577,7 @@ export class GroupService {
   async deleteLocalBackup(name: string): Promise<void> {
     const group = findActiveGroup(await this.deps.profiles.load())
     if (!group) throw new Error(NO_GROUP_MESSAGE)
-    await deleteLocalBackup(this.deps.backupsDirOf(group), name)
+    await deleteLocalBackup(await this.deps.backupsDirsOf(group), name)
   }
 
   async getGroupInfo(repo?: WorldRepo): Promise<GroupInfo> {

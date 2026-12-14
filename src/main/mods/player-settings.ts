@@ -1,6 +1,6 @@
 import { cp, readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMissingFileError, pathExists, writeJsonAtomic } from '../storage/stored-file'
+import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, writeJsonAtomic } from '../storage/stored-file'
 
 /** Keybinds, video, server list, mod settings, waypoints and maps. Memory and Java stay with each launcher. */
 const PLAYER_ENTRIES = ['options.txt', 'servers.dat', 'config', 'xaero', 'XaeroWaypoints', 'journeymap', 'local']
@@ -40,7 +40,8 @@ async function findSource(gameDirs: string[]): Promise<string | undefined> {
 async function listFiles(root: string, entry: string): Promise<string[]> {
   const stats = await statIfExists(join(root, entry))
   if (!stats) return []
-  if (!stats.isDirectory()) return [entry]
+  // A copy cut short leaves its partial file behind, which must not spread to the other games.
+  if (!stats.isDirectory()) return entry.endsWith(PARTIAL_FILE_SUFFIX) ? [] : [entry]
   const children = await readdir(join(root, entry))
   return (await Promise.all(children.map((child) => listFiles(root, join(entry, child))))).flat()
 }
@@ -54,7 +55,7 @@ async function copyIfDifferent(sourceDir: string, targetDir: string, file: strin
     if ((await readFile(source)).equals(await readFile(target))) return
   }
   if (current) await cp(target, join(targetDir, BACKUP_FOLDER, file))
-  await cp(source, target, { preserveTimestamps: true })
+  await copyFileAtomic(source, target)
 }
 
 /**

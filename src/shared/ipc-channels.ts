@@ -49,6 +49,8 @@ export const IpcChannel = {
   openGroupFolder: 'world:open-folder',
   pickMinecraftFolder: 'settings:pick-minecraft-folder',
   setBackupLimit: 'settings:set-backup-limit',
+  pickBackupsFolder: 'settings:pick-backups-folder',
+  resetBackupsFolder: 'settings:reset-backups-folder',
   joinRadmin: 'radmin:join',
   updateRadmin: 'group:update-radmin',
   addMember: 'group:add-member',

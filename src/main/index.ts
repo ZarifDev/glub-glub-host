@@ -7,6 +7,7 @@ import { detectPlayerName } from './account/detect-player-name'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
+import { backupsDirFor, defaultBackupsDir } from './app/backups-dir'
 import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { findMissingMods } from './mods/missing-mods'
@@ -39,7 +40,7 @@ import { removeRelayMod } from './setup/relay-mod'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
-import { GAME_FOLDERS_RECORD } from './mods/running-games'
+import { GAME_FOLDERS_RECORD, isAnyGameRunning } from './mods/running-games'
 import { findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
 import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
@@ -132,6 +133,7 @@ function startApp(): void {
         resolveWorldDir: () => worldLocation.resolveWorldDir(group),
         carryPlayerData: async () => carryPlayerData(await worldLocation.resolveWorldDir(group), (await readMemberProfiles(group, credentials)).map(({ nick, previousNicks = [] }) => ({ nick, previousNicks }))),
         readBackupLimit: async () => (await readSettings()).backupLimit,
+        readBackupsDir: async () => backupsDirFor(group, await readSettings()),
         readSyncIntervalMs: async () => (await readSettings()).syncIntervalMinutes * MS_PER_MINUTE,
         isAutoSyncEnabled: async () => (await readSettings()).isAutoSyncEnabled,
         ...publishers,
@@ -185,11 +187,16 @@ function startApp(): void {
     isSessionActive: () => sessions.isActive,
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
-    backupsDirOf: (repo) => syncPathsFor(getServerDir(repo)).backups,
+    backupsDirsOf: async (repo) => [...new Set([backupsDirFor(repo, await readSettings()), defaultBackupsDir(repo)])],
     radmin: radminNetworks,
     moveLocalGroup: async (from, to) => {
       sessions.detach()
       await moveServerDir(from, to)
+      const settings = await readSettings()
+      // Its backups in the chosen folder go by the group's name too.
+      if (settings.backupsDir && (await pathExists(backupsDirFor(from, settings)))) {
+        await moveFolder(backupsDirFor(from, settings), backupsDirFor(to, settings)).catch((error: unknown) => console.warn('Backups não renomeados', error))
+      }
       // A game left open in Prism locks its folder, which must not undo the rename.
       await renamePrismInstance(prismDir, from, to).catch((error: unknown) => console.warn('Instância do Prism não renomeada', error))
     }
@@ -199,6 +206,10 @@ function startApp(): void {
     publish: (state) => events.send(IpcChannel.updateState, state),
     // Restarting would also cut a game that reaches its host through the app.
     isHosting: () => sessions.isActive || sessions.isCarryingGame,
+    isAppBusy: () => isAnsweringScreen() || groups.isJoining || groups.isPublishingMods,
+    isWindowOnScreen: () => Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized()),
+    isGameRunning: isAnyGameRunning,
+    beforeRestart: () => restoreServerList(),
     autoInstallMarkPath: getAutoInstallMarkPath()
   })
 
@@ -217,7 +228,7 @@ function startApp(): void {
     sessions.attach(membershipOf(profile, credentials))
   }
 
-  registerIpc({
+  const isAnsweringScreen = registerIpc({
     getWindow: () => mainWindow,
     profiles,
     loginFlow,

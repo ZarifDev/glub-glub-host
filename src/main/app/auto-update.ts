@@ -7,13 +7,20 @@ import { readFileIfExists, writeFileAtomic } from '../storage/stored-file'
 const CHECK_INTERVAL_MS = 5 * 60_000
 // Switching windows back and forth must not turn into a request each time.
 const FOCUS_CHECK_GAP_MS = 30_000
-// An update found this soon after opening restarts the app before anyone is in the middle of something.
+// This soon after opening nobody is in the middle of anything yet, even with the window on screen.
 const STARTUP_INSTALL_MS = 3 * 60_000
 const CHECK_FAILED_MESSAGE = 'Não deu para buscar agora'
 
 export interface AutoUpdateDeps {
   publish(state: UpdateState): void
   isHosting(): boolean
+  /** Something the player asked for is still going on, which a restart would throw away. */
+  isAppBusy(): boolean
+  /** Neither hidden nor minimized: the player may be in the middle of a screen. */
+  isWindowOnScreen(): boolean
+  isGameRunning(): Promise<boolean>
+  /** Undoes what only holds while the app is open, which quitting for the update would leave behind. */
+  beforeRestart(): Promise<void>
   /** Remembers the last version installed by itself. */
   autoInstallMarkPath: string
 }
@@ -33,7 +40,7 @@ export class AutoUpdate {
     autoUpdater.on('update-available', (update) => this.setState({ phase: 'downloading', version: update.version }))
     autoUpdater.on('update-downloaded', (update) => {
       this.setState({ phase: 'ready', version: update.version })
-      this.installAtStartup(update.version).catch((error: unknown) => console.warn('Atualização não instalada sozinha', error))
+      this.tryInstalling()
     })
     autoUpdater.on('error', (error) => {
       console.error('Falha na atualização', error)
@@ -52,16 +59,31 @@ export class AutoUpdate {
   /** Ignored while hosting: quitting now would cut the world upload. */
   install(): void {
     if (this.state.phase !== 'ready' || this.deps.isHosting()) return
-    autoUpdater.quitAndInstall(true, true)
+    this.deps
+      .beforeRestart()
+      .catch((error: unknown) => console.warn('Fechamento antes de atualizar incompleto', error))
+      .finally(() => autoUpdater.quitAndInstall(true, true))
+  }
+
+  private tryInstalling(): void {
+    this.installWhenIdle().catch((error: unknown) => console.warn('Atualização não instalada sozinha', error))
   }
 
   /** Once per version: an install that fails would otherwise restart the app over and over. */
-  private async installAtStartup(version: string): Promise<void> {
-    if (Date.now() - this.startedAt > STARTUP_INSTALL_MS || this.deps.isHosting()) return
+  private async installWhenIdle(): Promise<void> {
+    const { phase, version } = this.state
+    if (phase !== 'ready' || !version || !this.canRestartNow()) return
+    // Restarting puts the window back in front, over whatever is being played. The lookup takes seconds, so the rest is asked again.
+    if ((await this.deps.isGameRunning()) || !this.canRestartNow()) return
     const { autoInstallMarkPath } = this.deps
     if ((await readFileIfExists(autoInstallMarkPath))?.toString('utf8') === version) return
     await writeFileAtomic(autoInstallMarkPath, Buffer.from(version))
     this.install()
+  }
+
+  private canRestartNow(): boolean {
+    const isStartingUp = Date.now() - this.startedAt <= STARTUP_INSTALL_MS
+    return !this.deps.isHosting() && !this.deps.isAppBusy() && (isStartingUp || !this.deps.isWindowOnScreen())
   }
 
   /** True when a newer version exists; it downloads by itself and shows as ready. A dev build never updates. */
@@ -77,6 +99,7 @@ export class AutoUpdate {
   }
 
   private check(): void {
+    if (this.state.phase === 'ready') return this.tryInstalling()
     if (this.state.phase !== 'none') return
     this.checkedAt = Date.now()
     autoUpdater.checkForUpdates().catch((error) => console.error('Falha ao buscar atualização', error))

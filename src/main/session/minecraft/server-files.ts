@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ServerOptions } from '../../../shared/contract'
 import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
-import { readFileIfExists } from '../../storage/stored-file'
+import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
 import { tuneServerCore } from './servercore-tuning'
 
 export const MINECRAFT_PORT = 25565
@@ -61,7 +61,7 @@ export async function prepareServerFiles(serverDir: string, isOnlineMode: boolea
     'online-mode': String(isOnlineMode)
   }
   for (const [key, value] of Object.entries(forced)) properties = withServerProperty(properties, key, value)
-  await writeFile(propertiesPath, properties)
+  await writeFileAtomic(propertiesPath, properties)
   // A speed-up only: the server opens without it.
   await tuneServerCore(serverDir, distances).catch((error: unknown) => console.warn('ServerCore não ajustado', error))
 }

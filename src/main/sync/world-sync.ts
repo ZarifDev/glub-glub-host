@@ -206,6 +206,8 @@ export interface WorldSyncDeps {
   listener: SyncListener
   resolveWorldDir(): Promise<string>
   readBackupLimit(): Promise<number>
+  /** Where the player wants the local backups; the group's own folder without it. */
+  readBackupsDir?(): Promise<string>
 }
 
 export interface WorldInspection {
@@ -298,10 +300,15 @@ export class WorldSync {
   }
 
   async backup(): Promise<void> {
-    try {
-      await backupWorld(await this.deps.resolveWorldDir(), this.paths.backups, new Date(), await this.deps.readBackupLimit())
-    } catch (error) {
-      console.warn('Backup local não feito', error)
+    const chosen = (await this.deps.readBackupsDir?.()) ?? this.paths.backups
+    // A chosen folder can be on a drive that is gone, and the world is about to be replaced.
+    for (const backupsDir of new Set([chosen, this.paths.backups])) {
+      try {
+        await backupWorld(await this.deps.resolveWorldDir(), backupsDir, new Date(), await this.deps.readBackupLimit())
+        return
+      } catch (error) {
+        console.warn('Backup local não feito', backupsDir, error)
+      }
     }
   }
 

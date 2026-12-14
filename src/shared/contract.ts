@@ -236,6 +236,8 @@ export interface SyncStatus {
 export interface LocalSettings {
   savesDir?: string
   backupLimit: number
+  /** Chosen by the player for the local backups. */
+  backupsDir?: string
   isAutoSyncEnabled: boolean
   opensAtLogin: boolean
   /** Snapshot pace while hosting and remote check pace while stopped. */
@@ -405,6 +407,8 @@ export interface GlubGlubHostApi {
   pickWorldFolder(): Promise<string | undefined>
   pickMinecraftFolder(): Promise<void>
   setBackupLimit(limit: number): Promise<void>
+  pickBackupsFolder(): Promise<void>
+  resetBackupsFolder(): Promise<void>
   openGroupFolder(folder: GroupFolder): Promise<void>
   readClipboard(): Promise<string>
   copyText(text: string): Promise<void>

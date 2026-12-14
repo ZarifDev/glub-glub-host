@@ -62,6 +62,7 @@ export interface PlaySessionDeps {
   serverDir: string
   resolveWorldDir(): Promise<string>
   readBackupLimit(): Promise<number>
+  readBackupsDir?(): Promise<string>
   readSyncIntervalMs(): Promise<number>
   isAutoSyncEnabled(): Promise<boolean>
   publishStatus(status: SessionStatus): void
@@ -162,6 +163,7 @@ export class PlaySession {
       serverDir: deps.serverDir,
       resolveWorldDir: deps.resolveWorldDir,
       readBackupLimit: deps.readBackupLimit,
+      readBackupsDir: deps.readBackupsDir,
       playerName: deps.playerName,
       listener: {
         onProgress: (progress) => (this.isWorking ? this.showTransfer({ progress }) : this.autoSync.showProgress(progress)),

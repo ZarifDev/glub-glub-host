@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `R
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Última versão publicada: **0.1.43**. Falta testar com outra pessoa.
+- Última versão publicada: **0.1.44**. Falta testar com outra pessoa.
 
 ## Como funciona
 
@@ -34,6 +34,7 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 | Mods | Lista em `glub-glub-host.json`. Download do Modrinth; o que não está lá vai para a release `mods` do repositório do grupo. Forge ou Fabric. Mods avulsos (`isAdded`) sobrevivem à troca do pack |
 | Pasta com mods | `servers\<dono>\<grupo>\.glub-glub-host\game`: mods, config e `saves` do grupo, usada por um perfil no launcher oficial. Com Prism no PC, há também uma instância `glub-glub-<dono>-<grupo>` com cópia dos mods. Cópias do pack em outros launchers (80% ou mais dos mods) recebem só os mods, sem trocar o loader (`main/mods/launcher-copies.ts`) |
 | Sync | Automática, a cada 2 min por padrão, e antes do mundo atualiza os mods; só sobem arquivos alterados. Conflito vira "Nome (cópia data)" em `saves` |
+| Backups locais | Na pasta do grupo ou, se o jogador escolher em Ajustes, em `Glub Glub Backups/<dono>-<nome>`; os antigos ficam onde estavam. A cópia só ganha o nome final quando está completa |
 
 Dados locais em `%APPDATA%\glub-glub-host`: `profile.json`, `logs\main.log` (erros do app), `runtime\`, `servers\<dono>\<grupo>\`.
 
