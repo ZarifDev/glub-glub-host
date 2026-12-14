@@ -201,6 +201,8 @@ export interface SessionStatus {
   hostAddress?: string
   isHostReachable?: boolean
   isHostStarting?: boolean
+  /** Nobody knows yet whether someone is already hosting, so there is nothing to offer. */
+  isLookingForHost?: boolean
   recovery?: RecoveryAction
 }
 

@@ -138,6 +138,7 @@ interface SendRun {
 
 /** One group's play loop: claim the lock, sync the world, run the server and send the world back. */
 export class PlaySession {
+  private hasLooked = false
   private readonly lease: HostLease
   private readonly worldSync: WorldSync
   private readonly watch: RemoteHostWatch
@@ -627,8 +628,11 @@ export class PlaySession {
 
   private showRemote(view: RemoteHostView | undefined): void {
     if (this.isWorking) return
+    const isFirstLook = !this.hasLooked
+    this.hasLooked = true
     if (view) this.enterRemote(view)
     else if (this.phase === 'remote-host') this.toIdle()
+    else if (isFirstLook && this.phase === 'idle') this.publish('idle')
   }
 
   private enterRemote(view: RemoteHostView): void {

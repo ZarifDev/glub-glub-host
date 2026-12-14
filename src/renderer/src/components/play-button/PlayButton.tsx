@@ -28,6 +28,7 @@ export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onP
   }
   const transferLabel = TRANSFER_LABELS[syncPhase]
   if (transferLabel) return <Button label={transferLabel} icon={faPlay} variant="success" isBusy />
+  if (status.isLookingForHost) return <Button label="Conferindo" icon={faPlay} variant="success" isBusy />
   return (
     <ActionPair
       tone="success"

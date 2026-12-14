@@ -1,5 +1,5 @@
 import type { GitHubAccount, Group, HostingMode, LocalProfile, SessionStatus, SyncStatus } from '../../shared/contract'
-import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS } from '../../shared/initial-states'
+import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS, LOOKING_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase } from '../../shared/session-phases'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { GitHubCredentials } from '../github/client'
@@ -65,7 +65,7 @@ export class SessionController {
     this.session?.close()
     this.session = undefined
     this.sessionKey = key
-    this.publish(IDLE_SESSION_STATUS)
+    this.publish(membership ? LOOKING_SESSION_STATUS : IDLE_SESSION_STATUS)
     this.deps.publishSyncStatus(CHECKING_SYNC_STATUS)
     if (!membership) return
     const session = this.deps.createSession(membership, {

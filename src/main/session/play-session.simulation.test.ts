@@ -447,6 +447,11 @@ afterEach(async () => {
 })
 
 describe('evenings between friends', { timeout: 60_000 }, () => {
+  it('says nobody is hosting only after looking', async () => {
+    const pc = await setUpPc('ana')
+    await pc.until('idle')
+  })
+
   it('passes the world along between two hosts', async () => {
     const ana = await setUpPc('ana', true)
     const bia = await setUpPc('bia')
