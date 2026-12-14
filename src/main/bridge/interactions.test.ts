@@ -83,6 +83,18 @@ describe('bridge interactions', { timeout: 30_000 }, () => {
     await vi.waitFor(() => expect([heard(), isClosed()]).toEqual(['oi expulso', true]))
   })
 
+  it('tells a game being played from a look at the server', async () => {
+    const { guest } = await setUp()
+    const { game, heard } = play(guest.port)
+    game.write('oi')
+    await vi.waitFor(() => expect(heard()).toBe('oi'))
+    expect(guest.isCarryingGame()).toBe(false)
+    await pause(10_500)
+    expect(guest.isCarryingGame()).toBe(true)
+    game.end()
+    await vi.waitFor(() => expect(guest.isCarryingGame()).toBe(false))
+  })
+
   it('closes the game at once when the host stops the server', async () => {
     const { host, guest } = await setUp()
     const { game, heard, isClosed } = play(guest.port)
@@ -137,5 +149,32 @@ describe('bridge interactions', { timeout: 30_000 }, () => {
     friend.game.write('oi')
     await vi.waitFor(() => expect(friend.heard()).toBe('oi'))
     expect(server.total()).toBeGreaterThan(0)
+  })
+})
+
+describe('after this PC stalls', { timeout: 30_000 }, () => {
+  it('keeps the paths it has instead of dialing them all again', async () => {
+    const server = await minecraft()
+    const host = await openHostBridge({ host: LOCAL, port: server.port }, 0, LOCAL)
+    let dials = 0
+    const door = await listening(
+      createServer((near) => {
+        dials++
+        const far = connect(host.port, LOCAL)
+        near.on('error', () => far.destroy()).on('close', () => far.destroy()).pipe(far)
+        far.on('error', () => near.destroy()).on('close', () => near.destroy()).pipe(near)
+      })
+    )
+    const guest = await openGuestBridge(() => [{ host: LOCAL, port: door }], 0)
+    cleanups.push(guest.close, host.close)
+    const { game, heard } = play(guest.port)
+    game.write('oi')
+    await vi.waitFor(() => expect(heard()).toBe('oi'))
+    // Longer than the silence that drops a path, with nothing running meanwhile.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000)
+    await pause(1_500)
+    game.write('voltei')
+    await vi.waitFor(() => expect(heard()).toBe('oivoltei'))
+    expect(dials).toBe(1)
   })
 })

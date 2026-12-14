@@ -1,7 +1,7 @@
 import { app, Menu, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import type { LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
-import { IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
+import { IDLE_SESSION_STATUS, IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
 import { IpcChannel } from '../shared/ipc-channels'
 import { detectPlayerName } from './account/detect-player-name'
 import { LoginFlow } from './account/login-flow'
@@ -81,9 +81,15 @@ function startApp(): void {
   const lanAnnouncer = new LanAnnouncer(MINECRAFT_PORT, findRadminIp)
   const prismDir = join(app.getPath('appData'), 'PrismLauncher')
   const readSettings = async () => (await profiles.load()).settings
+  // What each group's entry goes back to when the address through the app stops working.
+  const directAddresses = new Map<string, string>()
+  let restoreServerList = async (): Promise<void> => {}
   const listGroupServer = async (group: WorldRepo, status: SessionStatus): Promise<void> => {
-    const address = serverAddressOf(status)
+    const key = `${group.owner}/${group.name}`
+    const address = serverAddressOf(status) ?? directAddresses.get(key)
     if (!address) return
+    if (address.startsWith('127.') && status.host) directAddresses.set(key, status.host.radminIp)
+    else directAddresses.delete(key)
     const savesDir = await worldLocation.findSavesDirOf(group)
     // The game keeps the list next to its saves folder.
     const gameDirs = [savesDir && dirname(savesDir), await findPrismGameDir(prismDir, group)].filter((dir): dir is string => Boolean(dir))
@@ -93,6 +99,8 @@ function startApp(): void {
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
     publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),
     createSession: ({ profile, group, account, credentials }, publishers) => {
+      // The session of the group being left no longer answers for the address it listed.
+      restoreServerList().catch((error: unknown) => console.warn('Lista do Multijogador não restaurada', error))
       const mods = new GroupMods({
         repo: group,
         credentials,
@@ -123,6 +131,7 @@ function startApp(): void {
         publishStatus: (status) => {
           publishers.publishStatus(status)
           lanAnnouncer.show(status.phase === 'hosting' ? group.name : undefined)
+          restoreServerList = () => listGroupServer(group, IDLE_SESSION_STATUS)
           listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
         },
         loginAtAddress: (address) => beacon.loginAtAddress(group, address),
@@ -181,7 +190,8 @@ function startApp(): void {
 
   const autoUpdate = new AutoUpdate({
     publish: (state) => events.send(IpcChannel.updateState, state),
-    isHosting: () => sessions.isActive,
+    // Restarting would also cut a game that reaches its host through the app.
+    isHosting: () => sessions.isActive || sessions.isCarryingGame,
     autoInstallMarkPath: getAutoInstallMarkPath()
   })
 
@@ -218,9 +228,13 @@ function startApp(): void {
     window.webContents.on('did-finish-load', () => events.replay())
     window.on('focus', () => autoUpdate.checkOnFocus())
     guardClose(window, {
-      isActive: () => sessions.isActive,
+      // A friend's game may be coming through the app, so closing the window only hides it then too.
+      isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame,
       keepsRunningInBackground: () => isBackgroundSyncOn,
-      stop: () => sessions.shutdown(),
+      stop: async () => {
+        await restoreServerList().catch((error: unknown) => console.warn('Lista do Multijogador não restaurada', error))
+        await sessions.shutdown()
+      },
       // Not through `events`, which would replay it on a reload.
       onHidden: () => window.webContents.send(IpcChannel.windowHidden)
     })

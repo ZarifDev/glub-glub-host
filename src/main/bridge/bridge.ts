@@ -14,6 +14,8 @@ const LINK_ID_BYTES = 16
 const REDIAL_MS = 250
 // The host knows a friend by the Radmin address, so a path through a third party is opened a moment later.
 const DIRECT_HEAD_START_MS = 500
+// A look at the server lasts an instant; a connection older than this is somebody playing.
+const PLAYING_AFTER_MS = 10_000
 // Windows alone keeps trying a dead address for over 20 s, long after it may be back.
 const CONNECT_TIMEOUT_MS = 3_000
 // A path that never says which connection it belongs to is not from the bridge.
@@ -29,6 +31,10 @@ export interface Endpoint {
 export interface Bridge {
   port: number
   close(): void
+}
+
+export interface GuestBridge extends Bridge {
+  isCarryingGame(): boolean
 }
 
 export interface HostBridge extends Bridge {
@@ -55,8 +61,9 @@ function listen(server: Server, links: Set<MultipathLink>, host: string, port: n
 const dial = ({ host, port }: Endpoint, localAddress?: string): Socket => connect({ host, port, localAddress }).setNoDelay(true)
 
 /** On the joining PC: the game connects here, and every path to the host is kept open underneath. */
-export function openGuestBridge(paths: () => (Endpoint | undefined)[], port = GUEST_BRIDGE_PORT): Promise<Bridge> {
+export function openGuestBridge(paths: () => (Endpoint | undefined)[], port = GUEST_BRIDGE_PORT): Promise<GuestBridge> {
   const links = new Set<MultipathLink>()
+  const startTimes = new Map<MultipathLink, number>()
   const server = createServer((game) => {
     const id = randomBytes(LINK_ID_BYTES)
     const startedAt = Date.now()
@@ -64,8 +71,10 @@ export function openGuestBridge(paths: () => (Endpoint | undefined)[], port = GU
     const link = new MultipathLink(game.setNoDelay(true), () => {
       clearInterval(redial)
       links.delete(link)
+      startTimes.delete(link)
     })
     links.add(link)
+    startTimes.set(link, startedAt)
     // Every address not yet connected is dialed, so one that changes is joined while the old one still works.
     const connectPaths = (): void => {
       for (const endpoint of paths()) {
@@ -88,7 +97,9 @@ export function openGuestBridge(paths: () => (Endpoint | undefined)[], port = GU
     const redial = setInterval(connectPaths, REDIAL_MS).unref()
     connectPaths()
   })
-  return listen(server, links, '127.0.0.1', port).catch(() => listen(server, links, '127.0.0.1', 0))
+  return listen(server, links, '127.0.0.1', port)
+    .catch(() => listen(server, links, '127.0.0.1', 0))
+    .then((bridge) => ({ ...bridge, isCarryingGame: () => [...startTimes.values()].some((startedAt) => Date.now() - startedAt > PLAYING_AFTER_MS) }))
 }
 
 /** On the host PC: paths naming the same connection join into one towards the Minecraft server. */

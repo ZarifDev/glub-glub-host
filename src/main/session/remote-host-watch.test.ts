@@ -43,7 +43,7 @@ describe('RemoteHostWatch', () => {
     watch = new RemoteHostWatch({
       lease: { findRemoteHost: async () => lock },
       onChange: (view) => views.push(view),
-      openBridge: async () => ({ port: 25570, close: () => undefined })
+      openBridge: async () => ({ port: 25570, close: () => undefined, isCarryingGame: () => false })
     })
     let isHostOld = false
     ping.mockImplementation(async (address: string) => {

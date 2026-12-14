@@ -108,6 +108,7 @@ const missingModsMessage = (mods: string[]): string => {
   return `Faltam mods: ${names}. Abra o Glub Glub Host, espere baixar e reabra o jogo.`
 }
 const SNAPSHOT_TICK_MS = MIN_SYNC_INTERVAL_MINUTES * MS_PER_MINUTE
+const TUNNEL_FAREWELL_MS = 2_000
 
 interface HostingRun {
   server: HostedServer
@@ -193,6 +194,11 @@ export class PlaySession {
     this.deps.shareLoginsInGame(() => this.hostedLogins())
     this.watch.start()
     this.autoSync.start()
+  }
+
+  /** This PC's game is playing on another host through the app. */
+  get isCarryingGame(): boolean {
+    return this.watch.isCarryingGame
   }
 
   close(): void {
@@ -384,8 +390,9 @@ export class PlaySession {
       return {
         port: bridge.port,
         close: () => {
-          tunnel.close()
           bridge.close()
+          // The goodbye still has to cross the tunnel, or a friend on it alone is left waiting.
+          setTimeout(tunnel.close, TUNNEL_FAREWELL_MS).unref()
         }
       }
     } catch (error) {

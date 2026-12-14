@@ -34,6 +34,8 @@ export function membershipOf(profile: LocalProfile, credentials: GitHubCredentia
 const membershipKey = ({ profile, group, account, credentials }: Membership): string =>
   [group.owner, group.name, account.login, profile.playerName, credentials.token].join('\n')
 
+const THROUGH_APP_PREFIX = '127.'
+
 /** Keeps one play session for the current group, account and player name. */
 export class SessionController {
   private session?: PlaySession
@@ -45,6 +47,15 @@ export class SessionController {
   /** Also true while a session works in the background, such as resuming an unsent world. */
   get isActive(): boolean {
     return isActivePhase(this.status.phase) || Boolean(this.session?.isBusy)
+  }
+
+  /** The game reaches the host through this app, so closing it would cut the way in. */
+  get isJoinedThroughApp(): boolean {
+    return this.status.phase === 'remote-host' && Boolean(this.status.hostAddress?.startsWith(THROUGH_APP_PREFIX))
+  }
+
+  get isCarryingGame(): boolean {
+    return this.session?.isCarryingGame ?? false
   }
 
   attach(membership: Membership | undefined): void {

@@ -1,5 +1,5 @@
 import type { HostLock } from '../../shared/contract'
-import { HOST_BRIDGE_PORT, type Bridge, type Endpoint } from '../bridge/bridge'
+import { HOST_BRIDGE_PORT, type Endpoint, type GuestBridge } from '../bridge/bridge'
 import { MS_PER_MINUTE } from '../../shared/initial-states'
 import { isUploadLock } from '../../shared/host-lock'
 import type { HostLease } from './host-lease'
@@ -27,7 +27,7 @@ export interface RemoteHostWatchDeps {
   lease: Pick<HostLease, 'findRemoteHost'>
   onChange(view: RemoteHostView | undefined): void
   /** Lets a game survive a dropped connection to the host. */
-  openBridge?(paths: () => (Endpoint | undefined)[]): Promise<Bridge>
+  openBridge?(paths: () => (Endpoint | undefined)[]): Promise<GuestBridge>
 }
 
 /** Shows who hosts while this app is not hosting itself, from app start until the user opens the server. */
@@ -39,7 +39,8 @@ export class RemoteHostWatch {
   private address?: string
   private routes = new RouteChooser()
   private watchingSince = Date.now()
-  private bridge?: Promise<Bridge | undefined>
+  private bridge?: Promise<GuestBridge | undefined>
+  private opened?: GuestBridge
   private bridgedLock?: HostLock
 
   constructor(private readonly deps: RemoteHostWatchDeps) {}
@@ -60,6 +61,11 @@ export class RemoteHostWatch {
     this.stop()
     void this.bridge?.then((bridge) => bridge?.close())
     this.bridge = undefined
+    this.opened = undefined
+  }
+
+  get isCarryingGame(): boolean {
+    return this.opened?.isCarryingGame() ?? false
   }
 
   /** The bridge's address when the host answers through it; an older host has none and is joined directly. */
@@ -73,6 +79,7 @@ export class RemoteHostWatch {
     })
     const bridge = await this.bridge
     if (!bridge) return undefined
+    this.opened = bridge
     try {
       const players = await fetchOnlinePlayers('127.0.0.1', bridge.port)
       return { address: `127.0.0.1:${bridge.port}`, players }

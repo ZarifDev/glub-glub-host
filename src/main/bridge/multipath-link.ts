@@ -56,6 +56,7 @@ export class MultipathLink {
   private isClosed = false
   private abandonment?: NodeJS.Timeout
   private receipt?: NodeJS.Timeout
+  private beatAt = Date.now()
   private readonly heartbeat: NodeJS.Timeout
 
   constructor(
@@ -143,8 +144,12 @@ export class MultipathLink {
   }
 
   private beat(): void {
+    // After this app itself stalled or the PC slept, what the paths brought is still unread: not their silence.
+    const isLate = Date.now() - this.beatAt > 2 * HEARTBEAT_MS
+    this.beatAt = Date.now()
     for (const [path, state] of this.paths) {
-      if (Date.now() - state.heardAt > SILENT_PATH_MS) path.destroy()
+      if (isLate) state.heardAt = this.beatAt
+      if (this.beatAt - state.heardAt > SILENT_PATH_MS) path.destroy()
       else path.write(frame(RECEIVED_FRAME, this.received))
     }
   }
