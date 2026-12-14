@@ -52,7 +52,7 @@ describe('RemoteHostWatch', () => {
     })
     watch.start()
     await pollFor(0.1)
-    expect(lastView().address).toBe('127.0.0.1:25570')
+    expect(lastView().address).toBe('localhost:25570')
     isHostOld = true
     await pollFor(0.3)
     expect(lastView().address).toBe(lock.radminIp)

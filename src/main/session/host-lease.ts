@@ -26,7 +26,7 @@ export interface StoredLock {
   sha: string
 }
 
-export type LockFields = Pick<HostLock, 'playerName' | 'radminIp' | 'relayAddress' | 'tunnel' | 'hasUnsentWorld'>
+export type LockFields = Pick<HostLock, 'playerName' | 'radminIp' | 'relayAddress' | 'tunnel' | 'hasBridge' | 'hasUnsentWorld'>
 
 export type ClaimResult = { kind: 'claimed' } | { kind: 'taken'; lock: HostLock }
 
@@ -81,7 +81,7 @@ export class HostLease {
   private held?: StoredLock & { lock: HostLock }
   private heartbeat?: NodeJS.Timeout
   /** Kept apart so a write GitHub refused is made again at the next heartbeat. */
-  private addresses: Pick<HostLock, 'relayAddress' | 'tunnel'> = {}
+  private addresses: Pick<HostLock, 'relayAddress' | 'tunnel' | 'hasBridge'> = {}
 
   constructor(private readonly deps: HostLeaseDeps) {}
 
@@ -155,7 +155,7 @@ export class HostLease {
   }
 
   /** Spare ways to this server, known only after it opens. */
-  announce(addresses: Pick<HostLock, 'relayAddress' | 'tunnel'>): Promise<boolean> {
+  announce(addresses: Pick<HostLock, 'relayAddress' | 'tunnel' | 'hasBridge'>): Promise<boolean> {
     this.addresses = { ...this.addresses, ...addresses }
     return this.queue.run(() => this.rewrite({}))
   }

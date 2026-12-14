@@ -6,8 +6,12 @@ import { sourceAddressFor } from './peer-address'
 import { createBridgeKey, seal } from './sealed-stream'
 
 export const HOST_BRIDGE_PORT = 25566
-// The same on every start, so the entry in the game's server list stays valid.
-const GUEST_BRIDGE_PORT = 25570
+// The game's own port, so a friend's entry reads `localhost` like the host's: maps and bookmarks are kept by address.
+export const GUEST_BRIDGE_PORT = 25565
+// For a PC where something else holds that port.
+const SPARE_BRIDGE_PORT = 25570
+// Java may try either for `localhost`.
+const LOOPBACKS = ['127.0.0.1', '::1']
 
 // A new path says first which connection it belongs to.
 const LINK_ID_BYTES = 16
@@ -60,11 +64,40 @@ function listen(server: Server, links: Set<MultipathLink>, host: string, port: n
 
 const dial = ({ host, port }: Endpoint, localAddress?: string): Socket => connect({ host, port, localAddress }).setNoDelay(true)
 
-/** On the joining PC: the game connects here, and every path to the host is kept open underneath. */
-export function openGuestBridge(paths: () => (Endpoint | undefined)[], port = GUEST_BRIDGE_PORT): Promise<GuestBridge> {
+/**
+ * On the joining PC: the game connects here, and every path to the host is kept open underneath. A host
+ * without a bridge of its own is named by `direct`, and the connection is only passed along to it.
+ */
+export async function openGuestBridge(
+  paths: () => (Endpoint | undefined)[],
+  port = GUEST_BRIDGE_PORT,
+  direct: () => Endpoint | undefined = () => undefined
+): Promise<GuestBridge> {
   const links = new Set<MultipathLink>()
-  const startTimes = new Map<MultipathLink, number>()
-  const server = createServer((game) => {
+  const passing = new Set<Socket>()
+  const startTimes = new Map<object, number>()
+
+  const passAlong = (game: Socket, target: Endpoint): void => {
+    const server = dial(target)
+    startTimes.set(game, Date.now())
+    passing.add(game)
+    for (const [from, to] of [
+      [game, server],
+      [server, game]
+    ]) {
+      from.on('error', () => from.destroy())
+      from.on('close', () => to.destroy())
+      from.pipe(to)
+    }
+    game.once('close', () => {
+      startTimes.delete(game)
+      passing.delete(game)
+    })
+  }
+
+  const accept = (game: Socket): void => {
+    const target = direct()
+    if (target) return passAlong(game.setNoDelay(true), target)
     const id = randomBytes(LINK_ID_BYTES)
     const startedAt = Date.now()
     const dialed = new Set<string>()
@@ -96,10 +129,28 @@ export function openGuestBridge(paths: () => (Endpoint | undefined)[], port = GU
     }
     const redial = setInterval(connectPaths, REDIAL_MS).unref()
     connectPaths()
-  })
-  return listen(server, links, '127.0.0.1', port)
-    .catch(() => listen(server, links, '127.0.0.1', 0))
-    .then((bridge) => ({ ...bridge, isCarryingGame: () => [...startTimes.values()].some((startedAt) => Date.now() - startedAt > PLAYING_AFTER_MS) }))
+  }
+
+  const servers: Bridge[] = []
+  const open = async (at: number): Promise<number> => {
+    const main = await listen(createServer(accept), links, LOOPBACKS[0], at)
+    servers.push(main)
+    // A PC without IPv6 has only the first.
+    await listen(createServer(accept), links, LOOPBACKS[1], main.port).then(
+      (other) => servers.push(other),
+      () => undefined
+    )
+    return main.port
+  }
+  const bound = await open(port).catch(() => open(port === GUEST_BRIDGE_PORT ? SPARE_BRIDGE_PORT : 0).catch(() => open(0)))
+  return {
+    port: bound,
+    close: () => {
+      for (const server of servers) server.close()
+      for (const game of passing) game.destroy()
+    },
+    isCarryingGame: () => [...startTimes.values()].some((startedAt) => Date.now() - startedAt > PLAYING_AFTER_MS)
+  }
 }
 
 /** On the host PC: paths naming the same connection join into one towards the Minecraft server. */

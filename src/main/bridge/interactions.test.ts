@@ -191,3 +191,31 @@ describe('a host whose bridge port is taken', () => {
     await vi.waitFor(() => expect(heard()).toBe('oi'), { timeout: 4_000 })
   })
 })
+
+describe('one address for everyone', () => {
+  it('passes a friend straight to a host that has no bridge, by either name of this PC', async () => {
+    const server = await minecraft()
+    const guest = await openGuestBridge(
+      () => [],
+      0,
+      () => ({ host: LOCAL, port: server.port })
+    )
+    cleanups.push(guest.close)
+    for (const name of ['127.0.0.1', '::1']) {
+      const game = connect(guest.port, name)
+      cleanups.push(() => game.destroy())
+      let heard = ''
+      game.on('data', (bytes: Buffer) => (heard += bytes))
+      game.write('oi')
+      await vi.waitFor(() => expect(heard).toBe('oi'))
+    }
+  })
+
+  it('frees the port as soon as it is closed, for this PC own server to take it', async () => {
+    const first = await openGuestBridge(() => [], 0)
+    first.close()
+    const own = createServer()
+    await new Promise<void>((resolve, reject) => own.once('error', reject).listen(first.port, '0.0.0.0', resolve))
+    own.close()
+  })
+})

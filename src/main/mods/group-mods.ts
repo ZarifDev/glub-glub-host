@@ -18,6 +18,8 @@ import { findPackCopies, findWholeCopies, syncPackCopy } from './launcher-copies
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { sharePlayerSettings } from './player-settings'
+import { unifyServerData } from './server-data'
+import { listedNameOf } from '../session/minecraft/server-list'
 import { removeLanFiles } from '../session/lan/lan-world'
 import { removeWorldLinks } from '../session/lan/lan-world-links'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
@@ -113,7 +115,10 @@ export class GroupMods {
   /** Keybinds and the like follow the player from one launcher to another. */
   private async shareSettings(gameDirs: string[]): Promise<void> {
     try {
-      if (!(await isAnyGameRunning())) await sharePlayerSettings(gameDirs)
+      if (await isAnyGameRunning()) return
+      // Before the copy between launchers, so what is copied is already whole.
+      await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => console.warn('Mapas e itens salvos não juntados', error))
+      await sharePlayerSettings(gameDirs)
     } catch (error) {
       console.warn('Ajustes de jogo não copiados entre os launchers', error)
     }

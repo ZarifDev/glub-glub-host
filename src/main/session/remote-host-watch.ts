@@ -5,6 +5,7 @@ import { MS_PER_MINUTE } from '../../shared/initial-states'
 import { isUploadLock } from '../../shared/host-lock'
 import type { HostLease } from './host-lease'
 import { fetchOnlinePlayers } from './minecraft/server-list-ping'
+import { MINECRAFT_PORT } from './minecraft/server-files'
 import { RouteChooser, type Route } from './route-choice'
 
 const POLL_INTERVAL_MS = 15_000
@@ -30,7 +31,7 @@ export interface RemoteHostWatchDeps {
   lease: Pick<HostLease, 'findRemoteHost'>
   onChange(view: RemoteHostView | undefined): void
   /** Lets a game survive a dropped connection to the host. */
-  openBridge?(paths: () => (Endpoint | undefined)[]): Promise<GuestBridge>
+  openBridge?(paths: () => (Endpoint | undefined)[], direct: () => Endpoint | undefined): Promise<GuestBridge>
 }
 
 /** Shows who hosts while this app is not hosting itself, from app start until the user opens the server. */
@@ -62,9 +63,15 @@ export class RemoteHostWatch {
   /** Stops watching and lets go of the bridge, which otherwise outlives a pause: a game may be using it. */
   dispose(): void {
     this.stop()
-    void this.bridge?.then((bridge) => bridge?.close())
+    void this.release()
+  }
+
+  /** Frees the game's port, which this PC's own server is about to take. */
+  async release(): Promise<void> {
+    const bridge = this.bridge
     this.bridge = undefined
     this.opened = undefined
+    ;(await bridge)?.close()
   }
 
   get isCarryingGame(): boolean {
@@ -73,8 +80,14 @@ export class RemoteHostWatch {
 
   /** The bridge's address when the host answers through it; an older host has none and is joined directly. */
   private async bridged(lock: HostLock): Promise<Route | undefined> {
+    // A look that was still under way when this PC began hosting must not take the port back.
+    if (!this.timer) return undefined
     this.bridgedLock = lock
-    this.bridge ??= this.deps.openBridge?.(() => [{ host: this.bridgedLock!.radminIp, port: HOST_BRIDGE_PORT }, this.bridgedLock!.tunnel]).catch((error: unknown) => {
+    this.bridge ??= this.deps.openBridge?.(
+      () => [{ host: this.bridgedLock!.radminIp, port: HOST_BRIDGE_PORT }, this.bridgedLock!.tunnel],
+      // A tunnel only exists on a bridge, even from a host that does not say it has one.
+      () => (this.bridgedLock!.hasBridge || this.bridgedLock!.tunnel ? undefined : { host: this.bridgedLock!.radminIp, port: MINECRAFT_PORT })
+    ).catch((error: unknown) => {
       console.warn('Ponte não aberta, entrada direta', error)
       // Tried again on the next look.
       this.bridge = undefined
@@ -85,7 +98,8 @@ export class RemoteHostWatch {
     this.opened = bridge
     try {
       const players = await fetchOnlinePlayers('127.0.0.1', bridge.port)
-      return { address: `127.0.0.1:${bridge.port}`, players }
+      // The port is left out when it is the game's own, so the address is the same text everyone has.
+      return { address: bridge.port === MINECRAFT_PORT ? 'localhost' : `localhost:${bridge.port}`, players }
     } catch {
       return undefined
     }

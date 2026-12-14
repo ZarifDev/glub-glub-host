@@ -34,7 +34,7 @@ export function membershipOf(profile: LocalProfile, credentials: GitHubCredentia
 const membershipKey = ({ profile, group, account, credentials }: Membership): string =>
   [group.owner, group.name, account.login, profile.playerName, credentials.token].join('\n')
 
-const THROUGH_APP_PREFIX = '127.'
+const THROUGH_APP_PREFIX = 'localhost'
 
 /** Keeps one play session for the current group, account and player name. */
 export class SessionController {

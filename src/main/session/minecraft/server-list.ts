@@ -12,7 +12,7 @@ export const SERVER_LIST_FILE = 'servers.dat'
 const GAME_FOLDER_MARKS = [SERVER_LIST_FILE, 'options.txt', MODS_FOLDER]
 const OWN_SERVER_ADDRESS = 'localhost'
 // This PC, the app or the relay: it dies with the hosting that gave it.
-const SPARE_ADDRESS = /^localhost$|^127\.|\.e4mc\.link(:\d+)?$/
+const SPARE_ADDRESS = /^localhost(:\d+)?$|^127\.|\.e4mc\.link(:\d+)?$/
 const TAG_LIST = 9
 const LIST_TAG = 'servers'
 const NAME_TAG = 'name'

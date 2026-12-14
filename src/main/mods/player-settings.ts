@@ -1,9 +1,11 @@
 import { cp, readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, writeJsonAtomic } from '../storage/stored-file'
 
 /** Keybinds, video, server list, mod settings, waypoints and maps. Memory and Java stay with each launcher. */
 const PLAYER_ENTRIES = ['options.txt', 'servers.dat', 'config', 'xaero', 'XaeroWaypoints', 'journeymap', 'local']
+// What the player collects while playing: an older copy never goes over a newer one.
+const COLLECTED_ENTRIES = ['xaero', 'XaeroWaypoints', 'journeymap', 'local', join('config', 'jei', 'world')]
 // Written only while the game runs, so its date is when that folder was last played.
 const LAST_PLAY_FILE = join('logs', 'latest.log')
 const SHARED_MARK = 'glub-glub-settings.json'
@@ -54,7 +56,12 @@ async function copyIfDifferent(sourceDir: string, targetDir: string, file: strin
     if (Math.abs(current.mtimeMs - wanted.mtimeMs) <= DATE_TOLERANCE_MS) return
     if ((await readFile(source)).equals(await readFile(target))) return
   }
-  if (current) await cp(target, join(targetDir, BACKUP_FOLDER, file))
+  if (current && current.mtimeMs > wanted.mtimeMs && COLLECTED_ENTRIES.some((entry) => file.startsWith(entry + sep))) return
+  if (current) {
+    // Never over an earlier one, which may be the only copy of what the player had.
+    const kept = join(targetDir, BACKUP_FOLDER, file)
+    await cp(target, (await statIfExists(kept)) ? `${kept}.${Math.round(current.mtimeMs)}` : kept)
+  }
   await copyFileAtomic(source, target)
 }
 

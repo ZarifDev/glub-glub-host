@@ -172,7 +172,7 @@ export class PlaySession {
         onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_GITHUB_MESSAGE })
       }
     })
-    this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view), openBridge: openGuestBridge })
+    this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view), openBridge: (paths, direct) => openGuestBridge(paths, undefined, direct) })
     this.autoSync = new AutoSync({
       worldSync: this.worldSync,
       lease: this.lease,
@@ -283,6 +283,7 @@ export class PlaySession {
     const claim = await timed('pegar a trava', () => this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld }))
     if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true, isStarting: false })
     this.lease.startHeartbeat(() => this.onLeaseLost())
+    await this.watch.release()
     signal.throwIfAborted()
     await timed('atualizar o mundo', () => this.bringWorldUpToDate(signal))
     const settings = await readJsonIfExists<GroupSettings>(join(this.deps.serverDir, SETTINGS_FILE))
@@ -387,6 +388,7 @@ export class PlaySession {
   private async openBridge(): Promise<Bridge | undefined> {
     try {
       const bridge = await openHostBridge({ host: '127.0.0.1', port: MINECRAFT_PORT })
+      this.lease.announce({ hasBridge: true }).catch((error: unknown) => console.warn('Ponte não publicada', error))
       const tunnel = openPublicTunnel({
         localPort: bridge.sealedPort,
         onAddress: (address) => {

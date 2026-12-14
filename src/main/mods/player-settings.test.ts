@@ -34,3 +34,22 @@ describe('sharePlayerSettings', () => {
     await rm(root, { recursive: true })
   })
 })
+
+describe('what the player collects', () => {
+  it('is never replaced by an older copy, while settings still follow the game played last', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'settings-'))
+    const recent = await gameFolder(root, 'recent', 'my keys', new Date('2026-02-01'))
+    const old = await gameFolder(root, 'old', 'old keys', new Date('2026-01-01'))
+    for (const [folder, points, at] of [[recent, 'poucos', new Date('2026-01-05')], [old, 'muitos', new Date('2026-01-20')]] as const) {
+      await mkdir(join(folder, 'xaero'), { recursive: true })
+      await writeFile(join(folder, 'xaero', 'points.txt'), points)
+      await utimes(join(folder, 'xaero', 'points.txt'), at, at)
+    }
+
+    await sharePlayerSettings([recent, old])
+
+    expect(await optionsOf(old)).toBe('my keys')
+    expect(await readFile(join(old, 'xaero', 'points.txt'), 'utf8')).toBe('muitos')
+    await rm(root, { recursive: true })
+  })
+})

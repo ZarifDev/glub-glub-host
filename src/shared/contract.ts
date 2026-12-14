@@ -102,6 +102,8 @@ export interface HostLock {
   radminIp: string
   /** Public relay of the running server, for whoever has a bad route on Radmin. */
   relayAddress?: string
+  /** The host takes friends through its bridge; without this they are passed straight to the server. */
+  hasBridge?: boolean
   /** Second way to the host through a third party; the key is this hosting's and encrypts that path. */
   tunnel?: { host: string; port: number; key: string }
   heartbeatAt: string
