@@ -4,8 +4,11 @@ import { readFileIfExists } from '../../storage/stored-file'
 
 export const MINECRAFT_PORT = 25565
 
-/** The EULA was accepted in the UI; an empty server-ip listens on every interface, Radmin included. */
-const FORCED_PROPERTIES: Record<string, string> = { 'server-port': String(MINECRAFT_PORT), 'server-ip': '' }
+/**
+ * The EULA was accepted in the UI; an empty server-ip listens on every interface, Radmin included.
+ * The app's own save commands would otherwise fill the chat of every operator.
+ */
+const FORCED_PROPERTIES: Record<string, string> = { 'server-port': String(MINECRAFT_PORT), 'server-ip': '', 'broadcast-console-to-ops': 'false' }
 
 export function withServerProperty(properties: string, key: string, value: string): string {
   const line = `${key}=${value}`

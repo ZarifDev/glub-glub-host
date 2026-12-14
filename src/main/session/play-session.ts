@@ -311,7 +311,7 @@ export class PlaySession {
       isStopRequested: false,
       isLeaseLost: false,
       // Ticks at the shortest interval and asks each time, so a change in the settings applies while hosting.
-      snapshotTimer: setInterval(() => void this.takeSnapshotWhenDue(run), SNAPSHOT_TICK_MS),
+      snapshotTimer: setInterval(() => void this.keepWorldSaved(run), SNAPSHOT_TICK_MS),
       lastSnapshotAt: Date.now() - SNAPSHOT_TICK_MS
     }
     run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
@@ -349,10 +349,10 @@ export class PlaySession {
     })
   }
 
-  private async takeSnapshotWhenDue(run: HostingRun): Promise<void> {
+  private async keepWorldSaved(run: HostingRun): Promise<void> {
     try {
       const intervalMs = await this.deps.readSyncIntervalMs()
-      if (Date.now() - run.lastSnapshotAt < intervalMs - SNAPSHOT_TICK_MS) return
+      if (Date.now() - run.lastSnapshotAt < intervalMs - SNAPSHOT_TICK_MS) return this.saveToDisk(run)
     } catch (error) {
       console.warn('Intervalo da cópia não lido, tenta no próximo minuto', error)
       return
@@ -360,6 +360,11 @@ export class PlaySession {
     if (run.snapshot || this.phase !== 'hosting') return
     run.lastSnapshotAt = Date.now()
     this.takeSnapshot(run)
+  }
+
+  /** The server dies with the app, even when Windows closes a frozen one: whatever is not on disk is lost. */
+  private saveToDisk(run: HostingRun): void {
+    if (!run.snapshot && this.phase === 'hosting') run.server.sendCommand('save-all')
   }
 
   private takeSnapshot(run: HostingRun): void {
