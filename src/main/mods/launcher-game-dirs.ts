@@ -1,5 +1,5 @@
 import { dirname } from 'node:path'
-import { readJsonIfExists } from '../storage/stored-file'
+import { readOwnJson } from '../storage/stored-file'
 import { APP_FOLDER_MARK } from './group-mods'
 import { listLauncherModFolders } from './local-mod-finder'
 
@@ -9,7 +9,7 @@ import { listLauncherModFolders } from './local-mod-finder'
  */
 export async function listLauncherGameDirs(runningRecordPath: string): Promise<string[]> {
   try {
-    const running = (await readJsonIfExists<string[]>(runningRecordPath)) ?? []
+    const running = (await readOwnJson<string[]>(runningRecordPath)) ?? []
     const dirs = [...(await listLauncherModFolders()), ...running].map((modsFolder) => dirname(modsFolder))
     // The app's folders for other groups stay with their own server.
     return dirs.filter((dir) => !dir.toLowerCase().includes(APP_FOLDER_MARK))

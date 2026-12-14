@@ -47,7 +47,7 @@ async function downloadFile(source: string | Request, destination: string, onPro
   })
   await mkdir(dirname(destination), { recursive: true })
   try {
-    await pipeline(Readable.fromWeb(response.body as WebReadableStream), countBytes, createWriteStream(partialPath), { signal })
+    await pipeline(Readable.fromWeb(response.body as WebReadableStream), countBytes, createWriteStream(partialPath, { flush: true }), { signal })
   } catch (error) {
     await rm(partialPath, { force: true })
     throw error

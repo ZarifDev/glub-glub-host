@@ -452,6 +452,20 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     await pc.until('idle')
   })
 
+  it('never sends the group a file emptied by a power cut', async () => {
+    const pc = await setUpPc('ana', true)
+    await hostServer(pc)
+    await stop(pc)
+    const sent = github.read('world/level.dat')
+    await writeFile(join(pc.worldDir, 'level.dat'), Buffer.alloc(64))
+
+    await hostServer(pc)
+    await stop(pc)
+
+    expect(sent).toBeTruthy()
+    expect(github.read('world/level.dat')).toBe(sent)
+  })
+
   it('passes the world along between two hosts', async () => {
     const ana = await setUpPc('ana', true)
     const bia = await setUpPc('bia')

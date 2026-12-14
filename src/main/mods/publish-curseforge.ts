@@ -6,7 +6,7 @@ import type { ModFile, ModPack, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
 import { openReleaseStore } from '../github/release-assets'
 import { runConcurrently } from '../storage/run-concurrently'
-import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { findLatestRelease, modDownloadUrl, modFileName, OVERRIDES_FOLDER, packArchiveUrl, readManifest, type PackManifest, type PackRelease } from './curseforge-pack'
 import { findModSources, type ModSource } from './modrinth'
 import { unzipInto } from './pack-archive'
@@ -42,7 +42,7 @@ type DigestCache = Record<string, ModDigest>
 
 async function readDigestCache(path: string): Promise<DigestCache> {
   try {
-    return (await readJsonIfExists<DigestCache>(path)) ?? {}
+    return (await readOwnJson<DigestCache>(path)) ?? {}
   } catch (error) {
     console.warn('Lista de mods guardada ilegível, refazendo', error)
     return {}

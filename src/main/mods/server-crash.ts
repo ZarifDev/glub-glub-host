@@ -1,6 +1,6 @@
 import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isMissingFileError, readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { isMissingFileError, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
 import { MODS_FOLDER } from './pack-folders'
 
@@ -19,7 +19,7 @@ export function findClientOnlyCulprits(report: string): string[] {
 }
 
 export const readRejectedMods = async (serverDir: string): Promise<string[]> =>
-  (await readJsonIfExists<string[]>(syncPathsFor(serverDir).rejectedMods)) ?? []
+  (await readOwnJson<string[]>(syncPathsFor(serverDir).rejectedMods)) ?? []
 
 async function readReportsSince(serverDir: string, since: number): Promise<string> {
   const folder = join(serverDir, CRASH_REPORTS_FOLDER)

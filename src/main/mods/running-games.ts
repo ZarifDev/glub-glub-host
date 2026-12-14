@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { MODS_FOLDER } from './pack-folders'
 
 const execFileAsync = promisify(execFile)
@@ -37,7 +37,7 @@ export const gameModsFolders = (output: string): string[] =>
  * down, so a folder in no usual place is already up to date the next time, before the game opens.
  */
 export async function listRunningGameFolders(recordPath: string): Promise<string[]> {
-  const known = (await readJsonIfExists<string[]>(recordPath)) ?? []
+  const known = (await readOwnJson<string[]>(recordPath)) ?? []
   if (Date.now() - lastLookup < LOOKUP_INTERVAL_MS) return known
   lastLookup = Date.now()
   try {

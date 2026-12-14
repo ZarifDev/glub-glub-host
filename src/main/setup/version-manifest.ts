@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { RecoverableError } from '../../shared/describe-error'
 import { getRuntimeDir } from '../app/app-paths'
-import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 
 const VERSION_MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
 const MANIFEST_CACHE_FILE = 'version-manifest.json'
@@ -58,7 +58,7 @@ async function loadVersionManifest(): Promise<VersionManifest> {
     await writeJsonAtomic(cachePath, manifest)
     return manifest
   } catch (error) {
-    const cached = await readJsonIfExists<VersionManifest>(cachePath)
+    const cached = await readOwnJson<VersionManifest>(cachePath)
     if (!cached) throw new RecoverableError(MOJANG_OFFLINE_MESSAGE, 'retry', { cause: error })
     console.warn('Lista de versões do cache', error)
     return cached

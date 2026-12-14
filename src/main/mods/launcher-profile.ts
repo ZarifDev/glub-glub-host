@@ -18,7 +18,8 @@ interface LauncherFile {
 export async function saveLauncherProfile(minecraftDir: string, { key, ...profile }: GameProfile): Promise<void> {
   for (const file of LAUNCHER_PROFILE_FILES) {
     const path = join(minecraftDir, file)
-    const launcher = await readJsonIfExists<LauncherFile>(path)
+    // The launcher's own file: left as it is when damaged, and it does not stop the mods.
+    const launcher = await readJsonIfExists<LauncherFile>(path).catch((error: unknown) => console.warn('Perfis do launcher não lidos', error))
     if (!launcher) continue
     const current = launcher.profiles?.[key]
     const isSaved = current?.gameDir === profile.gameDir && current.lastVersionId === profile.lastVersionId && current.name === profile.name

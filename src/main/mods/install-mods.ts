@@ -4,7 +4,7 @@ import type { ModDownload, ModFile, ModPack, WorldRepo } from '../../shared/cont
 import type { GitHubCredentials } from '../github/client'
 import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
-import { pathExists, readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import type { FindLocalMod } from './local-mod-finder'
 import { listArchiveFiles, unzipInto } from './pack-archive'
 import { EXTRA_FOLDERS, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
@@ -70,7 +70,7 @@ export async function installMods(
   assertSafePack(pack)
   const modsDir = join(gameDir, MODS_FOLDER)
   const recordPath = join(gameDir, RECORD_FILE)
-  const record = (await readJsonIfExists<InstalledMods>(recordPath)) ?? { jars: {} }
+  const record = (await readOwnJson<InstalledMods>(recordPath)) ?? { jars: {} }
   await mkdir(modsDir, { recursive: true })
   const wanted = new Set(pack.files.map((file) => file.name))
   const hadMods = Object.keys(record.jars).length > 0
@@ -81,7 +81,8 @@ export async function installMods(
   }
   const missing = []
   for (const file of pack.files) {
-    if (record.jars[file.name] !== file.sha1 || !(await pathExists(join(modsDir, file.name)))) missing.push(file)
+    const path = join(modsDir, file.name)
+    if (record.jars[file.name] !== file.sha1 || !(await pathExists(path)) || (await startsZeroed(path))) missing.push(file)
   }
   const extras = pack.extras && pack.extras.sha1 !== record.extras ? pack.extras : undefined
   const totalBytes = missing.reduce((sum, file) => sum + file.size, extras?.size ?? 0)

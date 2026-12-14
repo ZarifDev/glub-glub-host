@@ -8,7 +8,7 @@ vi.mock('../app/app-paths', () => ({ getRuntimeDir: () => 'runtime' }))
 vi.mock('./java-runtime', () => ({ ensureJava: async () => 'java' }))
 vi.mock('../mods/install-mods', () => ({ copyModsToServer: async () => undefined }))
 vi.mock('../mods/mod-loader', () => ({ ensureServerLoader: async () => [] }))
-vi.mock('../storage/stored-file', () => ({ readJsonIfExists: async () => ({ javaMajorVersion: 17 }), writeJsonAtomic: async () => undefined }))
+vi.mock('../storage/stored-file', () => ({ readOwnJson: async () => ({ javaMajorVersion: 17 }), writeJsonAtomic: async () => undefined }))
 
 const open = (isAutoSwitchEnabled?: boolean) =>
   ensureRuntime(

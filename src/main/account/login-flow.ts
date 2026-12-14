@@ -45,7 +45,14 @@ export class LoginFlow {
   }
 
   async loadCredentials(): Promise<GitHubCredentials | undefined> {
-    const token = await this.deps.tokens.load()
+    let token: string | undefined
+    try {
+      token = await this.deps.tokens.load()
+    } catch (error) {
+      // Damaged, or from another Windows account: signing in again writes a new one.
+      console.warn('Token ilegível, saindo da conta', error)
+      await this.forgetAccount()
+    }
     return token === undefined ? undefined : this.credentialsFor(token)
   }
 

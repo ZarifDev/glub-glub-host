@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { ModPack, WorldRepo } from '../../shared/contract'
 import { moveFolder } from '../world/move-folder'
-import { pathExists, readFileIfExists, readJsonIfExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
+import { pathExists, readFileIfExists, writeFileAtomic, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 
 const PRISM_SETTINGS_FILE = 'prismlauncher.cfg'
 const DEFAULT_INSTANCES_FOLDER = 'instances'
@@ -70,7 +70,7 @@ export async function savePrismInstance(prismDir: string, instance: PrismInstanc
     { uid: 'net.minecraft', version: minecraftVersion, important: true },
     { uid: LOADER_COMPONENTS[pack.loader], version: pack.loaderVersion }
   ]
-  const saved = (await readJsonIfExists<InstanceVersions>(versionsPath))?.components ?? []
+  const saved = (await readOwnJson<InstanceVersions>(versionsPath))?.components ?? []
   // Prism adds its own entries to this file, so it is only rewritten when the game or the loader changes.
   const isCurrent = components.every(({ uid, version }) => saved.some((entry) => entry.uid === uid && entry.version === version))
   if (!isCurrent) await writeJsonAtomic(versionsPath, { formatVersion: 1, components })

@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises'
-import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { pathExists, readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
 import { syncPathsFor } from './sync-paths'
 
 export interface SyncState {
@@ -13,7 +13,9 @@ const UNKNOWN_LOCAL_CHANGES: SyncState = { hasUnsentChanges: true }
 
 export async function loadSyncState(path: string): Promise<SyncState> {
   try {
-    return (await readJsonIfExists<SyncState>(path)) ?? NO_LOCAL_CHANGES
+    const state = await readJsonIfExists<SyncState>(path)
+    // An emptied state is as unreliable as an unreadable one.
+    return state ?? ((await pathExists(path)) ? UNKNOWN_LOCAL_CHANGES : NO_LOCAL_CHANGES)
   } catch (error) {
     console.warn('Estado de sincronização ilegível', error)
     return UNKNOWN_LOCAL_CHANGES

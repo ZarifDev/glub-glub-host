@@ -31,6 +31,7 @@ import { decideSync, type SyncFacts } from './sync-decision'
 import { loadSyncState, saveSyncState, type SyncState } from './sync-state'
 import { findChanged, findRemoved } from './tree-diff'
 import { backupWorld } from './world-backup'
+import { repairFromPrevious } from './damaged-files'
 import { isWorldPath, listLayoutFiles, localPathOf, type WorldLayout } from './world-layout'
 
 const BYTES_PER_MEGABYTE = 1024 * 1024
@@ -233,6 +234,7 @@ export class WorldSync {
   /** Reads the remote tree only when the branch moved or there is no local world, so a quiet check costs one 304. */
   async inspect(signal: AbortSignal): Promise<WorldInspection> {
     const { client } = this.deps
+    await this.repairDamaged(signal)
     const state = await this.readState()
     const head = await readBranchHead(client, WORLD_BRANCH, signal)
     const local = await listLayoutFiles(await this.layout())
@@ -271,6 +273,15 @@ export class WorldSync {
     await this.saveState({ baseCommit: head, hasUnsentChanges: false })
   }
 
+  /** An emptied file is never sent: it would replace the good one for the whole group. */
+  private async repairDamaged(signal: AbortSignal): Promise<void> {
+    const layout = await this.layout()
+    const unrepaired = await repairFromPrevious(await listLayoutFiles(layout), (path) => localPathOf(layout, path))
+    if (unrepaired.size === 0) return
+    const cache = await this.loadCache()
+    await pullFiles(this.deps.client, layout, cache, this.deps.listener, signal, (path) => unrepaired.has(path))
+  }
+
   async markServerStarted(): Promise<void> {
     await this.saveState({ ...(await this.readState()), hasUnsentChanges: true })
   }
@@ -294,6 +305,7 @@ export class WorldSync {
   }
 
   async pushFinal(signal: AbortSignal): Promise<void> {
+    await this.repairDamaged(signal)
     const state = await this.readState()
     const commit = await this.push(await listLayoutFiles(await this.layout()), FINAL_COMMIT_TITLE, state, signal)
     await this.saveState({ baseCommit: commit, hasUnsentChanges: false })

@@ -1,7 +1,7 @@
 import { cp, readdir, rename, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ModFile, ModPack } from '../../shared/contract'
-import { isMissingFileError, readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { isMissingFileError, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { jarEntryReader, readMetadata, type ReadJarEntry } from './server-mods'
 
 // How much of the pack a folder must already hold to be taken for a copy of it.
@@ -63,7 +63,7 @@ async function findClashes(extras: string[], kept: ModFile[], sourceDir: string,
  */
 export async function syncPackCopy(pack: ModPack, sourceDir: string, modsDir: string, readerFor = jarEntryReader): Promise<boolean> {
   const recordPath = join(dirname(modsDir), PLACED_RECORD)
-  const placed = (await readJsonIfExists<string[]>(recordPath)) ?? []
+  const placed = (await readOwnJson<string[]>(recordPath)) ?? []
   const wanted = new Set(pack.files.map((file) => file.name))
   const incoming = []
   for (const file of pack.files) if (!(await isSameSize(join(modsDir, file.name), file))) incoming.push(file)

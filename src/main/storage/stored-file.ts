@@ -1,5 +1,5 @@
-import { access, cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { access, cp, mkdir, open, readFile, rename, writeFile } from 'node:fs/promises'
+import { basename, dirname } from 'node:path'
 
 export const PARTIAL_FILE_SUFFIX = '.partial'
 
@@ -41,9 +41,50 @@ export async function copyFileAtomic(source: string, target: string): Promise<vo
   await rename(partialPath, target)
 }
 
+const DAMAGED_FILE_SUFFIX = '.damaged'
+
+class DamagedFileError extends Error {
+  constructor(path: string, cause: unknown) {
+    super(`Arquivo estragado: ${basename(path)}`, { cause })
+  }
+}
+
+/** Nothing but zeros, or nothing at all: what a power cut leaves of a file. */
+export const isZeroed = (content: Buffer): boolean => content.every((byte) => byte === 0)
+
+/** Only the start is read, which tells without loading a large file. */
+export async function startsZeroed(path: string): Promise<boolean> {
+  const file = await open(path)
+  try {
+    const head = Buffer.alloc(4)
+    const { bytesRead } = await file.read(head, 0, head.length, 0)
+    return isZeroed(head.subarray(0, bytesRead))
+  } finally {
+    await file.close()
+  }
+}
+
+/** For the app's own files, which it can write again: a damaged one is set aside instead of stopping the app for good. */
+export async function readOwnJson<T>(path: string): Promise<T | undefined> {
+  try {
+    return await readJsonIfExists<T>(path)
+  } catch (error) {
+    if (!(error instanceof DamagedFileError)) throw error
+    console.warn('Arquivo estragado, guardado à parte', path, error)
+    await rename(path, path + DAMAGED_FILE_SUFFIX)
+    return undefined
+  }
+}
+
+/** A file holding only zeros, as a power cut leaves behind, has nothing to keep and counts as absent. */
 export async function readJsonIfExists<T>(path: string): Promise<T | undefined> {
-  const content = await readFileIfExists(path)
-  return content === undefined ? undefined : (JSON.parse(content.toString('utf8')) as T)
+  const text = (await readFileIfExists(path))?.toString('utf8').replaceAll('\0', '').trim()
+  if (!text) return undefined
+  try {
+    return JSON.parse(text) as T
+  } catch (error) {
+    throw new DamagedFileError(path, error)
+  }
 }
 
 export const writeJsonAtomic = (path: string, value: unknown): Promise<void> =>

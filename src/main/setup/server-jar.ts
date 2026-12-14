@@ -3,7 +3,7 @@ import type { GroupSettings, RuntimePaths, TransferProgress } from '../../shared
 import { getRuntimeDir } from '../app/app-paths'
 import { copyModsToServer } from '../mods/install-mods'
 import { ensureServerLoader } from '../mods/mod-loader'
-import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
 import { downloadVerified, hashFile, type ProgressListener } from './download-file'
 import { ensureJava } from './java-runtime'
@@ -30,7 +30,7 @@ const serverJarPath = (minecraftVersion: string): string => join(getRuntimeDir()
 /** A published release never changes, so it is asked of Mojang once and kept beside the jar. */
 async function readServerRelease(minecraftVersion: string, signal: AbortSignal): Promise<ServerRelease> {
   const recordPath = serverJarPath(minecraftVersion) + RELEASE_RECORD_SUFFIX
-  const recorded = await readJsonIfExists<ServerRelease>(recordPath)
+  const recorded = await readOwnJson<ServerRelease>(recordPath)
   if (recorded) return recorded
   const release = await fetchServerRelease(minecraftVersion, signal)
   await writeJsonAtomic(recordPath, release)

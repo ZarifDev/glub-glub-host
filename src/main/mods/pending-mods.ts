@@ -1,9 +1,9 @@
 import { basename } from 'node:path'
 import type { PendingMod } from '../../shared/contract'
-import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
+import { writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 
 /** Mods picked while the server was open, kept on disk until it closes. */
-export const readPendingMods = async (path: string): Promise<PendingMod[]> => (await readJsonIfExists<PendingMod[]>(path)) ?? []
+export const readPendingMods = async (path: string): Promise<PendingMod[]> => (await readOwnJson<PendingMod[]>(path)) ?? []
 
 export async function queueMods(path: string, files: string[]): Promise<void> {
   const kept = (await readPendingMods(path)).filter((mod) => !files.includes(mod.path))
