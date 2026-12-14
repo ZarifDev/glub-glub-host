@@ -70,6 +70,7 @@ const api: GlubGlubHostApi = {
   setOperator: (login, isOperator) => invoke(IpcChannel.setOperator, login, isOperator),
   setMinecraftVersion: (version) => invoke(IpcChannel.setMinecraftVersion, version),
   setOnlineMode: (isOnlineMode) => invoke(IpcChannel.setOnlineMode, isOnlineMode),
+  setServerOptions: (options) => invoke(IpcChannel.setServerOptions, options),
   listBackups: () => invoke(IpcChannel.listBackups),
   deleteLocalBackup: (name) => invoke(IpcChannel.deleteLocalBackup, name),
   cancelTransfer: () => invoke(IpcChannel.cancelTransfer),

@@ -1,4 +1,4 @@
-import { faEarthAmericas, faPuzzlePiece, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
+import { faEarthAmericas, faPuzzlePiece, faServer, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
 import type { CheckItem, GitHubAccount, Group, JoinRequest, LocalProfile } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
@@ -27,10 +27,11 @@ import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
 import { MembersScreen } from '../members/MembersScreen'
 import { ModsScreen } from '../mods/ModsScreen'
+import { ServerScreen } from '../server/ServerScreen'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
 
-export type MainView = 'home' | 'mods' | 'world' | 'backups' | 'members' | 'settings'
+export type MainView = 'home' | 'server' | 'mods' | 'world' | 'backups' | 'members' | 'settings'
 
 interface MainScreenProps {
   group: Group
@@ -86,6 +87,8 @@ export function MainScreen(props: MainScreenProps) {
   }
 
   switch (view) {
+    case 'server':
+      return <ServerScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
     case 'mods':
       return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
     case 'world':
@@ -130,6 +133,7 @@ export function MainScreen(props: MainScreenProps) {
       </ServerStatus>
       <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={() => void play()} onStop={() => void stop()} />
       <ListGroup>
+        <ActionRow label="Servidor" icon={faServer} onClick={() => setView('server')} />
         <ActionRow label="Mundo" icon={faEarthAmericas} onClick={() => setView('world')} />
         <ActionRow label="Mods" icon={faPuzzlePiece} onClick={() => setView('mods')} />
         <ActionRow label="Membros" icon={faUserGroup} onClick={() => setView('members')} />

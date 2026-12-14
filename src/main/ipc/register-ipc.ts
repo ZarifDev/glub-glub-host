@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, LocalProfile, PhotoSource, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, LocalProfile, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
@@ -172,6 +172,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcChannel.setOperator, (_event, login: string, isOperator: boolean) => groups.setOperator(login, isOperator))
   ipcMain.handle(IpcChannel.setMinecraftVersion, (_event, version: string) => groups.setMinecraftVersion(version))
   ipcMain.handle(IpcChannel.setOnlineMode, (_event, isOnlineMode: boolean) => groups.setOnlineMode(isOnlineMode))
+  ipcMain.handle(IpcChannel.setServerOptions, (_event, options: ServerOptions) => groups.setServerOptions(options))
   ipcMain.handle(IpcChannel.listBackups, () => groups.listBackups())
   ipcMain.handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
 

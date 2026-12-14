@@ -1,0 +1,77 @@
+import { cp, readdir, readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { isMissingFileError, pathExists, writeJsonAtomic } from '../storage/stored-file'
+
+/** Keybinds, video, server list, mod settings, waypoints and maps. Memory and Java stay with each launcher. */
+const PLAYER_ENTRIES = ['options.txt', 'servers.dat', 'config', 'xaero', 'XaeroWaypoints', 'journeymap', 'local']
+// Written only while the game runs, so its date is when that folder was last played.
+const LAST_PLAY_FILE = join('logs', 'latest.log')
+const SHARED_MARK = 'glub-glub-settings.json'
+const BACKUP_FOLDER = 'glub-glub-backup'
+// Copies keep the source's date, give or take what the disk can store.
+const DATE_TOLERANCE_MS = 2_000
+
+async function statIfExists(path: string) {
+  try {
+    return await stat(path)
+  } catch (error) {
+    if (isMissingFileError(error)) return undefined
+    throw error
+  }
+}
+
+/**
+ * The folder played last among those that already share settings. One that never received them holds only
+ * defaults, which must not replace what the player configured elsewhere.
+ */
+async function findSource(gameDirs: string[]): Promise<string | undefined> {
+  const folders = await Promise.all(
+    gameDirs.map(async (gameDir) => ({
+      gameDir,
+      playedAt: (await statIfExists(join(gameDir, LAST_PLAY_FILE)))?.mtimeMs,
+      isShared: await pathExists(join(gameDir, SHARED_MARK))
+    }))
+  )
+  const played = folders.filter((folder) => folder.playedAt !== undefined)
+  const shared = played.filter((folder) => folder.isShared)
+  return (shared.length > 0 ? shared : played).sort((first, second) => second.playedAt! - first.playedAt!)[0]?.gameDir
+}
+
+async function listFiles(root: string, entry: string): Promise<string[]> {
+  const stats = await statIfExists(join(root, entry))
+  if (!stats) return []
+  if (!stats.isDirectory()) return [entry]
+  const children = await readdir(join(root, entry))
+  return (await Promise.all(children.map((child) => listFiles(root, join(entry, child))))).flat()
+}
+
+async function copyIfDifferent(sourceDir: string, targetDir: string, file: string): Promise<void> {
+  const source = join(sourceDir, file)
+  const target = join(targetDir, file)
+  const [wanted, current] = await Promise.all([stat(source), statIfExists(target)])
+  if (current?.size === wanted.size) {
+    if (Math.abs(current.mtimeMs - wanted.mtimeMs) <= DATE_TOLERANCE_MS) return
+    if ((await readFile(source)).equals(await readFile(target))) return
+  }
+  if (current) await cp(target, join(targetDir, BACKUP_FOLDER, file))
+  await cp(source, target, { preserveTimestamps: true })
+}
+
+/**
+ * Gives every copy of the pack the settings of the one played last. What gets replaced is kept in a backup
+ * folder. Must not run with a game open: it would write its own settings over these on exit.
+ */
+export async function sharePlayerSettings(gameDirs: string[]): Promise<void> {
+  // Windows paths come in any casing.
+  const unique = [...new Map(gameDirs.map((gameDir) => [gameDir.toLowerCase(), gameDir])).values()]
+  const source = await findSource(unique)
+  if (!source) return
+  const files = (await Promise.all(PLAYER_ENTRIES.map((entry) => listFiles(source, entry)))).flat()
+  for (const target of unique) {
+    if (target === source) continue
+    // One at a time: a few thousand small files, in a pass nobody is waiting for.
+    for (const file of files) await copyIfDifferent(source, target, file)
+    await writeJsonAtomic(join(target, SHARED_MARK), true)
+  }
+  await writeJsonAtomic(join(source, SHARED_MARK), true)
+}

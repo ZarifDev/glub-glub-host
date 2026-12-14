@@ -13,10 +13,11 @@ import { LAUNCHER_PROFILE_FILES } from '../world/saves-dir'
 import type { WorldLocation } from '../world/world-location'
 import type { PlayerProfile } from '../group/player-profiles'
 import { writeMemberSkins } from './member-skins'
-import { listRunningGameFolders } from './running-games'
+import { isAnyGameRunning, listRunningGameFolders } from './running-games'
 import { findPackCopies, syncPackCopy } from './launcher-copies'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
+import { sharePlayerSettings } from './player-settings'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId } from './mod-loader'
@@ -51,14 +52,16 @@ export class GroupMods {
   constructor(private readonly deps: GroupModsDeps) {}
 
   /** For whoever plays from their own copy of the pack, in any launcher. */
-  private async syncLauncherCopies(pack: ModPack, game: string, members: PlayerProfile[]): Promise<boolean> {
+  private async syncLauncherCopies(pack: ModPack, game: string, members: PlayerProfile[]): Promise<{ hasChanged: boolean; gameDirs: string[] }> {
     let hasChanged = false
+    const gameDirs: string[] = []
     try {
       const known = [...(await listLauncherModFolders()), ...(await listRunningGameFolders(join(dirname(game), 'game-folders.json')))]
       // Windows paths come in any casing. The app's own folders, this group's or another's, are installed whole.
       const unique = [...new Map(known.map((folder) => [folder.toLowerCase(), folder])).values()]
       const folders = unique.filter((folder) => !folder.toLowerCase().includes(APP_FOLDER_MARK))
       for (const modsDir of await findPackCopies(pack, folders)) {
+        gameDirs.push(dirname(modsDir))
         try {
           hasChanged = (await syncPackCopy(pack, join(game, MODS_FOLDER), modsDir)) || hasChanged
           await this.shareSkins(dirname(modsDir), members)
@@ -71,7 +74,16 @@ export class GroupMods {
       // These folders belong to the player, and trouble in one must not stop the app's own game from updating.
       console.warn('Instalações dos launchers não lidas', error)
     }
-    return hasChanged
+    return { hasChanged, gameDirs }
+  }
+
+  /** Keybinds and the like follow the player from one launcher to another. */
+  private async shareSettings(gameDirs: string[]): Promise<void> {
+    try {
+      if (!(await isAnyGameRunning())) await sharePlayerSettings(gameDirs)
+    } catch (error) {
+      console.warn('Ajustes de jogo não copiados entre os launchers', error)
+    }
   }
 
   private async readMembers(): Promise<PlayerProfile[]> {
@@ -105,24 +117,28 @@ export class GroupMods {
     const memoryMb = serverMemoryMb(totalmem())
     const members = await this.readMembers()
     await this.shareSkins(game, members)
-    const hasCopyChanged = await this.syncLauncherCopies(pack, game, members)
-    if (hasGameChanged || hasCopyChanged) this.deps.onModsChanged()
+    const copies = await this.syncLauncherCopies(pack, game, members)
+    if (hasGameChanged || copies.hasChanged) this.deps.onModsChanged()
+    const gameDirs = [game, ...copies.gameDirs]
     const officialFiles = await Promise.all(LAUNCHER_PROFILE_FILES.map((file) => pathExists(join(minecraftDir, file))))
     const hasOfficialLauncher = officialFiles.includes(true)
+    let prismGame: string | undefined
     try {
-      const prismGame = await savePrismInstance(prismDir, { id, name: repo.name, minecraftVersion, pack, memoryMb })
+      prismGame = await savePrismInstance(prismDir, { id, name: repo.name, minecraftVersion, pack, memoryMb })
       if (prismGame) {
         // Copies, so whatever the player changes in Prism stays in Prism.
         await installMods(pack, prismGame, { repo, credentials }, onProgress, signal, createLocalModFinder([join(game, MODS_FOLDER)]))
         await this.shareSkins(prismGame, members)
-        // Forge's window needs the official launcher; someone who only has Prism is done here.
-        if (!hasOfficialLauncher) return
+        gameDirs.push(prismGame)
       }
     } catch (error) {
       // A game left open in Prism locks its jars, which must not stop the server from opening.
       if (!hasOfficialLauncher || signal.aborted) throw error
       console.warn('Instância do Prism não atualizada', error)
     }
+    await this.shareSettings(gameDirs)
+    // Forge's window needs the official launcher; someone who only has Prism is done here.
+    if (!hasOfficialLauncher && prismGame) return
     const { javaMajorVersion } = await fetchServerRelease(minecraftVersion, signal)
     const javaExecutable = await ensureJava(javaMajorVersion, onProgress, signal)
     if (isRequested || !this.hasOpenedInstaller) {

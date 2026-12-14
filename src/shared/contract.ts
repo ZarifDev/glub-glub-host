@@ -77,6 +77,18 @@ export interface GroupSettings {
   isOnlineMode?: boolean
   /** Logins the owner lets change mods, version and world, in lower case. */
   operators?: string[]
+  serverOptions?: ServerOptions
+}
+
+export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard'
+
+/** What the group chose for its server, the same whoever hosts. */
+export interface ServerOptions {
+  difficulty: Difficulty
+  isPvpAllowed: boolean
+  /** In chunks. */
+  viewDistance: number
+  simulationDistance: number
 }
 
 export interface HostLock {
@@ -259,6 +271,7 @@ export interface PendingInvite {
 export interface GroupInfo {
   minecraftVersion: string
   isOnlineMode: boolean
+  serverOptions: ServerOptions
   /** `count` is the pack's own mods; the ones added one by one are listed apart. */
   mods?: { name?: string; count: number; added: { name: string; fileName: string; sha1: string; isGameOnly: boolean }[] }
   owner: string
@@ -359,6 +372,7 @@ export interface GlubGlubHostApi {
   setOperator(login: string, isOperator: boolean): Promise<void>
   setMinecraftVersion(version: string): Promise<void>
   setOnlineMode(isOnlineMode: boolean): Promise<void>
+  setServerOptions(options: ServerOptions): Promise<void>
   listBackups(): Promise<BackupEntry[]>
   deleteLocalBackup(name: string): Promise<void>
   cancelTransfer(): Promise<void>

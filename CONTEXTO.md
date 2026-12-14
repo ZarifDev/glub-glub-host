@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `C
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** baixa o mundo, sobe o servidor no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Última versão publicada: **0.1.36**. Falta testar com outra pessoa.
+- Última versão publicada: **0.1.37**. Falta testar com outra pessoa.
 
 ## Como funciona
 
@@ -21,6 +21,8 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 | Branch `players` | Nick e foto de cada membro |
 | Branches `backup-*` | Cópias antes de trocar ou apagar o mundo |
 | Mundo local | `<saves do Minecraft>/<nome do grupo>`; servidor roda com `--universe` e `--world` |
+| Ajustes do servidor | Dificuldade, PvP e distâncias em `serverOptions` do grupo; aplicados no `server.properties` ao abrir |
+| Ajustes do jogador | Com nenhum jogo aberto, a pasta jogada por último passa teclas, configs e mapas às outras cópias do pack (`main/mods/player-settings.ts`); o substituído fica em `glub-glub-backup` |
 | Rede | Radmin VPN, instalado por cada um. O app entra na rede (o dono cria) por macro de UI Automation: `main/setup/radmin-macro.ps1`, que acha os elementos por classe e posição. EasyTier removido: o nó público saiu do ar |
 | Mods | Lista em `glub-glub-host.json`. Download do Modrinth; o que não está lá vai para a release `mods` do repositório do grupo. Forge ou Fabric. Mods avulsos (`isAdded`) sobrevivem à troca do pack |
 | Pasta com mods | `servers\<dono>\<grupo>\.glub-glub-host\game`: mods, config e `saves` do grupo, usada por um perfil no launcher oficial. Com Prism no PC, há também uma instância `glub-glub-<dono>-<grupo>` com cópia dos mods |

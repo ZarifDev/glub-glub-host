@@ -57,6 +57,7 @@ export const IpcChannel = {
   setOperator: 'group:set-operator',
   setMinecraftVersion: 'group:set-minecraft-version',
   setOnlineMode: 'group:set-online-mode',
+  setServerOptions: 'group:set-server-options',
   listBackups: 'world:list-backups',
   deleteLocalBackup: 'world:delete-local-backup',
   cancelTransfer: 'session:cancel-transfer',

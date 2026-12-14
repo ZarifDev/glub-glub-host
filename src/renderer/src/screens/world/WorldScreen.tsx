@@ -9,7 +9,6 @@ import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { ReplaceWorldRow } from '../../components/replace-world-row/ReplaceWorldRow'
 import { Screen } from '../../components/screen/Screen'
-import { OnlineModeRow } from '../../components/online-mode-row/OnlineModeRow'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import type { GroupInfoState } from '../../hooks/use-group-info'
 
@@ -32,7 +31,6 @@ export function WorldScreen({ group, groupInfo, canEdit, isSessionActive, onOpen
         <ActionRow label="Backups" icon={faClockRotateLeft} onClick={onOpenBackups} />
         <ActionRow label="Ver no GitHub" icon={faGithub} trailingIcon={faUpRightFromSquare} onClick={() => void run(() => hostApi.openExternal(repoUrl(group)))} />
       </ListGroup>
-      <OnlineModeRow groupInfo={groupInfo} isEditable={canEdit && !isSessionActive} />
       {canEdit && (
         <ListGroup title="Alterar mundo">
           <ReplaceWorldRow isDisabled={isDisabled} onReplace={(folder) => void run(() => hostApi.replaceWorld(folder))} />

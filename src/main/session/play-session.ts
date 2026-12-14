@@ -263,7 +263,7 @@ export class PlaySession {
         signal
       )
     )
-    await prepareServerFiles(this.deps.serverDir, settings.isOnlineMode ?? true)
+    await prepareServerFiles(this.deps.serverDir, settings.isOnlineMode ?? true, settings.serverOptions)
     // A failure here must not keep the server from opening; it is tried again next time.
     if (settings.isOnlineMode === false) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
     await timed('regras do firewall', () => this.deps.ensureFirewallRules())

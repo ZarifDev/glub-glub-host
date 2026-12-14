@@ -18,6 +18,13 @@ Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" | Fo
 
 let lastLookup = 0
 
+async function queryGameFolders(): Promise<string> {
+  const args = ['-NoProfile', '-NonInteractive', '-Command', LIST_GAME_DIRS]
+  return (await execFileAsync('powershell.exe', args, { windowsHide: true, timeout: LOOKUP_TIMEOUT_MS })).stdout
+}
+
+export const isAnyGameRunning = async (): Promise<boolean> => (await queryGameFolders()).trim() !== ''
+
 export const gameModsFolders = (output: string): string[] =>
   output
     .split(/\r?\n/)
@@ -33,9 +40,7 @@ export async function listRunningGameFolders(recordPath: string): Promise<string
   if (Date.now() - lastLookup < LOOKUP_INTERVAL_MS) return known
   lastLookup = Date.now()
   try {
-    const args = ['-NoProfile', '-NonInteractive', '-Command', LIST_GAME_DIRS]
-    const { stdout } = await execFileAsync('powershell.exe', args, { windowsHide: true, timeout: LOOKUP_TIMEOUT_MS })
-    const all = [...new Set([...known, ...gameModsFolders(stdout)])]
+    const all = [...new Set([...known, ...gameModsFolders(await queryGameFolders())])]
     if (all.length > known.length) await writeJsonAtomic(recordPath, all)
     return all
   } catch (error) {

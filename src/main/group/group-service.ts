@@ -13,10 +13,12 @@ import type {
   ModsUpdate,
   PcMod,
   PendingInvite,
+  ServerOptions,
   TransferProgress,
   WorldRepo,
   PendingMod
 } from '../../shared/contract'
+import { DEFAULT_SERVER_OPTIONS } from '../../shared/initial-states'
 import { describeError } from '../../shared/describe-error'
 import { isHostActive } from '../session/host-lease'
 import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
@@ -552,6 +554,10 @@ export class GroupService {
     return this.changeGroupSettings({ isOnlineMode })
   }
 
+  setServerOptions(serverOptions: ServerOptions): Promise<void> {
+    return this.changeGroupSettings({ serverOptions })
+  }
+
   async listBackups(): Promise<BackupEntry[]> {
     const { credentials, group } = await this.requireActiveGroup()
     const signal = new AbortController().signal
@@ -575,6 +581,7 @@ export class GroupService {
     return {
       minecraftVersion: settings.minecraftVersion,
       isOnlineMode: settings.isOnlineMode ?? true,
+      serverOptions: { ...DEFAULT_SERVER_OPTIONS, ...settings.serverOptions },
       mods: settings.mods && {
         name: settings.mods.name ?? (await this.localPackName(group, settings.mods)),
         count: settings.mods.files.filter((file) => !file.isAdded).length,
