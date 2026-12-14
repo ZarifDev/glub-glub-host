@@ -14,6 +14,8 @@ const SERVER_DEBUG_LOG = join('logs', 'debug.log')
 const LOG_SETTLE_MS = 2_000
 const MOD_LIST_LINE = /Received client connection with modlist \[([^\]]*)\]/
 const LOGIN_LINE = /\]: [A-Za-z0-9_]{1,16}\[\/.+\] logged in with entity id /
+// A game is refused right after its list is read, which then belongs to nobody who gets in.
+const REFUSAL_LINE = /GameProfile@.+ lost connection: Connection closed/
 
 /**
  * The mod lists that may belong to this player's login, none when the log has no trace of it. Games arriving
@@ -26,6 +28,7 @@ export function findClientModLists(log: string, playerName: string): string[][] 
   for (const line of log.split('\n')) {
     const list = MOD_LIST_LINE.exec(line)?.[1]
     if (list !== undefined) arriving.push(list)
+    if (REFUSAL_LINE.test(line)) arriving.pop()
     if (!LOGIN_LINE.test(line)) continue
     // A login with no list of its own arrived together with the one before it.
     const candidates = arriving.length > 0 ? arriving : previous
@@ -38,6 +41,13 @@ export function findClientModLists(log: string, playerName: string): string[][] 
 
 // A mod that only changes what its player sees is no reason to keep them out.
 const isNeededToJoin = (file: ModFile): boolean => !file.isClientOnly && !file.isGameOnly
+
+/**
+ * The mods none of the candidate lists has. With more than one list, someone else's must never turn away
+ * a player whose own list is complete.
+ */
+export const findAbsentMods = (required: string[][], lists: string[][]): string[] =>
+  required.flatMap((ids) => (lists.some((brought) => ids.some((id) => brought.includes(id))) ? [] : ids[0]))
 
 // Keyed by hash: opening hundreds of jars is only worth doing once.
 const idsBySha1 = new Map<string, string[]>()
@@ -61,5 +71,5 @@ export async function findMissingMods(serverDir: string, playerName: string): Pr
   const lists = log ? findClientModLists(log.toString('utf8'), playerName) : []
   if (!settings?.mods || lists.length === 0) return []
   const required = await readRequiredIds(settings.mods.files.filter(isNeededToJoin), join(syncPathsFor(serverDir).game, MODS_FOLDER))
-  return required.flatMap((ids) => (lists.every((brought) => ids.some((id) => brought.includes(id))) ? [] : ids[0]))
+  return findAbsentMods(required, lists)
 }
