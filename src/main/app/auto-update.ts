@@ -12,6 +12,7 @@ const STARTUP_INSTALL_MS = 3 * 60_000
 const CHECK_FAILED_MESSAGE = 'Não deu para buscar agora'
 
 export interface AutoUpdateDeps {
+  prepareCache(): Promise<void>
   publish(state: UpdateState): void
   isHosting(): boolean
   /** Something the player asked for is still going on, which a restart would throw away. */
@@ -29,6 +30,7 @@ export class AutoUpdate {
   private state: UpdateState = NO_UPDATE_STATE
   private startedAt = 0
   private checkedAt = 0
+  private cacheReady?: Promise<void>
 
   constructor(private readonly deps: AutoUpdateDeps) {}
 
@@ -95,7 +97,7 @@ export class AutoUpdate {
   async checkNow(): Promise<boolean> {
     if (!app.isPackaged || this.state.phase === 'ready') return this.state.phase === 'ready'
     try {
-      const result = await autoUpdater.checkForUpdates()
+      const result = await this.checkForUpdates()
       return result?.isUpdateAvailable === true
     } catch (error) {
       // The updater's own message is a page of HTTP headers; the 'error' listener already logs it.
@@ -103,11 +105,17 @@ export class AutoUpdate {
     }
   }
 
+  private async checkForUpdates() {
+    this.cacheReady ??= this.deps.prepareCache().catch((error) => console.warn('Instalador anterior mantido', error))
+    await this.cacheReady
+    return autoUpdater.checkForUpdates()
+  }
+
   private check(): void {
     if (this.state.phase === 'ready') return this.tryInstalling()
     if (this.state.phase !== 'none') return
     this.checkedAt = Date.now()
-    autoUpdater.checkForUpdates().catch((error) => console.error('Falha ao buscar atualização', error))
+    this.checkForUpdates().catch((error) => console.error('Falha ao buscar atualização', error))
   }
 
   private setState(state: UpdateState): void {

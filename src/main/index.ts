@@ -16,7 +16,7 @@ import { createJoinNotifier } from './app/join-notifier'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
 import { getLogsDir, writeConsoleToFile } from './app/file-log'
-import { cleanApp } from './app/app-cleanup'
+import { cleanApp, discardInstalledDuplicate } from './app/app-cleanup'
 import { readRuntimeNeeds } from './app/runtime-needs'
 import { applyLoginItem, isLoginLaunch } from './app/login-item'
 import { syncAllGroupsOnce } from './app/login-sync'
@@ -225,7 +225,14 @@ function startApp(): void {
     }
   })
 
+  const updater = app.isPackaged ? {
+    dir: join(process.env['LOCALAPPDATA'] ?? join(app.getPath('home'), 'AppData', 'Local'), UPDATER_CACHE_FOLDER),
+    appVersion: app.getVersion()
+  } : undefined
   const autoUpdate = new AutoUpdate({
+    prepareCache: async () => {
+      if (updater) await discardInstalledDuplicate(updater)
+    },
     publish: (state) => events.send(IpcChannel.updateState, state),
     // Restarting would also cut a game that reaches its host through the app.
     isHosting: () => sessions.isActive || sessions.isCarryingGame,
@@ -338,7 +345,7 @@ function startApp(): void {
         needs,
         lanAgentCopy: await lanAgentCopyName(join(lanAgentDir, LAN_AGENT_JAR)).catch(() => undefined),
         relayModFile: RELAY_MOD_FILE,
-        updater: app.isPackaged && !autoUpdate.isWorking ? { dir: join(process.env['LOCALAPPDATA'] ?? join(app.getPath('home'), 'AppData', 'Local'), UPDATER_CACHE_FOLDER), appVersion: app.getVersion() } : undefined,
+        updater: autoUpdate.isWorking ? undefined : updater,
         logsDir: getLogsDir(),
         userDataDir: app.getPath('userData'),
         modsDirs: owned.flatMap(({ serverDir, paths, launcherDirs }) => [serverDir, paths.game, ...launcherDirs].map((dir) => join(dir, MODS_FOLDER))),

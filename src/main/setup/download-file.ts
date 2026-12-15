@@ -50,11 +50,11 @@ async function downloadFile(source: string | Request, destination: string, onPro
   await rm(partialPath, { force: true })
   try {
     await pipeline(Readable.fromWeb(response.body as WebReadableStream), countBytes, createWriteStream(partialPath, { flush: true }), { signal })
+    await rename(partialPath, destination)
   } catch (error) {
-    await rm(partialPath, { force: true })
+    await rm(partialPath, { force: true }).catch((failure) => console.warn('Download parcial mantido', failure))
     throw error
   }
-  await rename(partialPath, destination)
 }
 
 /** Retries both dropped connections and corrupted files before giving up. */

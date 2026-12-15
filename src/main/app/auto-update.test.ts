@@ -22,7 +22,12 @@ describe('a downloaded update', () => {
     let isBusy = false
     const isGameRunning = vi.fn(async () => isPlaying)
     const deps = { publish: () => undefined, isHosting: () => false, isAppBusy: () => isBusy, isWindowOnScreen: () => false, isGameRunning, beforeRestart: async () => undefined }
-    new AutoUpdate({ ...deps, autoInstallMarkPath: join(folder, 'mark') }).start()
+    const prepareCache = vi.fn(async () => undefined)
+    const update = new AutoUpdate({ ...deps, prepareCache, autoInstallMarkPath: join(folder, 'mark') })
+    update.start()
+    await update.checkNow()
+    expect(prepareCache).toHaveBeenCalledTimes(1)
+    expect(prepareCache).toHaveBeenCalledBefore(updater.checkForUpdates)
 
     updater.listeners.get('update-downloaded')!({ version: '9.9.9' })
     await vi.waitFor(() => expect(isGameRunning).toHaveBeenCalled())

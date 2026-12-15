@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { makeWorkFolder } from '../storage/work-folder'
-import { cleanApp, MIN_AGE_MS, pickRuntimeLeftovers, type CleanupPlan, type RuntimeNeeds } from './app-cleanup'
+import { cleanApp, discardInstalledDuplicate, MIN_AGE_MS, pickRuntimeLeftovers, type CleanupPlan, type RuntimeNeeds } from './app-cleanup'
 
 const AGENT = 'glub-lan-agent-854eae73.jar'
 const RELAY = 'e4mc-forge-6.2.3.jar'
@@ -163,6 +163,15 @@ describe('cleanApp', () => {
     expect(await left('runtime', 'java-21.extracting')).toContain('linked')
   })
 
+  it('requires a work marker to discard interrupted Java downloads', async () => {
+    const runtime = at('runtime')
+    const marked = await makeWorkFolder('java', runtime)
+    const unmarked = 'glub-glub-java-a1b2c3'
+    await make(join(runtime, unmarked, 'personal'))
+    expect(await cleanApp(planOf())).toContain(marked)
+    expect(await left('runtime', unmarked)).toEqual(['personal'])
+  })
+
   it('removes nothing that is recent', async () => {
     expect(await cleanApp(planOf({ now: Date.now() }))).toEqual([])
     expect(await left('runtime')).toHaveLength(RUNTIME.length)
@@ -181,8 +190,43 @@ describe('cleanApp', () => {
     expect(await cleanApp(planOf())).toEqual([])
   })
 
+  it('discards only the identical pending installer for the running version', async () => {
+    const dir = at('updater')
+    const installer = 'GlubGlubHost-Setup-0.1.58.exe'
+    const current = { dir, appVersion: '0.1.58' }
+    await discardInstalledDuplicate({ dir, appVersion: '0.1.57' })
+    await discardInstalledDuplicate({ dir, appVersion: '0.1.59' })
+    expect(await left('updater', 'pending')).toContain(installer)
+    await writeFile(join(dir, 'installer.exe'), 'y')
+    await discardInstalledDuplicate(current)
+    expect(await left('updater', 'pending')).toContain(installer)
+    await cleanApp(planOf({ updater: current }))
+    expect(await left('updater', 'pending')).toContain(installer)
+    await writeFile(join(dir, 'installer.exe'), 'x')
+    await discardInstalledDuplicate(current)
+    expect(await left('updater', 'pending')).toEqual(['notes', 'update-info.json'])
+    expect(await left('updater')).toContain('installer.exe')
+  })
+
   it('keeps an update not yet installed', async () => {
     await cleanApp(planOf({ updater: { dir: at('updater'), appVersion: '0.1.57' } }))
+    expect(await left('updater', 'pending')).toContain('GlubGlubHost-Setup-0.1.58.exe')
+  })
+
+  it('does not treat a missing installer as a verified duplicate', async () => {
+    const updater = { dir: at('updater'), appVersion: '0.1.58' }
+    await rm(join(updater.dir, 'installer.exe'))
+    await discardInstalledDuplicate(updater)
+    await cleanApp(planOf({ updater }))
+    expect(await left('updater', 'pending')).toContain('GlubGlubHost-Setup-0.1.58.exe')
+  })
+
+  it('preserves the installer when the updater starts during verification', async () => {
+    const updater = { dir: at('updater'), appVersion: '0.1.58' }
+    let checks = 0
+    const result = await discardInstalledDuplicate(updater, { now, isBusy: () => ++checks > 1 })
+    expect(checks).toBeGreaterThan(1)
+    expect(result).toBeUndefined()
     expect(await left('updater', 'pending')).toContain('GlubGlubHost-Setup-0.1.58.exe')
   })
 

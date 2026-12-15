@@ -1,6 +1,6 @@
 import { shell } from 'electron'
-import { writeFile } from 'node:fs/promises'
-import { makeWorkFolder } from '../storage/work-folder'
+import { rm, rmdir, writeFile } from 'node:fs/promises'
+import { makeWorkFolder, WORK_MARKER } from '../storage/work-folder'
 import { join } from 'node:path'
 
 const RADMIN_DOWNLOAD_PAGE = 'https://www.radmin-vpn.com/br/'
@@ -26,7 +26,19 @@ export async function downloadAndRunRadminInstaller(): Promise<void> {
   if (!response.ok) throw new Error(DOWNLOAD_FAILED_MESSAGE)
   const folder = await makeWorkFolder('radmin')
   const installerPath = join(folder, url.slice(url.lastIndexOf('/') + 1))
-  await writeFile(installerPath, Buffer.from(await response.arrayBuffer()))
-  const failure = await shell.openPath(installerPath)
-  if (failure) throw new Error(failure)
+  try {
+    await writeFile(installerPath, Buffer.from(await response.arrayBuffer()))
+    // openPath returns before the installer exits. Only a failed launch is safe to discard here.
+    const failure = await shell.openPath(installerPath)
+    if (failure) throw new Error(failure)
+  } catch (error) {
+    try {
+      await rm(installerPath, { force: true })
+      await rm(join(folder, WORK_MARKER), { force: true })
+      await rmdir(folder)
+    } catch (failure) {
+      console.warn('Pasta do instalador do Radmin mantida', failure)
+    }
+    throw error
+  }
 }

@@ -1,8 +1,10 @@
+import type { Stats } from 'node:fs'
 import { lstat, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { WORK_MARKER } from '../storage/work-folder'
 import { pruneSettingsBackups } from '../mods/settings-backups'
-import { readJsonIfExists } from '../storage/stored-file'
+import { isMissingFileError, readJsonIfExists } from '../storage/stored-file'
+import { hashFile } from '../setup/download-file'
 
 /** What the groups on this PC still use. Unknown when any group could not be read, and then nothing tied to a version goes. */
 export interface RuntimeNeeds {
@@ -37,6 +39,7 @@ export interface CleanupPlan {
 // Nothing in progress is this old, and anything fetched or written for a group that just changed is younger.
 export const MIN_AGE_MS = 24 * 60 * 60_000
 const REMOVING_SUFFIX = '.removing'
+const JAVA_WORK_FOLDER = /^glub-glub-java-[a-zA-Z0-9]{6}(\.removing)?$/
 
 const versionParts = (version: string): number[] => version.split('.').map(Number)
 
@@ -54,6 +57,7 @@ function isNotNewer(version: string, current: string): boolean {
 export function pickRuntimeLeftovers(names: string[], plan: Pick<CleanupPlan, 'needs' | 'lanAgentCopy' | 'relayModFile'>): string[] {
   const { needs, lanAgentCopy, relayModFile } = plan
   const isStale = (name: string): boolean => {
+    if (JAVA_WORK_FOLDER.test(name)) return true
     if (/^glub-lan-agent-[\da-f]{8}\.jar$/.test(name)) return lanAgentCopy !== undefined && name !== lanAgentCopy
     // What the Forge installer writes beside itself, and what a download, an extraction or a removal left halfway.
     if (/^forge-[\w.-]+-installer\.jar\.log$/.test(name)) return true
@@ -88,13 +92,44 @@ async function listNames(dir: string): Promise<string[]> {
  * The updater's download of a version already installed. Its `installer.exe` and `current.blockmap` stay: the next
  * update downloads only what changed from them.
  */
-async function pickUpdaterLeftovers({ dir, appVersion }: NonNullable<CleanupPlan['updater']>): Promise<string[]> {
+async function findPendingInstaller({ dir, appVersion }: NonNullable<CleanupPlan['updater']>): Promise<string | undefined> {
   const folder = join(dir, 'pending')
-  if (!(await isDirectory(dir)) || !(await isDirectory(folder))) return []
-  const pending = await readJsonIfExists<{ fileName?: string }>(join(dir, 'pending', 'update-info.json')).catch(() => undefined)
-  const version = /^GlubGlubHost-Setup-(\d+\.\d+\.\d+)\.exe$/.exec(pending?.fileName ?? '')?.[1]
-  if (!version || !isNotNewer(version, appVersion)) return []
-  return [join(folder, 'GlubGlubHost-Setup-' + version + '.exe')]
+  if (!(await isDirectory(dir)) || !(await isDirectory(folder))) return undefined
+  const pending = await readJsonIfExists<{ fileName?: string }>(join(folder, 'update-info.json')).catch(() => undefined)
+  if (typeof pending?.fileName !== 'string') return undefined
+  const version = /^GlubGlubHost-Setup-(\d+\.\d+\.\d+)\.exe$/.exec(pending.fileName)?.[1]
+  if (!version || !isNotNewer(version, appVersion)) return undefined
+  return join(folder, pending.fileName)
+}
+
+function isUnchangedFile(before: Stats, after: Stats): boolean {
+  return after.isFile() && before.dev === after.dev && before.ino === after.ino &&
+    before.size === after.size && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs
+}
+
+export async function discardInstalledDuplicate(
+  updater: NonNullable<CleanupPlan['updater']>,
+  plan?: Pick<CleanupPlan, 'isBusy' | 'now'>
+): Promise<string | undefined> {
+  const pending = await findPendingInstaller(updater)
+  if (!pending || plan?.isBusy()) return undefined
+  const isCurrent = basename(pending) === `GlubGlubHost-Setup-${updater.appVersion}.exe`
+  if (!isCurrent && !plan) return undefined
+  const installed = join(updater.dir, 'installer.exe')
+  try {
+    const [copy, base] = await Promise.all([lstat(pending), lstat(installed)])
+    if (!copy.isFile() || !base.isFile() || !base.size || copy.size !== base.size) return undefined
+    if (plan && (plan.now ?? Date.now()) - Math.max(copy.birthtimeMs, copy.mtimeMs) < MIN_AGE_MS) return undefined
+    const [digest, expected] = await Promise.all([hashFile(pending, 'sha256'), hashFile(installed, 'sha256')])
+    if (!digest || digest !== expected || (await findPendingInstaller(updater)) !== pending) return undefined
+    const [current, retained] = await Promise.all([lstat(pending), lstat(installed)])
+    if (!isUnchangedFile(copy, current) || !isUnchangedFile(base, retained) || plan?.isBusy()) return undefined
+    await rm(pending)
+    return pending
+  } catch (error) {
+    if (!isMissingFileError(error)) throw error
+    return undefined
+  }
 }
 
 /** Names the app leaves when a copy is cut short, by the kind of folder. */
@@ -140,15 +175,15 @@ async function remove(path: string, plan: CleanupPlan): Promise<boolean> {
   if (item.isSymbolicLink() || plan.isBusy()) return false
   if ((plan.now ?? Date.now()) - Math.max(item.birthtimeMs, item.mtimeMs) < MIN_AGE_MS) return false
   const directory = path.endsWith(REMOVING_SUFFIX) ? path.slice(0, -REMOVING_SUFFIX.length) : path
-  const folderExpected = (/^(java-\d+(\.extracting)?|easytier-\d+(\.\d+)+)$/.test(basename(directory)) && directory === join(plan.runtimeDir, basename(directory))) ||
-    (directory === join(plan.tempDir, basename(directory)) && basename(directory).startsWith('glub-glub-'))
+  const isWorkFolder = dirname(directory) === plan.tempDir || (dirname(directory) === plan.runtimeDir && JAVA_WORK_FOLDER.test(basename(directory)))
+  const folderExpected = isWorkFolder || (/^(java-\d+(\.extracting)?|easytier-\d+(\.\d+)+)$/.test(basename(directory)) && dirname(directory) === plan.runtimeDir)
   if (!item.isDirectory()) {
     if (!item.isFile() || folderExpected || path !== directory) return false
     await rm(path)
     return true
   }
   if (!folderExpected) return false
-  if (dirname(path) === plan.tempDir && !(await lstat(join(path, WORK_MARKER)).catch(() => undefined))?.isFile()) return false
+  if (isWorkFolder && !(await lstat(join(path, WORK_MARKER)).catch(() => undefined))?.isFile()) return false
   if (!(await canDiscardTree(path, plan))) return false
   if (plan.isBusy()) return false
   const aside = path.endsWith(REMOVING_SUFFIX) ? path : path + REMOVING_SUFFIX
@@ -172,7 +207,6 @@ export async function cleanApp(plan: CleanupPlan): Promise<string[]> {
   const runtime = pickRuntimeLeftovers(await listNames(plan.runtimeDir), plan).map((name) => join(plan.runtimeDir, name))
   const candidates = [
     ...runtime,
-    ...(plan.updater ? await pickUpdaterLeftovers(plan.updater) : []),
     join(plan.logsDir, 'easytier.log'),
     join(plan.userDataDir, 'network.pid'),
     ...(await pickFolderLeftovers(plan))
@@ -188,6 +222,10 @@ export async function cleanApp(plan: CleanupPlan): Promise<string[]> {
     } catch (error) {
       console.warn('Sobra do app não apagada', basename(path), error)
     }
+  }
+  if (plan.updater && !plan.isBusy()) {
+    const duplicate = await discardInstalledDuplicate(plan.updater, plan).catch((error) => console.warn('Instalador anterior mantido', error))
+    if (duplicate) removed.push(duplicate)
   }
   for (const dir of plan.gameDirs) {
     if (plan.isBusy()) break

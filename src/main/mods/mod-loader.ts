@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { ModLoader, ModPack } from '../../shared/contract'
@@ -78,10 +79,17 @@ export async function readForgeProfile(setup: LoaderSetup): Promise<{ versionJso
   return { versionJson, installProfileJson }
 }
 
-async function runForgeInstaller(setup: LoaderSetup, javaExecutable: string, options: string[]): Promise<void> {
+async function runForgeInstaller(setup: LoaderSetup, javaExecutable: string, options: string[]): Promise<string | undefined> {
   const installer = await ensureForgeInstaller(setup)
+  const log = installer + '.log'
+  const hadLog = await pathExists(log)
   const run = { cwd: getRuntimeDir(), signal: setup.signal, maxBuffer: Infinity, windowsHide: options.length > 0 }
   await execFileAsync(javaExecutable, ['-jar', installer, ...options], run)
+  return hadLog || dirname(log) !== run.cwd ? undefined : log
+}
+
+async function discardForgeLog(log: string | undefined): Promise<void> {
+  if (log) await rm(log, { force: true }).catch((error) => console.warn('Log do Forge mantido', error))
 }
 
 async function ensureFabricServerJar({ pack, minecraftVersion, signal }: LoaderSetup): Promise<string> {
@@ -102,7 +110,8 @@ export async function ensureServerLoader(setup: LoaderSetup, serverDir: string, 
   if (!(await pathExists(join(serverDir, argumentsFile)))) {
     await ensureForgeInstaller(setup)
     onInstall()
-    await runForgeInstaller(setup, setup.javaExecutable, ['--installServer', serverDir])
+    const log = await runForgeInstaller(setup, setup.javaExecutable, ['--installServer', serverDir])
+    if (await pathExists(join(serverDir, argumentsFile))) await discardForgeLog(log)
   }
   return [`@${argumentsFile}`]
 }
@@ -127,8 +136,9 @@ export async function installForgeSilently(setup: LoaderSetup, minecraftDir: str
   // The installer refuses a folder where no launcher ever ran.
   const profiles = join(minecraftDir, 'launcher_profiles.json')
   if (!(await pathExists(profiles))) await writeFileAtomic(profiles, '{"profiles":{}}')
-  await runForgeInstaller(setup, await findJava(), ['--installClient', minecraftDir])
+  const log = await runForgeInstaller(setup, await findJava(), ['--installClient', minecraftDir])
   if (!(await hasForgeClient(setup, minecraftDir, 'curseforge'))) throw new Error(FORGE_INSTALL_FAILED_MESSAGE)
+  await discardForgeLog(log)
 }
 
 /** Puts the loader in the official launcher's folder. */
@@ -141,14 +151,16 @@ export async function installClientLoader(setup: LoaderSetup, minecraftDir: stri
     return writeFileAtomic(versionFile, await fetchText(`${FABRIC_API}/loader/${minecraftVersion}/${pack.loaderVersion}/profile/json`, signal))
   }
   if (await hasForgeClient(setup, minecraftDir, 'official')) return
+  let log: string | undefined
   try {
-    await runForgeInstaller(setup, setup.javaExecutable, ['--installClient', minecraftDir])
+    log = await runForgeInstaller(setup, setup.javaExecutable, ['--installClient', minecraftDir])
   } catch (error) {
     if (signal.aborted) throw error
     console.warn('Forge não instalado sem janela', error)
   }
-  if (await hasForgeClient(setup, minecraftDir, 'official')) return
+  if (await hasForgeClient(setup, minecraftDir, 'official')) return discardForgeLog(log)
   // javaw shows the installer window without a console behind it.
-  await runForgeInstaller(setup, join(dirname(setup.javaExecutable), 'javaw.exe'), [])
+  const interactiveLog = await runForgeInstaller(setup, join(dirname(setup.javaExecutable), 'javaw.exe'), [])
   if (!(await hasForgeClient(setup, minecraftDir, 'official'))) throw new Error(FORGE_INSTALL_FAILED_MESSAGE)
+  await discardForgeLog(interactiveLog ?? log)
 }
