@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { SessionStatus, SyncStatus } from '../../shared/contract'
+import { EMPTY_PROFILE, IDLE_SESSION_STATUS } from '../../shared/initial-states'
+import type { PlaySession } from './play-session'
+import { SessionController, type Membership, type SessionPublishers } from './session-controller'
+
+describe('switching servers', () => {
+  it('restores the close action before checking the host again', () => {
+    const account = { login: 'ana', avatarUrl: '' }
+    const profile = { ...EMPTY_PROFILE, account }
+    const membership = (name: string): Membership => ({
+      profile,
+      account,
+      credentials: { token: 'token', onUnauthorized: vi.fn() },
+      group: { owner: 'ana', name, radminNetwork: 'rede', radminPassword: '' }
+    })
+    const first = membership('mundo')
+    const second = membership('casa')
+    let publishers: SessionPublishers | undefined
+    const publishStatus = vi.fn<(status: SessionStatus) => void>()
+    const publishSyncStatus = vi.fn<(status: SyncStatus) => void>()
+    const controller = new SessionController({
+      availability: { read: vi.fn(async () => undefined), save: vi.fn(async () => undefined) },
+      publishStatus,
+      publishSyncStatus,
+      createSession: (_membership, current) => {
+        publishers = current
+        return { isBusy: false, open: vi.fn(), close: vi.fn() } as unknown as PlaySession
+      }
+    })
+
+    controller.attach(first)
+    publishers?.publishStatus({
+      ...IDLE_SESSION_STATUS,
+      phase: 'remote-host',
+      host: { login: 'bia', playerName: 'Bia', radminIp: '26.1.2.3', acceptsClose: true, hasUnsentWorld: false, heartbeatAt: '' }
+    })
+    publishers?.publishSyncStatus({ phase: 'uploading' })
+    controller.attach(second)
+    expect(publishStatus.mock.lastCall?.[0].lastKnownCloseAction).toBeUndefined()
+    const secondRepo = { owner: second.group.owner, name: second.group.name }
+    expect(publishSyncStatus.mock.lastCall?.[0]).toMatchObject({ repo: secondRepo, phase: 'checking' })
+    controller.attach(first)
+    const firstRepo = { owner: first.group.owner, name: first.group.name }
+    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({
+      repo: firstRepo,
+      isLookingForHost: true,
+      lastKnownAvailability: 'open',
+      lastKnownCloseAction: 'close',
+      lastKnownAddress: '26.1.2.3'
+    })
+    expect(publishSyncStatus.mock.lastCall?.[0]).toMatchObject({ repo: firstRepo, phase: 'uploading', isRefreshing: true })
+  })
+})

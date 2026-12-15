@@ -13,11 +13,11 @@ interface ServerNoticesProps {
 }
 
 export function ServerNotices({ status, sync, onRetry, onCopyAddress }: ServerNoticesProps) {
-  const { address } = describeSession(status)
+  const address = status.isLookingForHost ? status.lastKnownAddress : describeSession(status).address
   return (
     <div className="server-notices">
-      {address && <CopyRow label="Copiar endereço" value={address} onCopy={onCopyAddress} />}
-      {status.recovery && <RecoveryRow recovery={status.recovery} onRetry={onRetry} />}
+      {address && <CopyRow label="Copiar endereço" value={address} isDisabled={status.isLookingForHost} onCopy={onCopyAddress} />}
+      {status.recovery && <RecoveryRow recovery={status.recovery} isDisabled={status.isLookingForHost} onRetry={onRetry} />}
       <SyncRows sync={sync} sessionPhase={status.phase} />
     </div>
   )

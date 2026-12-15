@@ -23,23 +23,25 @@ interface PlayButtonProps {
 
 export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onPlay, onStop, canClose, onClose }: PlayButtonProps) {
   const isBusy = isActionBusy || BUSY_PHASES.includes(status.phase)
+  const isLooking = Boolean(status.isLookingForHost)
+  const remoteHost = status.phase === 'remote-host' && status.host?.radminIp ? status.host : undefined
+  const closeAction = isLooking
+    ? status.lastKnownCloseAction
+    : remoteHost?.acceptsClose && (remoteHost.closeRequestedBy ? 'closing' : 'close')
 
-  // Whoever hosts stops it; a manager may ask that PC to. The address is already listed below.
-  if (status.phase === 'remote-host' && status.host?.radminIp) {
-    const { acceptsClose, closeRequestedBy } = status.host
-    if (!canClose || !acceptsClose) return null
-    return <Button label={closeRequestedBy ? 'Fechando' : 'Fechar servidor'} icon={faStop} variant="danger" isBusy={isActionBusy || Boolean(closeRequestedBy)} onClick={onClose} />
+  if (isLooking ? status.lastKnownAvailability !== 'closed' : remoteHost) {
+    if (!canClose || !closeAction) return null
+    return <Button label={closeAction === 'closing' ? 'Fechando' : 'Fechar servidor'} icon={faStop} variant="danger" isBusy={isActionBusy || closeAction === 'closing'} isDisabled={isLooking} onClick={onClose} />
   }
   if (STOP_LABEL_PHASES.includes(status.phase)) {
     return <Button label="Parar" icon={faStop} variant="danger" isBusy={isBusy} isDisabled={!STOPPABLE_PHASES.includes(status.phase)} onClick={onStop} />
   }
   const transferLabel = TRANSFER_LABELS[syncPhase]
   if (transferLabel) return <Button label={transferLabel} icon={faPlay} variant="success" isBusy />
-  if (status.isLookingForHost) return <Button label="Conferindo" icon={faPlay} variant="success" isBusy />
   return (
     <ActionPair
       tone="success"
-      isDisabled={isBusy || isPlayBlocked}
+      isDisabled={isBusy || isPlayBlocked || isLooking}
       primary={{ label: 'Abrir servidor', icon: faPlay, hint: 'Servidor à parte (mais pesado): você pode sair do jogo que ele segue aberto', onClick: () => onPlay('server') }}
       secondary={{ label: 'Abrir LAN', icon: faNetworkWired, hint: 'Abre o seu mundo (mais leve): se você sair, todos são desconectados', onClick: () => onPlay('lan') }}
     />

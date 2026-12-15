@@ -10,13 +10,14 @@ interface NetworkRowProps {
   shown: string
   draft?: string
   isBusy: boolean
+  isEditDisabled?: boolean
   onDraft: (draft: string) => void
   onEdit?: () => void
   onSave: () => void
   onCancel: () => void
 }
 
-export function NetworkRow({ label, value, shown, draft, isBusy, onDraft, onEdit, onSave, onCancel }: NetworkRowProps) {
+export function NetworkRow({ label, value, shown, draft, isBusy, isEditDisabled, onDraft, onEdit, onSave, onCancel }: NetworkRowProps) {
   const { isCopied, errorMessage, copy } = useCopy()
   const copyValue = () => void copy(value)
   const name = label.toLowerCase()
@@ -49,7 +50,7 @@ export function NetworkRow({ label, value, shown, draft, isBusy, onDraft, onEdit
   }
   return (
     <div className="network-row">
-      <button className="network-row-value" type="button" title={`${onEdit ? 'Editar' : 'Copiar'} ${name}`} onMouseDown={skipMouseFocus} onClick={onEdit ?? copyValue}>
+      <button className="network-row-value" type="button" title={`${onEdit ? 'Editar' : 'Copiar'} ${name}`} disabled={Boolean(onEdit && isEditDisabled)} onMouseDown={skipMouseFocus} onClick={onEdit ?? copyValue}>
         <span className="network-row-text">{errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : shown}</span>
         {onEdit && <FontAwesomeIcon className="network-row-pencil" icon={faPenToSquare} />}
       </button>

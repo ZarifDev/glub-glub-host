@@ -1,8 +1,8 @@
-import type { SessionStatus } from '../../../shared/contract'
+import type { SessionStatus, WorldRepo } from '../../../shared/contract'
 import { LOOKING_SESSION_STATUS } from '../../../shared/initial-states'
 import { hostApi } from '../app/glub-glub-host'
-import { useSubscription } from './use-subscription'
+import { useGroupStatus } from './use-group-status'
 
-export function useSessionStatus(): SessionStatus {
-  return useSubscription(hostApi.onStatus, LOOKING_SESSION_STATUS)
+export function useSessionStatus(repo: WorldRepo): SessionStatus {
+  return useGroupStatus(repo, hostApi.onStatus, LOOKING_SESSION_STATUS)
 }

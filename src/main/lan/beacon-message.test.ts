@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodeBeaconMessage, parseBeaconMessage } from './beacon-message'
+import { encodeBeaconMessage, parseBeaconMessage, type AnnouncePayload } from './beacon-message'
 
 const packetOf = (value: unknown): Buffer => Buffer.from(JSON.stringify(value))
 
@@ -17,9 +17,9 @@ describe('beacon messages', () => {
     }
   })
 
-  it('carries the logins the host has in the game', () => {
-    const payload = { ...announce, loginsInGame: ['bia'] }
-    expect(parseBeaconMessage(encodeBeaconMessage(payload, 'instancia-a'))).toMatchObject({ loginsInGame: ['bia'] })
+  it('carries the host activity and logins in the game', () => {
+    const payload: AnnouncePayload = { ...announce, activity: 'stopping', loginsInGame: ['bia'] }
+    expect(parseBeaconMessage(encodeBeaconMessage(payload, 'instancia-a'))).toMatchObject(payload)
   })
 
   it('never carries the Radmin password', () => {

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { createSocket, type RemoteInfo, type Socket } from 'node:dgram'
-import type { JoinRequest, NearbyGroup, WorldRepo } from '../../shared/contract'
+import type { GroupActivity, JoinRequest, NearbyGroup, WorldRepo } from '../../shared/contract'
+import type { HostedActivity } from '../../shared/session-phases'
 import { isSameRepo } from '../../shared/world-repo'
 import { encodeBeaconMessage, parseBeaconMessage, type BeaconPayload, type JoinAnswerPayload, type JoinRequestPayload } from './beacon-message'
 import { ExpiringEntries } from './expiring-entries'
-import { summarizeNearbyGroups, type AnnouncedGroup } from './nearby-groups'
+import { summarizeGroupActivity, summarizeNearbyGroups, type AnnouncedGroup } from './nearby-groups'
 
 export type { AnnouncedGroup } from './nearby-groups'
 
@@ -20,6 +21,7 @@ export interface GroupBeaconDeps {
   onJoinDeclined(repo: WorldRepo): void
   /** Changes when a member's app shows up, leaves or takes another name. */
   onPresenceChanged?(presence: string): void
+  onGroupActivity?(groups: GroupActivity[]): void
 }
 
 interface PendingJoinRequest {
@@ -40,10 +42,12 @@ export class GroupBeacon {
   private repeatTimer?: NodeJS.Timeout
   private announced?: AnnouncedGroup
   private readLoginsInGame: () => string[] = () => []
+  private hostedActivity?: { repo: WorldRepo; activity?: HostedActivity }
   private pendingRequest?: PendingJoinRequest
   private lastNearbyGroups = ''
   private lastJoinRequests = ''
   private lastPresence = ''
+  private lastGroupActivity = ''
 
   constructor(private readonly deps: GroupBeaconDeps) {}
 
@@ -85,6 +89,13 @@ export class GroupBeacon {
   /** Asked at every announcement, so the list follows the game without being pushed on each change. */
   shareLoginsInGame(read: () => string[]): void {
     this.readLoginsInGame = read
+  }
+
+  shareActivity(repo: WorldRepo, activity: HostedActivity | undefined): void {
+    const previous = this.hostedActivity
+    if (previous && isSameRepo(previous.repo, repo) && previous.activity === activity) return
+    this.hostedActivity = { repo, activity }
+    if (this.announced && isSameRepo(this.announced.repo, repo)) this.repeatActive()
   }
 
   isOwnerOnline(repo: WorldRepo): boolean {
@@ -147,7 +158,8 @@ export class GroupBeacon {
     if (group) {
       const { repo, radminNetwork, playerName, isOwner, login } = group
       const loginsInGame = this.readLoginsInGame()
-      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner, login, loginsInGame })
+      const activity = this.hostedActivity && isSameRepo(this.hostedActivity.repo, repo) ? this.hostedActivity.activity : undefined
+      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner, login, loginsInGame, activity })
     }
     if (this.pendingRequest) {
       const { repo, request } = this.pendingRequest
@@ -170,7 +182,7 @@ export class GroupBeacon {
     const message = parseBeaconMessage(packet)
     if (!message || message.senderId === this.senderId) return
     if (message.kind === 'announce') {
-      const { radminNetwork, playerName, isOwner, login, loginsInGame } = message
+      const { radminNetwork, playerName, isOwner, login, loginsInGame, activity } = message
       const isNewSender = !this.announcements.get(message.senderId)
       this.announcements.set(message.senderId, {
         repo: messageRepo(message),
@@ -179,6 +191,7 @@ export class GroupBeacon {
         isOwner,
         login,
         loginsInGame,
+        activity,
         address: sender.address
       })
       // Answered at once, so an app just opened does not wait for the next round to see who is here.
@@ -210,13 +223,20 @@ export class GroupBeacon {
   }
 
   private publishChanges(): void {
-    const members = this.announcements.values().map(({ repo, login, playerName }) => [repo.owner, repo.name, login, playerName].join('/'))
+    const announcements = this.announcements.values()
+    const members = announcements.map(({ repo, login, playerName }) => [repo.owner, repo.name, login, playerName].join('/'))
     const presence = members.sort().join()
     if (presence !== this.lastPresence) {
       this.lastPresence = presence
       this.deps.onPresenceChanged?.(presence)
     }
-    const nearbyGroups = summarizeNearbyGroups(this.announcements.values())
+    const groupActivity = summarizeGroupActivity(announcements)
+    const groupActivityKey = JSON.stringify(groupActivity)
+    if (groupActivityKey !== this.lastGroupActivity) {
+      this.lastGroupActivity = groupActivityKey
+      this.deps.onGroupActivity?.(groupActivity)
+    }
+    const nearbyGroups = summarizeNearbyGroups(announcements)
     const nearbyKey = JSON.stringify(nearbyGroups)
     if (nearbyKey !== this.lastNearbyGroups) {
       this.lastNearbyGroups = nearbyKey

@@ -1,14 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Group, LocalProfile } from '../../shared/contract'
 import { DEFAULT_SETTINGS, EMPTY_PROFILE } from '../../shared/initial-states'
+import { NO_SERVER_ADDRESS } from '../../shared/host-lock'
 import { listMembers } from './collaborators'
-import { readLock } from '../session/host-lease'
+import { createGroupLease, HostLease, readLock } from '../session/host-lease'
+import { GitHubClient } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
 import { readGroupSettings, requireGroupSettings } from './group-settings'
 import { GroupService, type GroupServiceDeps } from './group-service'
 
 vi.mock('./collaborators', () => ({ listMembers: vi.fn() }))
-vi.mock('../session/host-lease', () => ({ readLock: vi.fn() }))
+vi.mock('../session/host-lease', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../session/host-lease')>(),
+  createGroupLease: vi.fn(),
+  readLock: vi.fn()
+}))
 vi.mock('../github/repo-summary', () => ({ fetchRepoSummary: vi.fn() }))
 vi.mock('./group-settings', () => ({ readGroupSettings: vi.fn(async () => undefined), requireGroupSettings: vi.fn() }))
 vi.mock('./player-profiles', () => ({ readPlayerProfile: vi.fn(async () => undefined) }))
@@ -16,6 +22,7 @@ vi.mock('./player-profiles', () => ({ readPlayerProfile: vi.fn(async () => undef
 const group = (name: string, radminNetwork: string): Group => ({ owner: 'dono', name, radminNetwork, radminPassword: 'senha' })
 
 const EXISTING_MEMBER = { login: 'amigo', isOwner: false, isOperator: false } as const
+const CREDENTIALS = { token: 'token', onUnauthorized: () => undefined }
 
 function setUp(groups: Group[]) {
   let profile: LocalProfile = {
@@ -35,7 +42,7 @@ function setUp(groups: Group[]) {
     },
     radmin: { leave },
     beacon: { onlinePlayerNames: () => new Map([['amigo', 'Amigo']]) },
-    loadCredentials: async () => ({ token: 'token' }),
+    loadCredentials: async () => CREDENTIALS,
     isSessionActive: () => false,
     isGroupInUse,
     hasUnsentWorld,
@@ -43,6 +50,34 @@ function setUp(groups: Group[]) {
   } as unknown as GroupServiceDeps)
   return { service, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name) }
 }
+
+describe('group activity', () => {
+  it('reads hosting and upload status from the group outside the selection', async () => {
+    const selected = group('selecionado', 'rede')
+    const other = group('outro', 'rede')
+    const { service, active } = setUp([selected, other])
+    const lock = {
+      login: 'amigo',
+      playerName: 'Amigo',
+      radminIp: '26.1.2.3',
+      heartbeatAt: new Date().toISOString(),
+      hasUnsentWorld: true
+    }
+    const client = GitHubClient.forRepo(other, CREDENTIALS)
+    const lease = new HostLease({ client, login: 'dono', isServing: async () => false })
+    vi.spyOn(lease, 'findRemoteHost')
+      .mockResolvedValueOnce(lock)
+      .mockResolvedValueOnce({ ...lock, radminIp: NO_SERVER_ADDRESS })
+      .mockResolvedValueOnce(undefined)
+    vi.mocked(createGroupLease).mockReturnValue(lease)
+
+    await expect(service.getGroupActivity(other)).resolves.toBe('open')
+    await expect(service.getGroupActivity(other)).resolves.toBe('transferring')
+    await expect(service.getGroupActivity(other)).resolves.toBe('closed')
+    expect(createGroupLease).toHaveBeenLastCalledWith(client, 'dono')
+    expect(active()).toBe(selected)
+  })
+})
 
 describe('leaving a group', () => {
   const target = group('offline', '')

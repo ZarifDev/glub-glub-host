@@ -9,6 +9,12 @@ function describeWith(status: Partial<SessionStatus>) {
 }
 
 describe('describeSession', () => {
+  it('shows the saved availability while looking for the host', () => {
+    expect(describeWith({ isLookingForHost: true, lastKnownAvailability: 'open' })).toMatchObject({ title: 'Servidor aberto', tone: 'success' })
+    expect(describeWith({ isLookingForHost: true, lastKnownAvailability: 'closed' })).toMatchObject({ title: 'Servidor parado', tone: 'muted' })
+    expect(describeWith({ isLookingForHost: true })).toMatchObject({ title: 'Servidor', tone: 'muted' })
+  })
+
   it('parado mostra só o estado', () => {
     expect(describeWith({})).toMatchObject({ title: 'Servidor parado' })
   })

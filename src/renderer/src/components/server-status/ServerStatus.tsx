@@ -36,7 +36,7 @@ export function ServerStatus({ status, sync, children }: ServerStatusProps) {
   return (
     <section className="server-status-columns">
       <div className="server-status-state">
-        <ProgressRing isActive={isTransfer} fraction={fraction}>
+        <ProgressRing isActive={isTransfer || Boolean(status.isLookingForHost)} fraction={fraction}>
           <IconBadge icon={view.icon} tone={view.tone} size="state" isSpinning={view.isSpinning} />
         </ProgressRing>
         <div className="server-status-activity">

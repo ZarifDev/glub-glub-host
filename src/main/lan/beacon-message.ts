@@ -1,3 +1,5 @@
+import type { HostedActivity } from '../../shared/session-phases'
+
 const BEACON_PROTOCOL_VERSION = 1
 
 /** Announcements reach everyone on the Radmin networks, so they never carry the Radmin password. */
@@ -12,6 +14,7 @@ export interface AnnouncePayload {
   login?: string
   /** Logins of the members the host has in the game; only the host fills it. */
   loginsInGame?: string[]
+  activity?: HostedActivity
 }
 
 export interface JoinRequestPayload {
@@ -40,7 +43,7 @@ type Fields = Record<string, unknown>
 class MalformedMessageError extends Error {}
 
 const FIELDS_BY_KIND: Record<BeaconPayload['kind'], string[]> = {
-  announce: ['owner', 'repo', 'radminNetwork', 'playerName', 'isOwner', 'login', 'loginsInGame'],
+  announce: ['owner', 'repo', 'radminNetwork', 'playerName', 'isOwner', 'login', 'loginsInGame', 'activity'],
   'join-request': ['owner', 'repo', 'login', 'playerName'],
   'join-answer': ['owner', 'repo', 'login', 'isAccepted']
 }
@@ -84,7 +87,8 @@ function readMessage(fields: Fields): BeaconMessage | undefined {
         playerName: readText(fields, 'playerName'),
         isOwner: readFlag(fields, 'isOwner'),
         login: typeof fields.login === 'string' ? fields.login : undefined,
-        loginsInGame: readTexts(fields, 'loginsInGame')
+        loginsInGame: readTexts(fields, 'loginsInGame'),
+        ...(isHostedActivity(fields.activity) && { activity: fields.activity })
       }
     case 'join-request':
       return { kind: 'join-request', senderId, owner, repo, login: readText(fields, 'login'), playerName: readText(fields, 'playerName') }
@@ -93,6 +97,10 @@ function readMessage(fields: Fields): BeaconMessage | undefined {
     default:
       return undefined
   }
+}
+
+function isHostedActivity(value: unknown): value is HostedActivity {
+  return value === 'starting' || value === 'open' || value === 'stopping' || value === 'transferring'
 }
 
 /** Anything on the port that is not a well-formed message of this protocol reads as undefined. */

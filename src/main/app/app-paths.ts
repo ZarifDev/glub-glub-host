@@ -6,6 +6,7 @@ const userData = (): string => app.getPath('userData')
 
 export const getRuntimeDir = (): string => join(userData(), 'runtime')
 export const getProfilePath = (): string => join(userData(), 'profile.json')
+export const getServerAvailabilityPath = (): string => join(userData(), 'server-availability.json')
 export const getTokenPath = (): string => join(userData(), 'github-token.bin')
 export const getAutoInstallMarkPath = (): string => join(userData(), 'auto-installed-version')
 export const getServerPidPath = (): string => join(userData(), 'server.pid')

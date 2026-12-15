@@ -27,7 +27,7 @@ export function SyncRows({ sync, sessionPhase }: SyncRowsProps) {
       {view.note && <p className={`sync-rows-note tone-${view.tone}`}>{view.note}</p>}
       {sync.lastUpload && <InfoRow label="Último envio" value={`${formatMoment(sync.lastUpload.at)} · ${sync.lastUpload.by}`} />}
       {sync.worldBytes !== undefined && <InfoRow label="Tamanho" value={`${formatMegabytes(sync.worldBytes)} MB`} />}
-      {canCancel && <ActionRow label="Cancelar transferência" icon={faXmark} tone="danger" isBusy={isBusy} onClick={() => void run(() => hostApi.cancelTransfer())} />}
+      {canCancel && <ActionRow label="Cancelar transferência" icon={faXmark} tone="danger" isBusy={isBusy} isDisabled={sync.isRefreshing} onClick={() => void run(() => hostApi.cancelTransfer())} />}
       <ErrorMessage message={errorMessage} />
     </>
   )

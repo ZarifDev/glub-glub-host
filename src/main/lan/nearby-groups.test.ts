@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { summarizeNearbyGroups } from './nearby-groups'
+import { summarizeGroupActivity, summarizeNearbyGroups } from './nearby-groups'
 
 const repo = (owner: string, name: string) => ({ owner, name })
+
+describe('summarizeGroupActivity', () => {
+  it('keeps live activity and players separate by repository', () => {
+    const first = repo('amigos', 'mundo')
+    const second = repo('outro', 'casa')
+    const member = { radminNetwork: 'rede', playerName: 'Bia', isOwner: false }
+    expect(summarizeGroupActivity([
+      { ...member, repo: first, activity: 'open', loginsInGame: ['bia'] },
+      { ...member, repo: first },
+      { ...member, repo: second, activity: 'starting' }
+    ])).toEqual([
+      { repo: first, activity: 'open', loginsInGame: ['bia'] },
+      { repo: second, activity: 'starting', loginsInGame: [] }
+    ])
+  })
+})
 
 describe('summarizeNearbyGroups', () => {
   it('merges announcements of the same repository and prefers the owner', () => {

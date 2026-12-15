@@ -25,10 +25,6 @@
   cursor: default;
 }
 
-.server-item:not(.server-item-active) .server-avatars {
-  opacity: var(--opacity-disabled);
-}
-
 .server-item-title {
   display: flex;
   align-items: center;
@@ -50,19 +46,25 @@
   width: var(--size-status-dot);
   height: var(--size-status-dot);
   border-radius: var(--radius-pill);
-  background: var(--surface-track);
+  background: var(--text-muted);
 }
 
 .server-item-status[data-activity='open'] {
   background: var(--online);
 }
 
+.server-item-status[data-activity='starting'],
 .server-item-status[data-activity='transferring'] {
   background: var(--accent);
-  animation: server-transfer-pulse var(--duration-indeterminate) ease-in-out infinite;
+  animation: server-activity-pulse var(--duration-indeterminate) ease-in-out infinite;
 }
 
-@keyframes server-transfer-pulse {
+.server-item-status[data-activity='stopping'] {
+  background: var(--danger);
+  animation: server-activity-pulse var(--duration-indeterminate) ease-in-out infinite;
+}
+
+@keyframes server-activity-pulse {
   50% {
     opacity: var(--opacity-disabled);
   }

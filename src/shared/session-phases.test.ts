@@ -3,18 +3,30 @@ import { describeServerActivity } from './session-phases'
 
 describe('server activity', () => {
   it('is open while this PC or another hosts', () => {
-    expect(describeServerActivity('hosting', 'up-to-date')).toBe('open')
-    expect(describeServerActivity('remote-host', 'up-to-date')).toBe('open')
+    expect(describeServerActivity({ phase: 'hosting' }, 'up-to-date')).toBe('open')
+    expect(describeServerActivity({ phase: 'remote-host' }, 'up-to-date')).toBe('open')
   })
 
   it('shows a transfer over an open server', () => {
-    expect(describeServerActivity('hosting', 'uploading')).toBe('transferring')
-    expect(describeServerActivity('downloading', 'checking')).toBe('transferring')
-    expect(describeServerActivity('saving', 'up-to-date')).toBe('transferring')
+    expect(describeServerActivity({ phase: 'hosting' }, 'uploading')).toBe('transferring')
+    expect(describeServerActivity({ phase: 'saving' }, 'up-to-date')).toBe('transferring')
+  })
+
+  it('keeps opening and stopping visible over simultaneous transfers', () => {
+    expect(describeServerActivity({ phase: 'checking' }, 'up-to-date')).toBe('starting')
+    expect(describeServerActivity({ phase: 'downloading' }, 'downloading')).toBe('starting')
+    expect(describeServerActivity({ phase: 'starting' }, 'up-to-date')).toBe('starting')
+    expect(describeServerActivity({ phase: 'stopping' }, 'uploading')).toBe('stopping')
+    expect(describeServerActivity({ phase: 'remote-host', isHostStarting: true }, 'checking')).toBe('starting')
   })
 
   it('is closed when nothing runs or moves', () => {
-    expect(describeServerActivity('idle', 'up-to-date')).toBe('closed')
-    expect(describeServerActivity('error', 'checking')).toBe('closed')
+    expect(describeServerActivity({ phase: 'idle' }, 'up-to-date')).toBe('closed')
+    expect(describeServerActivity({ phase: 'error' }, 'checking')).toBe('closed')
+  })
+
+  it('uses the saved availability only while looking for the host', () => {
+    expect(describeServerActivity({ phase: 'idle', isLookingForHost: true, lastKnownAvailability: 'open' }, 'checking')).toBe('open')
+    expect(describeServerActivity({ phase: 'idle', lastKnownAvailability: 'open' }, 'up-to-date')).toBe('closed')
   })
 })

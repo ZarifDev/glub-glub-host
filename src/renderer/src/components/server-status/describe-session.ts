@@ -27,6 +27,11 @@ const joinDetails = (...parts: (string | undefined)[]): string => parts.filter(B
 
 export function describeSession(status: SessionStatus): SessionView {
   const { phase, message, host } = status
+  if (status.isLookingForHost) {
+    if (status.lastKnownAvailability === 'open') return { icon: faServer, tone: 'success', title: 'Servidor aberto' }
+    const title = status.lastKnownAvailability === 'closed' ? STOPPED_TITLE : 'Servidor'
+    return { icon: faServer, tone: 'muted', title }
+  }
   switch (phase) {
     case 'idle':
       return { icon: faServer, tone: 'muted', title: STOPPED_TITLE, detail: message }

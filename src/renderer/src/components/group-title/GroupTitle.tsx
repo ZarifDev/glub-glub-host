@@ -17,7 +17,7 @@ export function GroupTitle({ name, isEditable, isBusy, onRename }: GroupTitlePro
   if (!isEditable) return name
   if (draft === undefined) {
     return (
-      <button className="group-title-button" type="button" title="Renomear grupo" onMouseDown={skipMouseFocus} onClick={() => setDraft(name)}>
+      <button className="group-title-button" type="button" title="Renomear grupo" disabled={isBusy} onMouseDown={skipMouseFocus} onClick={() => setDraft(name)}>
         <span className="group-title-text">{name}</span>
         <FontAwesomeIcon className="group-title-pencil" icon={faPenToSquare} />
       </button>

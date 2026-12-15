@@ -171,6 +171,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.listPcMods, () => groups.listPcMods())
   handle(IpcChannel.listMembers, (_event, repo?: WorldRepo) => groups.listMembers(repo))
   handle(IpcChannel.getGroupInfo, (_event, repo?: WorldRepo) => groups.getGroupInfo(repo))
+  handle(IpcChannel.getGroupActivity, (_event, repo: WorldRepo) => groups.getGroupActivity(repo))
   handle(IpcChannel.joinRadmin, () => groups.joinRadmin())
   handle(IpcChannel.updateRadmin, (_event, repo: WorldRepo, network: string, password: string) =>
     groups.updateRadmin(repo, network, password)

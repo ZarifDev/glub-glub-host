@@ -49,8 +49,8 @@ interface MainScreenProps {
 export function MainScreen(props: MainScreenProps) {
   const { group, account, profile, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
-  const status = useSessionStatus()
-  const sync = useSyncStatus()
+  const status = useSessionStatus(group)
+  const sync = useSyncStatus(group)
   const groupInfo = useGroupInfo()
   const { isBusy, errorMessage, run } = useAsyncAction()
 
@@ -59,7 +59,8 @@ export function MainScreen(props: MainScreenProps) {
   const isOwner = isOwnedBy(group, account.login)
   const isManager = canManage(group, account.login)
   const isSessionActive = isActivePhase(status.phase)
-  const isRemovalBlocked = isBusy || isSessionActive || status.phase === 'remote-host'
+  const isRemovalBlocked = isBusy || isSessionActive || status.phase === 'remote-host' ||
+    (status.isLookingForHost === true && status.lastKnownAvailability !== 'closed')
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const play = (mode?: HostingMode) => run(() => hostApi.play(group, mode))
@@ -114,9 +115,9 @@ export function MainScreen(props: MainScreenProps) {
   }
   return (
     <Screen
-      title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy} onRename={rename} />}
+      title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy || Boolean(status.isLookingForHost)} onRename={rename} />}
       subtitle={<ServerStatusTitle status={status} />}
-      headerAction={isOwner && !isRemovalBlocked && <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive onClick={() => setIsDeleting(true)} />}
+      headerAction={isOwner && !isRemovalBlocked && <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive isDisabled={status.isLookingForHost} onClick={() => setIsDeleting(true)} />}
       footer={
         <>
           {isOwner && <InviteButton />}
@@ -142,7 +143,7 @@ export function MainScreen(props: MainScreenProps) {
         />
       )}
       <ServerStatus status={status} sync={sync}>
-        <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} onSaved={onProfileChanged} />
+        <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={status.isLookingForHost} onSaved={onProfileChanged} />
         <div className="server-status-pair">
           <SyncSelect settings={settings} status={sync} />
           <VersionSelect groupInfo={groupInfo} isEditable={isManager && !isSessionActive} />

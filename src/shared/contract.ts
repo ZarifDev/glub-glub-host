@@ -1,6 +1,14 @@
+import type { HostedActivity, ServerActivity } from './session-phases'
+
 export interface WorldRepo {
   owner: string
   name: string
+}
+
+export interface GroupActivity {
+  repo: WorldRepo
+  activity?: HostedActivity
+  loginsInGame: string[]
 }
 
 export interface Group extends WorldRepo {
@@ -195,7 +203,15 @@ export interface TransferProgress {
   totalBytes: number
 }
 
+export type ServerAvailability = 'open' | 'closed'
+
+export interface KnownServerState {
+  availability: ServerAvailability
+  closeAction?: 'close' | 'closing'
+}
+
 export interface SessionStatus {
+  repo?: WorldRepo
   phase: SessionPhase
   message?: string
   progress?: TransferProgress
@@ -209,6 +225,9 @@ export interface SessionStatus {
   isHostStarting?: boolean
   /** Nobody knows yet whether someone is already hosting, so there is nothing to offer. */
   isLookingForHost?: boolean
+  lastKnownAvailability?: ServerAvailability
+  lastKnownCloseAction?: KnownServerState['closeAction']
+  lastKnownAddress?: string
   recovery?: RecoveryAction
 }
 
@@ -229,6 +248,8 @@ export interface LastUpload {
 }
 
 export interface SyncStatus {
+  repo?: WorldRepo
+  isRefreshing?: boolean
   phase: SyncPhase
   progress?: TransferProgress
   message?: string
@@ -385,6 +406,7 @@ export interface GlubGlubHostApi {
   /** Without a repo, the active group. */
   listMembers(repo?: WorldRepo): Promise<GroupMember[]>
   getGroupInfo(repo?: WorldRepo): Promise<GroupInfo>
+  getGroupActivity(repo: WorldRepo): Promise<ServerActivity>
   joinRadmin(): Promise<void>
   updateRadmin(repo: WorldRepo, network: string, password: string): Promise<void>
   addMember(login: string): Promise<void>
@@ -431,6 +453,7 @@ export interface GlubGlubHostApi {
   onNearbyGroups(listener: (groups: NearbyGroup[]) => void): () => void
   /** Changes whenever who is online may have. */
   onPresence(listener: (presence: string) => void): () => void
+  onGroupActivity(listener: (groups: GroupActivity[]) => void): () => void
   onJoinState(listener: (state: JoinState) => void): () => void
   onJoinRequests(listener: (requests: JoinRequest[]) => void): () => void
   onUpdate(listener: (state: UpdateState) => void): () => void

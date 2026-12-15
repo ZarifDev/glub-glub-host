@@ -1,5 +1,6 @@
 import type { Group } from '../../../../shared/contract'
 import type { ServerActivity } from '../../../../shared/session-phases'
+import { useGroupActivity } from '../../hooks/use-group-activity'
 import { useServerSummary } from '../../hooks/use-server-summary'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ServerAvatars } from './ServerAvatars'
@@ -7,12 +8,18 @@ import './server-item.css'
 
 const MODPACK_LABEL = 'ModPack'
 const VANILLA_LABEL = 'Vanilla'
-const ACTIVITY_LABEL: Record<ServerActivity, string> = { closed: 'Desligado', open: 'Aberto', transferring: 'Sincronizando' }
+const ACTIVITY_LABEL: Record<ServerActivity, string> = {
+  closed: 'Desligado',
+  starting: 'Abrindo',
+  open: 'Aberto',
+  stopping: 'Parando',
+  transferring: 'Sincronizando'
+}
 
 interface ServerItemProps {
   server: Group
   isActive: boolean
-  activity: ServerActivity
+  activity?: ServerActivity
   loginsInGame: string[]
   /** Changes with this player's picture, so the card loads again. */
   pictureKey: string
@@ -21,8 +28,10 @@ interface ServerItemProps {
 }
 
 export function ServerItem({ server, isActive, activity, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
-  const summary = useServerSummary(server, [pictureKey, ...loginsInGame].join(), isActive)
-  const hasMods = summary ? summary.info.mods !== undefined : server.hasMods
+  const groupActivity = useGroupActivity(server, activity === undefined)
+  const shownActivity = activity ?? groupActivity
+  const { info, members } = useServerSummary(server, pictureKey, isActive)
+  const hasMods = info ? info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
   return (
     <button
@@ -35,10 +44,10 @@ export function ServerItem({ server, isActive, activity, loginsInGame, pictureKe
     >
       <span className="server-item-title">
         <span className="server-item-name">{server.name}</span>
-        <span className="server-item-status" data-activity={activity} role="img" aria-label={ACTIVITY_LABEL[activity]} />
+        <span className="server-item-status" data-activity={shownActivity} role="img" aria-label={shownActivity ? ACTIVITY_LABEL[shownActivity] : 'Status indisponível'} />
       </span>
-      <span className="server-item-detail">{summary ? `${summary.info.minecraftVersion} - ${kind}` : kind}</span>
-      {summary && <ServerAvatars members={summary.members} loginsInGame={loginsInGame} />}
+      <span className="server-item-detail">{info ? `${info.minecraftVersion} - ${kind}` : kind}</span>
+      {members && <ServerAvatars members={members} loginsInGame={loginsInGame} />}
     </button>
   )
 }

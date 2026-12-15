@@ -2,13 +2,14 @@ import { app, Menu, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import type { Group, LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
 import { IDLE_SESSION_STATUS, IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
+import { describeHostedActivity } from '../shared/session-phases'
 import { IpcChannel } from '../shared/ipc-channels'
 import { detectPlayerName } from './account/detect-player-name'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
 import { backupsDirFor, defaultBackupsDir } from './app/backups-dir'
-import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerDir, getTokenPath } from './app/app-paths'
+import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { findMissingMods } from './mods/missing-mods'
 import { notifyModsChanged } from './app/mods-notifier'
@@ -34,6 +35,7 @@ import { MINECRAFT_PORT } from './session/minecraft/server-files'
 import { findGoneGroups, keepServerListed, listedNameOf, listServerInGames, unlistServerInGames } from './session/minecraft/server-list'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
+import { ServerAvailabilityStore } from './session/server-availability'
 import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
 import { syncPathsFor } from './sync/sync-paths'
 import { findRadminIp, waitForRadminIp } from './setup/radmin'
@@ -121,6 +123,7 @@ function startApp(): void {
     await unlistServerInGames(dirs, listedNameOf(gone))
   }
   const sessions = new SessionController({
+    availability: new ServerAvailabilityStore(getServerAvailabilityPath()),
     publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
     publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),
     createSession: ({ profile, group, account, credentials }, publishers) => {
@@ -159,6 +162,7 @@ function startApp(): void {
         ...publishers,
         publishStatus: (status) => {
           publishers.publishStatus(status)
+          beacon.shareActivity(group, describeHostedActivity(status.phase))
           lanAnnouncer.show(status.phase === 'hosting' ? group.name : undefined)
           restoreServerList = () => listGroupServer(group, IDLE_SESSION_STATUS)
           listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
@@ -188,6 +192,7 @@ function startApp(): void {
   const beacon = new GroupBeacon({
     onNearbyGroups: (groups) => events.send(IpcChannel.nearbyGroups, groups),
     onPresenceChanged: (presence) => events.send(IpcChannel.presence, presence),
+    onGroupActivity: (activity) => events.send(IpcChannel.groupActivity, activity),
     onJoinRequests: (requests) => {
       events.send(IpcChannel.joinRequests, requests)
       notifyJoinRequests(requests)

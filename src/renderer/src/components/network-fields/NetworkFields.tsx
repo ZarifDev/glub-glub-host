@@ -14,10 +14,11 @@ type NetworkField = 'network' | 'password'
 interface NetworkFieldsProps {
   group: Group
   isEditable: boolean
+  isEditDisabled?: boolean
   onSaved: () => void
 }
 
-export function NetworkFields({ group, isEditable, onSaved }: NetworkFieldsProps) {
+export function NetworkFields({ group, isEditable, isEditDisabled, onSaved }: NetworkFieldsProps) {
   const [editingField, setEditingField] = useState<NetworkField>()
   const [draft, setDraft] = useState('')
   const { isBusy, errorMessage, run } = useAsyncAction()
@@ -59,7 +60,8 @@ export function NetworkFields({ group, isEditable, onSaved }: NetworkFieldsProps
           draft={editingField === row.field ? draft : undefined}
           isBusy={isBusy}
           onDraft={setDraft}
-          onEdit={isEditable && !isBusy ? () => edit(row.field, row.value) : undefined}
+          isEditDisabled={isEditDisabled || isBusy}
+          onEdit={isEditable ? () => edit(row.field, row.value) : undefined}
           onSave={save}
           onCancel={cancel}
         />

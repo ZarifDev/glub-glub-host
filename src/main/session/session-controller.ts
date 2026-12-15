@@ -1,9 +1,10 @@
-import type { GitHubAccount, Group, HostingMode, HostLock, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
+import type { GitHubAccount, Group, HostingMode, HostLock, KnownServerState, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS, LOOKING_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase } from '../../shared/session-phases'
 import { findActiveGroup, isSameRepo } from '../../shared/world-repo'
 import type { GitHubCredentials } from '../github/client'
 import type { PlaySession } from './play-session'
+import type { ServerAvailabilityStore } from './server-availability'
 
 const NO_GROUP_MESSAGE = 'Entre em um grupo antes de jogar'
 export const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
@@ -21,6 +22,7 @@ export interface SessionPublishers {
 }
 
 export interface SessionControllerDeps extends SessionPublishers {
+  availability: Pick<ServerAvailabilityStore, 'read' | 'save'>
   createSession(membership: Membership, publishers: SessionPublishers): PlaySession
 }
 
@@ -35,6 +37,12 @@ const membershipKey = ({ profile, group, account, credentials }: Membership): st
   [group.owner, group.name, account.login, profile.playerName, credentials.token].join('\n')
 
 const THROUGH_APP_PREFIX = 'localhost'
+const serverStateKey = ({ owner, name }: WorldRepo): string => `${owner}/${name}`.toLowerCase()
+
+function lookingStatus(known?: KnownServerState): SessionStatus {
+  if (!known) return LOOKING_SESSION_STATUS
+  return { ...LOOKING_SESSION_STATUS, lastKnownAvailability: known.availability, lastKnownCloseAction: known.closeAction }
+}
 
 /** Keeps one play session for the current group, account and player name. */
 export class SessionController {
@@ -42,6 +50,9 @@ export class SessionController {
   private sessionKey?: string
   private sessionRepo?: WorldRepo
   private status: SessionStatus = IDLE_SESSION_STATUS
+  private readonly knownServers = new Map<string, KnownServerState>()
+  private readonly sessionViews = new Map<string, Pick<SessionStatus, 'lastKnownAddress' | 'recovery'>>()
+  private readonly syncViews = new Map<string, SyncStatus>()
 
   constructor(private readonly deps: SessionControllerDeps) {}
 
@@ -74,19 +85,31 @@ export class SessionController {
     this.session?.close()
     this.session = undefined
     this.sessionKey = key
-    this.sessionRepo = membership?.group
-    this.publish(membership ? LOOKING_SESSION_STATUS : IDLE_SESSION_STATUS)
-    this.deps.publishSyncStatus(CHECKING_SYNC_STATUS)
+    const group = membership?.group
+    const repo = group && { owner: group.owner, name: group.name }
+    this.sessionRepo = repo
+    const groupKey = repo && serverStateKey(repo)
+    const known = groupKey ? this.knownServers.get(groupKey) : undefined
+    const view = groupKey ? this.sessionViews.get(groupKey) : undefined
+    this.publish(membership ? { ...lookingStatus(known), ...view } : IDLE_SESSION_STATUS)
+    this.publishSync(CHECKING_SYNC_STATUS)
     if (!membership) return
     const session = this.deps.createSession(membership, {
       publishStatus: (status) => {
         if (session === this.session) this.publish(status)
       },
       publishSyncStatus: (status) => {
-        if (session === this.session) this.deps.publishSyncStatus(status)
+        if (session === this.session) this.publishSync(status)
       }
     })
     this.session = session
+    if (!known) {
+      void this.deps.availability.read(membership.group).then((saved) => {
+        if (session !== this.session || !this.status.isLookingForHost || !saved) return
+        this.knownServers.set(serverStateKey(membership.group), saved)
+        this.publish({ ...lookingStatus(saved), ...view })
+      }).catch((error: unknown) => console.warn('Último estado do servidor não lido', error))
+    }
     session.open()
   }
 
@@ -136,6 +159,34 @@ export class SessionController {
 
   private publish(status: SessionStatus): void {
     this.status = status
-    this.deps.publishStatus(status)
+    this.deps.publishStatus({ ...status, repo: this.sessionRepo })
+    if (!this.sessionRepo || status.isLookingForHost) return
+
+    const repo = this.sessionRepo
+    const key = serverStateKey(repo)
+    const remote = status.phase === 'remote-host' ? status.host : undefined
+    this.sessionViews.set(key, { lastKnownAddress: remote?.radminIp || undefined, recovery: status.recovery })
+    const isOpen = status.phase === 'hosting' || Boolean(remote?.radminIp)
+    const availability = isOpen ? 'open' : status.phase === 'idle' ? 'closed' : undefined
+    if (!availability) return
+
+    const closeAction = remote?.radminIp && remote.acceptsClose ? (remote.closeRequestedBy ? 'closing' : 'close') : undefined
+    const previous = this.knownServers.get(key)
+    if (previous?.availability === availability && previous.closeAction === closeAction) return
+
+    const known = { availability, closeAction } satisfies KnownServerState
+    this.knownServers.set(key, known)
+    void this.deps.availability.save(repo, known).catch((error: unknown) => {
+      console.warn('Último estado do servidor não salvo', error)
+    })
+  }
+
+  private publishSync(status: SyncStatus): void {
+    const repo = this.sessionRepo
+    const key = repo && serverStateKey(repo)
+    const previous = key ? this.syncViews.get(key) : undefined
+    if (key && status.phase !== 'checking') this.syncViews.set(key, status)
+    const view = status.phase === 'checking' && previous ? { ...previous, isRefreshing: true } : status
+    this.deps.publishSyncStatus({ ...view, repo })
   }
 }

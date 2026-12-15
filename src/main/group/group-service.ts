@@ -20,7 +20,9 @@ import type {
 } from '../../shared/contract'
 import { DEFAULT_SERVER_OPTIONS } from '../../shared/initial-states'
 import { describeError } from '../../shared/describe-error'
-import { isHostActive, readLock } from '../session/host-lease'
+import { isUploadLock } from '../../shared/host-lock'
+import type { ServerActivity } from '../../shared/session-phases'
+import { createGroupLease, isHostActive, readLock } from '../session/host-lease'
 import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
 import { findActiveGroup, canManage, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
@@ -619,6 +621,15 @@ export class GroupService {
     const group = findActiveGroup(await this.deps.profiles.load())
     if (!group || !isSameRepo(group, repo)) throw new Error(GROUP_CHANGED_MESSAGE)
     await deleteLocalBackup(await this.deps.backupsDirsOf(group), name)
+  }
+
+  async getGroupActivity(repo: WorldRepo): Promise<ServerActivity> {
+    const { credentials, group, profile } = await this.requireGroup(repo)
+    const lease = createGroupLease(GitHubClient.forRepo(group, credentials), profile.account.login)
+    const lock = await lease.findRemoteHost()
+    if (!lock) return 'closed'
+    if (isUploadLock(lock)) return 'transferring'
+    return lock.closeRequestedBy ? 'stopping' : 'open'
   }
 
   async getGroupInfo(repo?: WorldRepo): Promise<GroupInfo> {

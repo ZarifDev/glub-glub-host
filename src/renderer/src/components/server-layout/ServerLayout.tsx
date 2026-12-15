@@ -33,8 +33,8 @@ interface ServerLayoutProps {
 export function ServerLayout({ accountLogin, playerName, picture, servers, activeServer, update, onChooseGroupStep, onOpenSettings, onProfileChanged, children }: ServerLayoutProps) {
   const [pendingServer, setPendingServer] = useState<WorldRepo>()
   const { isBusy, errorMessage, run } = useAsyncAction()
-  const status = useSessionStatus()
-  const sync = useSyncStatus()
+  const status = useSessionStatus(activeServer)
+  const sync = useSyncStatus(activeServer)
   const isLocked = isActivePhase(status.phase) || isBusy || Boolean(pendingServer)
 
   useEffect(() => {
@@ -67,7 +67,8 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
           pictureKey={JSON.stringify(picture)}
           servers={servers}
           selectedServer={activeServer}
-          selectedActivity={describeServerActivity(status.phase, sync.phase)}
+          selectedActivity={describeServerActivity(status, sync.phase)}
+          isLocalSession={isActivePhase(status.phase)}
           loginsInGame={status.loginsInGame}
           isDisabled={isLocked}
           onSelect={switchServer}
