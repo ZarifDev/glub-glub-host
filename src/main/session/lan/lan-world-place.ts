@@ -7,21 +7,6 @@ import { SAVES_FOLDER } from '../../world/saves-dir'
 import { LEVEL_FILE } from '../../world/world-files'
 import { isWorldOpen } from '../../world/world-lock'
 
-// KubeJS for Minecraft 1.20.1, the only one the script's calls were checked against: on another, the host
-// could play an empty character.
-const SCRIPT_MOD = /^kubejs-(forge|fabric)-2001\..*\.jar$/i
-
-/** Of the games that have the group's mods, those able to open a world to LAN by themselves. */
-export async function findScriptableGames(gameDirs: string[]): Promise<string[]> {
-  const checked = await Promise.all(
-    gameDirs.map(async (dir) => {
-      const mods = await readdir(join(dir, 'mods')).catch(() => [])
-      return mods.some((name) => SCRIPT_MOD.test(name)) ? dir : undefined
-    })
-  )
-  return checked.filter((dir): dir is string => Boolean(dir))
-}
-
 export async function findLastPlayedGame(gameDirs: string[]): Promise<string | undefined> {
   const played = await Promise.all(
     gameDirs.map(async (dir) => ({ dir, at: await stat(join(dir, 'logs', 'latest.log')).then((log) => log.mtimeMs, () => 0) }))

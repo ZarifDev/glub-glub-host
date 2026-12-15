@@ -18,13 +18,14 @@ const LIST_GAME_DIRS = `
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" | ForEach-Object {
   $started = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()
-  if ($_.CommandLine -match '--gameDir\\s+(?:"([^"]+)"|(\\S+))') { "$started|$($Matches[1])$($Matches[2])" }
+  $process = "$($_.ProcessId)|$($_.ExecutablePath)"
+  if ($_.CommandLine -match '--gameDir\\s+(?:"([^"]+)"|(\\S+))') { "$started|$($Matches[1])$($Matches[2])|$process" }
   elseif ($_.CommandLine -match 'org\\.prismlauncher') {
     $folder = ''
     if ($_.CommandLine -match '-Djava\\.library\\.path=([^"]+?)[\\\\/]natives(?="|\\s|$)') {
       $folder = @('minecraft', '.minecraft') | ForEach-Object { "$($Matches[1])\\$_" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     }
-    "$started|$folder"
+    "$started|$folder|$process"
   }
 }`
 // Asked several times in a row by one operation, which one answer serves.
@@ -36,6 +37,9 @@ export interface OpenGame {
   /** Unknown for a Prism game. */
   dir?: string
   startedAt: number
+  /** With `java`, its executable, what loading something into the game takes. */
+  pid?: number
+  java?: string
 }
 
 let lastLookup = 0
@@ -50,8 +54,8 @@ export const openGamesIn = (output: string): OpenGame[] =>
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => {
-      const [started, dir] = line.split('|')
-      return { startedAt: Number(started), dir: dir || undefined }
+      const [started, dir, pid, java] = line.split('|')
+      return { startedAt: Number(started), dir: dir || undefined, ...(pid && java && { pid: Number(pid), java }) }
     })
 
 let lastAnswer: { at: number; games: OpenGame[] } | undefined

@@ -1,5 +1,5 @@
 import { totalmem } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { WorldRepo, ModPack } from '../../shared/contract'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { readGroupSettings } from '../group/group-settings'
@@ -19,6 +19,7 @@ import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { sharePlayerSettings } from './player-settings'
 import { unifyServerData } from './server-data'
+import { shareMarks } from './shared-marks'
 import { listedNameOf } from '../session/minecraft/server-list'
 import { removeLanFiles } from '../session/lan/lan-world'
 import { removeWorldLinks } from '../session/lan/lan-world-place'
@@ -120,6 +121,9 @@ export class GroupMods {
       // Before the copy between launchers, so what is copied is already whole.
       await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => console.warn('Mapas e itens salvos não juntados', error))
       await sharePlayerSettings(gameDirs)
+      // Both names the world may have in a game's saves.
+      const world = basename(await this.deps.worldLocation.resolveWorldDir(this.deps.repo))
+      await shareMarks(gameDirs, [world, `${world} (Glub Glub)`], listedNameOf(this.deps.repo))
     } catch (error) {
       console.warn('Ajustes de jogo não copiados entre os launchers', error)
     }

@@ -19,6 +19,7 @@ import { isUnsendableWorld, WorldMissingError, WorldSync, WorldStillOpenError } 
 import { isWorldOpen } from '../world/world-lock'
 import { AutoSync } from './auto-sync'
 import { createGroupLease, type HostLease } from './host-lease'
+import type { StartLanAgent } from './lan/lan-agent'
 import { LanWorld } from './lan/lan-world'
 import type { HostedServer } from './minecraft/hosted-server'
 import { serverMemoryMb } from './minecraft/memory-budget'
@@ -54,6 +55,9 @@ const STOP_REQUESTED = new Error('Parado')
 const BOOTING_MESSAGE = 'Pode demorar um pouco'
 // Only the profile the app made is sure to show the world; another installation may not be recognized.
 const openWorldMessage = (profile: string): string => `Abra o mundo no perfil ${profile}`
+// The only game the LAN agent knows the insides of.
+const LAN_MINECRAFT_VERSION = '1.20.1'
+const LAN_UNSUPPORTED_MESSAGE = 'A LAN só abre em Forge 1.20.1'
 const LAN_FAILED_MESSAGE = 'A LAN falhou, use Abrir servidor'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
@@ -85,6 +89,7 @@ export interface PlaySessionDeps {
   /** Game folders holding the group's mods, known once the mods were prepared. */
   readGameDirs(): string[]
   findOpenGames?(): Promise<string[]>
+  startLanAgent: StartLanAgent
   ensureRuntime(
     settings: GroupSettings,
     serverDir: string,
@@ -345,6 +350,7 @@ export class PlaySession {
   }
 
   private async startLanWorld(settings: GroupSettings, signal: AbortSignal): Promise<void> {
+    if (settings.minecraftVersion !== LAN_MINECRAFT_VERSION || settings.mods?.loader !== 'forge') throw new Error(LAN_UNSUPPORTED_MESSAGE)
     const isOnlineMode = settings.isOnlineMode ?? true
     if (!isOnlineMode) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
     await timed('regras do firewall', () => this.deps.ensureFirewallRules())
@@ -355,6 +361,7 @@ export class PlaySession {
         worldDir,
         gameDirs: this.deps.readGameDirs(),
         findOpenGames: this.deps.findOpenGames,
+        startAgent: this.deps.startLanAgent,
         isOnlineMode,
         options: settings.serverOptions
       },
@@ -450,7 +457,7 @@ export class PlaySession {
     // Whoever came through the bridge is told apart by the address they came from, not by localhost.
     const event = logged.kind === 'connected' ? { ...logged, address: peerAddressOf(logged.address) } : logged
     if (event.kind === 'connected') this.addressByPlayer.set(event.playerName, event.address)
-    if (event.kind === 'script-failed') this.publish('starting', { message: LAN_FAILED_MESSAGE })
+    if (event.kind === 'lan-failed') this.publish('starting', { message: LAN_FAILED_MESSAGE })
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.

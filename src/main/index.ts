@@ -37,6 +37,7 @@ import { syncPathsFor } from './sync/sync-paths'
 import { findRadminIp, waitForRadminIp } from './setup/radmin'
 import { radminNetworks } from './setup/radmin-network'
 import { removeRelayMod } from './setup/relay-mod'
+import { startLanAgent } from './session/lan/lan-agent'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
@@ -53,6 +54,7 @@ import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
 import { MODS_FOLDER } from './mods/pack-folders'
 
 const APP_ID = 'com.glubglubhost.app'
+const LAN_AGENT_JAR = 'glub-lan-agent.jar'
 const GROUP_SETTINGS_REFRESH_MS = 10 * MS_PER_MINUTE
 const PENDING_MODS_RETRY_MS = MS_PER_MINUTE / 2
 
@@ -129,6 +131,7 @@ function startApp(): void {
         findMissingMods: (playerName, runDir) => findMissingMods(getServerDir(group), playerName, runDir),
         readGameDirs: () => mods.gameDirs,
         findOpenGames: () => mods.findOpenGames(),
+        startLanAgent: startLanAgent(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build-agent'), LAN_AGENT_JAR), join(app.getPath('userData'), 'runtime')),
         readMemberNicks: async () => (await readMemberProfiles(group, credentials)).map(({ nick }) => nick),
         removeRelayMod: () => removeRelayMod(getServerDir(group)),
         repo: group,

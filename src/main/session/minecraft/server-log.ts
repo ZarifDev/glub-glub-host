@@ -6,7 +6,7 @@ export type ServerLogEvent =
   | { kind: 'shutting-down' }
   | { kind: 'all-saved' }
   | { kind: 'saved' }
-  | { kind: 'script-failed' }
+  | { kind: 'lan-failed' }
   | { kind: 'relayed'; address: string }
   | { kind: 'connected'; playerName: string; address: string }
   | { kind: 'joined'; playerName: string }

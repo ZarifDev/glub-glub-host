@@ -13,6 +13,7 @@ import type { HostingMode, SessionStatus } from '../../shared/contract'
 import { gitBlobSha } from '../github/git-blob-sha'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { offlineUuid } from '../world/carry-player-data'
+import { gameKey } from './lan/lan-agent'
 import { PlaySession } from './play-session'
 
 const HOST_ADDRESS = '26.0.0.1'
@@ -251,6 +252,8 @@ class FakeGitHub {
 }
 
 interface Pc {
+  /** What the app's agent holds with this PC's game. */
+  agent?: { say(line: string): void; obey?: (line: string) => void }
   name: string
   session: PlaySession
   status(): SessionStatus
@@ -272,13 +275,12 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
   await mkdir(serverDir, { recursive: true })
   await mkdir(join(gameDir, 'mods'), { recursive: true })
   await mkdir(join(gameDir, 'logs'), { recursive: true })
-  await writeFile(join(gameDir, 'mods', 'kubejs-forge-2001.6.5.jar'), '')
   await writeFile(join(gameDir, 'logs', 'latest.log'), '')
   if (hasWorld) {
     await mkdir(worldDir, { recursive: true })
     await writeFile(join(worldDir, 'level.dat'), level())
     await writeFile(join(worldDir, 'history.txt'), '')
-    await writeFile(join(serverDir, SETTINGS_FILE), JSON.stringify({ isOnlineMode: false }))
+    await writeFile(join(serverDir, SETTINGS_FILE), JSON.stringify({ isOnlineMode: false, minecraftVersion: '1.20.1', mods: { loader: 'forge', loaderVersion: '47.4.20', files: [] } }))
   }
   let status: SessionStatus
   let isRelayModRemoved = false
@@ -308,6 +310,10 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
       return hadMod
     },
     readGameDirs: () => [gameDir],
+    startLanAgent: async (_config, onLine) => {
+      pc.agent = { say: onLine }
+      return { send: (line) => pc.agent?.obey?.(line), attachOpenGames: async () => undefined, connectedGames: () => new Set([gameKey(gameDir)]), close: () => undefined }
+    },
     ensureRuntime: async (_settings, _dir, _onProgress, signal) => {
       if (world.isRuntimeStuck) await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
       return {} as never
@@ -334,73 +340,41 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
 
 const server = (): FakeServerHandle => world.servers[world.servers.length - 1]
 
-/** The host's game: runs the script the app installed, as KubeJS would, under an account that is not the nick. */
+/** The host's game with the agent in it: the nick's id whatever the account, and the app's commands obeyed. */
 function startGame(pc: Pc) {
-  const account = 'affc3b7e-4bf8-404a-bcc5-3c180e995833'
-  const handlers: Record<string, (event: unknown) => void> = {}
-  const log = (line: string) => appendFileSync(join(pc.gameDir, 'logs', 'latest.log'), `[01:00:00] [Server thread/INFO] ${line}\n`)
-  class GameProfile {
-    constructor(
-      readonly id: string,
-      readonly name: string
-    ) {}
-    getId = () => this.id
-    getName = () => this.name
-    getProperties = () => ({ putAll: () => undefined })
-  }
-  let profile = new GameProfile(account, pc.name)
   let inventory: Buffer
-  let timer: NodeJS.Timeout
+  const id = offlineUuid(pc.name)
+  const log = (line: string) => appendFileSync(join(pc.gameDir, 'logs', 'latest.log'), `[01:00:00] [Server thread/INFO] ${line}\n`)
   const save = () => {
     writeFileSync(join(pc.worldDir, 'level.dat'), level(inventory))
-    writeFileSync(playerFile(pc.worldDir, profile.id), gzipSync(tag(10, '', inventory)))
+    writeFileSync(playerFile(pc.worldDir, id), gzipSync(tag(10, '', inventory)))
   }
   const close = () => {
-    clearInterval(timer)
+    pc.agent!.obey = undefined
     world.open.delete(pc.worldDir)
   }
-  const fakeServer = {
-    isPublished: () => false,
-    publishServer: () => true,
-    getWorldData: () => ({ getLevelName: () => LEVEL_NAME }),
-    getSingleplayerProfile: () => profile,
-    setSingleplayerProfile: (next: GameProfile) => (profile = next),
-    setUsesAuthentication: () => undefined,
-    getPlayerList: () => ({ op: () => undefined }),
-    getPlayer: () => ({ getGameProfile: () => profile, kick: () => undefined, tell: () => undefined }),
-    getAllLevels: () => [],
-    saveEverything: save,
-    halt: () => {
-      save()
-      log('[MinecraftServer/]: Conta left the game')
-      close()
-    }
+  const quit = () => {
+    save()
+    log('[MinecraftServer/]: Conta left the game')
+    close()
   }
-  new Script(readFileSync(join(pc.gameDir, 'kubejs', 'server_scripts', 'glub_glub_lan.js'), 'utf8')).runInNewContext({
-    console: { info: (line: string) => log(`[KubeJS Server/]: glub_glub_lan.js#1: ${line}`), error: (line: string) => log(line) },
-    JsonIO: {
-      read: (path: string) => (existsSync(join(pc.gameDir, path)) ? JSON.parse(readFileSync(join(pc.gameDir, path), 'utf8')) : null)
-    },
-    Java: {
-      loadClass: (name: string) => {
-        if (name.endsWith('UUIDUtil')) return { createOfflinePlayerUUID: offlineUuid }
-        return name.endsWith('Minecraft') ? { getInstance: () => ({ player: {} }) } : GameProfile
-      }
-    },
-    ServerEvents: { loaded: (run: never) => (handlers.loaded = run), tick: (run: never) => (handlers.tick = run) },
-    PlayerEvents: { loggedIn: (run: never) => (handlers.loggedIn = run) }
-  })
+  pc.agent!.obey = (line) => {
+    if (line === 'save-all flush') {
+      save()
+      pc.agent!.say('saved')
+    }
+    if (line === 'stop') quit()
+  }
   world.open.add(pc.worldDir)
-  handlers.loaded({ server: fakeServer })
-  inventory = addItem(pc.worldDir, profile.id, pc.name)
+  inventory = addItem(pc.worldDir, id, pc.name)
   appendFileSync(join(pc.worldDir, 'history.txt'), `${pc.name}\n`)
   log('[MinecraftServer/]: Conta joined the game')
-  timer = setInterval(() => handlers.tick({ server: fakeServer }), 10)
+  pc.agent!.say('open')
   return {
-    uuid: () => profile.id,
+    uuid: () => id,
     save,
     /** Leaving through the menu. */
-    quit: () => fakeServer.halt(),
+    quit,
     /** The game dies: nothing else is saved or logged. */
     crash: close
   }
@@ -417,6 +391,7 @@ async function hostServer(pc: Pc): Promise<FakeServerHandle> {
 async function hostLan(pc: Pc) {
   await pc.play('lan')
   await pc.until('starting')
+  if (!pc.agent) console.log('DBG', pc.status())
   const game = startGame(pc)
   await pc.until('hosting')
   return game
@@ -503,7 +478,6 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     game.quit()
     await ana.until('idle')
     expect(await items('ana')).toEqual(['ana'])
-    expect(await readdir(join(ana.gameDir, 'kubejs', 'server_scripts'))).toEqual([])
 
     await hostServer(bia)
     await stop(bia)
@@ -537,7 +511,6 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     await ana.play('lan')
     await stop(ana)
     expect(github.lock()).toBeUndefined()
-    expect(await readdir(join(ana.gameDir, 'kubejs', 'server_scripts'))).toEqual([])
   })
 
   it('opens the spare ways with the server and closes them with it, unless the group turned them off', async () => {
