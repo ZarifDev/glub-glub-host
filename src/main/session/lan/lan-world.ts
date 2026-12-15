@@ -9,7 +9,7 @@ import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
 import { chunkDistances, MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
-import { gameKey, type LanAgent, type StartLanAgent } from './lan-agent'
+import { gameKey, type LanAgent, type LanGame, type StartLanAgent } from './lan-agent'
 import { GameLogTail } from './lan-log'
 import { bringWorldHome, bringWorldTo, findLastPlayedGame, levelNameOf } from './lan-world-place'
 
@@ -67,6 +67,7 @@ export class LanWorld implements HostedServer {
   /** The game whose saves hold the world; only one can at a time. */
   private holder?: string
   private agent?: LanAgent
+  private hostingGame?: LanGame
   private timer?: NodeJS.Timeout
   private resolveExited!: () => void
   private lastGameLookup = Date.now()
@@ -93,7 +94,7 @@ export class LanWorld implements HostedServer {
     const config = ['config', levelName, isOnlineMode, options?.difficulty ?? '', options?.isPvpAllowed ?? '', MINECRAFT_PORT].join('\t')
     const world = new LanWorld(worldDir, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
     try {
-      world.agent = await launch.startAgent(config, (line) => world.hear(line))
+      world.agent = await launch.startAgent(config, (line, game) => world.hear(line, game))
       await world.install()
     } catch (error) {
       await world.end()
@@ -108,7 +109,8 @@ export class LanWorld implements HostedServer {
   }
 
   sendCommand(line: string): void {
-    this.agent?.send(line)
+    if (this.hostingGame) this.hostingGame.send(line)
+    else this.agent?.send(line, this.holder)
   }
 
   readonly holdSaves: HoldSaves = async (task) => {
@@ -153,19 +155,29 @@ export class LanWorld implements HostedServer {
     this.agent?.attachOpenGames().catch((error: unknown) => console.warn('Jogos abertos não conferidos', error))
   }
 
-  private hear(line: string): void {
+  private hear(line: string, game?: LanGame): void {
     const [word] = line.split('\t')
-    if (word === 'game') this.lendLater()
+    if (this.isEnded) return
+    if (word === 'game') return this.lendLater()
+    if (this.hostingGame && game !== this.hostingGame) return
+    if (game && this.holder && !game.folders.includes(gameKey(this.holder))) return
     if (word === 'failed') console.warn('A LAN não abriu no jogo', line)
     const kind = word === 'open' ? 'ready' : word === 'saved' ? 'saved' : word === 'failed' ? 'lan-failed' : undefined
-    if (kind) this.deliver({ kind }, this.holder ?? '').catch((error: unknown) => console.warn('Aviso do jogo não tratado', error))
+    if (kind) this.deliver({ kind }, this.holder ?? '', game).catch((error: unknown) => console.warn('Aviso do jogo não tratado', error))
   }
 
-  private async deliver(event: ServerLogEvent, gameDir: string): Promise<void> {
-    // The agent goes by the level name, which an old copy of the world also carries.
-    if (event.kind === 'ready' && !(await isWorldOpen(this.worldDir))) return this.sendCommand('wrong-world')
-    // Closing the world right after counts as leaving it, even before a poll saw it open.
-    if (event.kind === 'ready' && !this.isEnded) {
+  private async deliver(event: ServerLogEvent, gameDir: string, game?: LanGame): Promise<void> {
+    if (this.isEnded || (this.holder && gameKey(gameDir) !== gameKey(this.holder))) return
+    if (event.kind === 'ready') {
+      // A second launcher can open a copy with the same level name.
+      const isOpen = await isWorldOpen(this.worldDir)
+      if (this.isEnded || this.hostingGame || (this.holder && this.holder !== gameDir)) return
+      if (!isOpen) {
+        if (game) game.send('wrong-world')
+        else this.sendCommand('wrong-world')
+        return
+      }
+      this.hostingGame = game
       this.isOpened = true
       const { viewDistance, simulationDistance } = chunkDistances(this.options)
       this.sendCommand(`distances ${viewDistance} ${simulationDistance}`)

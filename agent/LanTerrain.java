@@ -1,5 +1,6 @@
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -78,11 +79,19 @@ final class LanTerrain {
 
   void track(Object player, Object world, double x, double z, int serverView) {
     Position last = previous.get(player);
-    current.put(player, new Position(world, x, z));
-    if (last == null || last.world != world) return;
+    if (last == null || last.world != world) {
+      current.put(player, new Position(world, x, z));
+      return;
+    }
     double dx = x - last.x, dz = z - last.z;
     double travel = Math.hypot(dx, dz);
-    if (!Double.isFinite(travel) || travel < MIN_TRAVEL || travel >= TELEPORT_DISTANCE) return;
+    // A walking player moves less than the threshold between consecutive samples.
+    if (travel < MIN_TRAVEL) {
+      current.put(player, last);
+      return;
+    }
+    current.put(player, new Position(world, x, z));
+    if (!Double.isFinite(travel) || travel >= TELEPORT_DISTANCE) return;
     int cx = chunk(x), cz = chunk(z);
     if (cx == chunk(last.x) && cz == chunk(last.z)) return;
     int radius = Math.min(view, serverView);
@@ -99,10 +108,12 @@ final class LanTerrain {
 
   // Only the server thread samples positions and submits requests. Minecraft owns the worker pool.
   void sample(Object server, boolean savingDisabled) throws Exception {
-    for (Target target : pending) {
-      if (target.pending.isCompletedExceptionally()) target.pending.getNow(null);
+    for (Iterator<Target> jobs = pending.iterator(); jobs.hasNext();) {
+      CompletableFuture<?> job = jobs.next().pending;
+      if (!job.isDone()) continue;
+      job.getNow(null);
+      jobs.remove();
     }
-    pending.removeIf(target -> target.pending.isDone());
     candidates.clear();
     current.clear();
     if (!savingDisabled && pending.size() < limit) engine.collect(server, this);

@@ -1,6 +1,7 @@
 import type { Difficulty, ServerOptions } from '../../../../shared/contract'
-import { MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE } from '../../../../shared/initial-states'
+import { LIGHTWEIGHT_DISTANCES, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE } from '../../../../shared/initial-states'
 import { hostApi } from '../../app/glub-glub-host'
+import { ActionRow } from '../../components/action-row/ActionRow'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { OnlineModeRow } from '../../components/online-mode-row/OnlineModeRow'
@@ -31,6 +32,8 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
   const { isBusy, errorMessage, run } = useAsyncAction()
   const options = groupInfo.info?.serverOptions
   const isDisabled = !canEdit || isSessionActive || !options || isBusy
+  const usesLightweightDistances = options?.viewDistance === LIGHTWEIGHT_DISTANCES.viewDistance &&
+    options.simulationDistance === LIGHTWEIGHT_DISTANCES.simulationDistance
   const change = (changed: Partial<ServerOptions>) =>
     run(async () => {
       if (!options) return
@@ -52,6 +55,13 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
         <ToggleRow label="PvP" isOn={options?.isPvpAllowed ?? false} isDisabled={isDisabled} onChange={(isPvpAllowed) => void change({ isPvpAllowed })} />
       </ListGroup>
       <ListGroup title="Desempenho" hasFields>
+        <ActionRow
+          label="Perfil leve"
+          detail={`Visão ${LIGHTWEIGHT_DISTANCES.viewDistance} · Simulação ${LIGHTWEIGHT_DISTANCES.simulationDistance}`}
+          actionText={usesLightweightDistances ? 'Em uso' : 'Aplicar'}
+          isDisabled={isDisabled || usesLightweightDistances}
+          onClick={() => void change(LIGHTWEIGHT_DISTANCES)}
+        />
         <SelectRow
           label="Visão"
           value={options && String(options.viewDistance)}
@@ -68,8 +78,8 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
         />
         <ToggleRow
           label="Simulação adaptativa na LAN"
-          isOn={options?.isLanSimulationAdaptive === true}
-          isDisabled={isDisabled}
+          isOn={options?.isLanSimulationAdaptive === true && options.simulationDistance > MIN_CHUNK_DISTANCE}
+          isDisabled={isDisabled || options?.simulationDistance === MIN_CHUNK_DISTANCE}
           onChange={(isLanSimulationAdaptive) => void change({ isLanSimulationAdaptive })}
         />
         <ToggleRow

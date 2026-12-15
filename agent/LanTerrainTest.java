@@ -81,11 +81,22 @@ public class LanTerrainTest implements LanTerrain.Engine {
     assert requests.equals(List.of("other/-6/0", "surface/-6/0"));
   }
 
+  private void walking() throws Exception {
+    players = 1;
+    move(0, false);
+    move(-1, false);
+    move(0, false);
+    assert requests.isEmpty();
+    for (int x = 0; x <= STEP * 2; x++) move(x, false);
+    assert requests.equals(List.of("surface/6/0", "surface/7/0")) : requests;
+  }
+
   public static void main(String[] args) throws Exception {
     assert LanTerrain.capacity(2) == 0;
     assert LanTerrain.capacity(4) == SLOTS;
     assert LanTerrain.capacity(32) == 4;
     new LanTerrainTest().sharedBudget();
     new LanTerrainTest().boundaries();
+    new LanTerrainTest().walking();
   }
 }

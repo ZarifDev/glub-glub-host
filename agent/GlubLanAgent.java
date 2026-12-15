@@ -277,8 +277,12 @@ public class GlubLanAgent {
     Function<Object, Object> personalView = value -> view.equals(value) ? previous : value;
     Object guarded = call(original, "xmap", Function.identity(), personalView);
     Action restore = () -> {
-      if (view.equals(call(option, "m_231551_"))) call(option, "m_231514_", previous);
-      if (codec.get(option) == guarded) codec.set(option, original);
+      try {
+        if (view.equals(call(option, "m_231551_"))) call(option, "m_231514_", previous);
+      } finally {
+        // A mod callback can throw after the option has already changed.
+        if (codec.get(option) == guarded && !view.equals(call(option, "m_231551_"))) codec.set(option, original);
+      }
     };
     codec.set(option, guarded);
     boolean applied = false;

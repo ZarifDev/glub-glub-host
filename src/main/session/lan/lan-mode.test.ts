@@ -5,11 +5,11 @@ import { gzipSync } from 'node:zlib'
 import { connect } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLayoutFiles } from '../../sync/world-layout'
-import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
+import { DEFAULT_SERVER_OPTIONS, LIGHTWEIGHT_DISTANCES } from '../../../shared/initial-states'
 import * as worldLock from '../../world/world-lock'
 import { backupWorld } from '../../sync/world-backup'
 import { parseGameLine } from './lan-log'
-import { gameKey, startLanAgent, type StartLanAgent } from './lan-agent'
+import { gameKey, startLanAgent, type LanGame, type StartLanAgent } from './lan-agent'
 import { LanWorld } from './lan-world'
 import { bringWorldHome, bringWorldTo, findLastPlayedGame, removeWorldLinks } from './lan-world-place'
 
@@ -26,7 +26,7 @@ vi.mock('../../mods/running-games', () => ({ listOpenGames: async () => [{ pid: 
 
 /** Stands for the agent: what the app sends is kept, and the test speaks for the game. */
 const fakeAgent = (connected: () => string[] = () => []) => {
-  const agent = { sent: [] as string[], say: (_line: string) => {} }
+  const agent = { sent: [] as string[], say: (_line: string, _game?: LanGame) => {} }
   const start: StartLanAgent = async (_config, onLine) => {
     agent.say = onLine
     return { send: (line) => agent.sent.push(line), attachOpenGames: async () => {}, connectedGames: () => new Set(connected().map(gameKey)), close: () => {} }
@@ -220,6 +220,38 @@ describe('LanWorld', () => {
       expect(agent.sent).toEqual([])
       agent.say('open')
       await expect.poll(() => agent.sent).toEqual([`distances ${view} ${simulation}`, ...adaptive])
+    } finally {
+      lock.mockRestore()
+      await world.stop()
+    }
+  })
+
+  it.each(['Prism', 'official'])('tunes only the game hosting the world in %s', async (launcher) => {
+    const worldDir = join(root, 'home', 'saves', 'Amigos')
+    const prism = join(root, 'PrismLauncher', 'instances', 'Meu pack', '.minecraft')
+    const official = join(root, '.minecraft')
+    const [host, other] = launcher === 'Prism' ? [prism, official] : [official, prism]
+    await mkdir(worldDir, { recursive: true })
+    await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
+    for (const dir of [host, other]) await mkdir(join(dir, 'mods'), { recursive: true })
+    const { agent, start } = fakeAgent(() => [host])
+    const options = { ...DEFAULT_SERVER_OPTIONS, ...LIGHTWEIGHT_DISTANCES, isLanTerrainPrefetchEnabled: true }
+    const events: string[] = []
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [host, other], isOnlineMode: true, options, startAgent: start }, (event) => events.push(event.kind))
+    const lock = vi.spyOn(worldLock, 'isWorldOpen').mockResolvedValue(true)
+    const commands: string[] = []
+    const unrelated = vi.fn()
+    try {
+      agent.say('open', { folders: [gameKey(other)], send: unrelated })
+      const hosting: LanGame = { folders: [gameKey(host)], send: (line) => commands.push(line) }
+      agent.say('open', hosting)
+      await expect.poll(() => commands).toEqual(['distances 7 4', 'prefetch-terrain 7'])
+      agent.say('saved', { folders: [gameKey(other)], send: unrelated })
+      agent.say('failed', { folders: [gameKey(host)], send: unrelated })
+      agent.say('saved', hosting)
+      expect(events).toEqual(['ready', 'saved'])
+      expect(unrelated).not.toHaveBeenCalled()
+      expect(agent.sent).toEqual([])
     } finally {
       lock.mockRestore()
       await world.stop()

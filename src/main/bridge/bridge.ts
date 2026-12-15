@@ -121,7 +121,7 @@ export async function openGuestBridge(
           socket.setTimeout(0)
           const path = endpoint.key ? seal(socket, endpoint.key, 'guest') : socket
           path.write(id)
-          link.attach(path)
+          link.attach(path, undefined, Boolean(endpoint.key))
         })
         socket.on('error', () => socket.destroy())
         socket.once('close', () => dialed.delete(address))

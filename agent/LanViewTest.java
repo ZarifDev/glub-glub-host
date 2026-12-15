@@ -45,6 +45,22 @@ public class LanViewTest {
     assert normal.view == MANUAL_VIEW;
     assert normal.m_231554_() == original;
 
+    ViewOption interrupted = new ViewOption() {
+      @Override void m_231514_(Integer next) {
+        super.m_231514_(next);
+        if (next == PERSONAL_VIEW) throw new IllegalStateException("View callback failed");
+      }
+    };
+    Codec personal = interrupted.m_231554_();
+    GlubLanAgent.Action release = GlubLanAgent.useGroupView(interrupted, GROUP_VIEW);
+    try {
+      release.run();
+      throw new AssertionError("View callback failure was ignored");
+    } catch (java.lang.reflect.InvocationTargetException expected) {
+      assert expected.getCause() instanceof IllegalStateException;
+      assert interrupted.m_231554_() == personal;
+    }
+
     ViewOption incompatible = new ViewOption() {
       @Override Codec m_231554_() { return original; }
     };

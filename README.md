@@ -40,6 +40,10 @@ O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Mem
 
 **Terminou de hospedar?** Clique em **Parar** e espere o envio do mundo antes de fechar o app.
 
+## Desempenho
+
+Grupos novos começam com **7 chunks de visão e 4 de simulação**. Em um grupo antigo, use **Servidor > Desempenho > Perfil leve > Aplicar**. A mudança vale na próxima abertura do servidor ou da LAN. A simulação menor pode pausar plantações e fornalhas distantes. Ajuste os dois valores separadamente se precisar.
+
 ## Deu errado?
 
 | O que aparece | O que fazer |

@@ -24,8 +24,8 @@ const HELLO_CHECK_MS = 50
 const ATTACH_LIBRARY = 'attach.dll'
 
 export interface LanAgent {
-  /** A command, as typed into a server, for every game listening. */
-  send(line: string): void
+  /** Before the game reports opening the world, its saves folder identifies it. */
+  send(line: string, folder?: string): void
   /** Loads the agent into the games opened since the last call. */
   attachOpenGames(): Promise<void>
   /** The folders of the games the agent is in now, as compared by `gameKey`. */
@@ -58,8 +58,13 @@ async function copyForGames(jarPath: string, cacheDir: string): Promise<string> 
   return copy
 }
 
-/** `config` is what every game is told first; `onLine` gets each thing a game says back. */
-export type StartLanAgent = (config: string, onLine: (line: string) => void) => Promise<LanAgent>
+export interface LanGame {
+  folders: string[]
+  send(line: string): void
+}
+
+/** Attach failures arrive before a game can identify itself. */
+export type StartLanAgent = (config: string, onLine: (line: string, game?: LanGame) => void) => Promise<LanAgent>
 
 /**
  * The agent in agent/GlubLanAgent.java, talking over a socket only this PC reaches. `attacherJava` is the app's own
@@ -71,7 +76,7 @@ export const startLanAgent =
     const jar = await copyForGames(jarPath, cacheDir)
     const token = randomBytes(TOKEN_BYTES).toString('hex')
     /** Each game's socket, and the folders it may be playing from. */
-    const games = new Map<Socket, string[]>()
+    const games = new Map<Socket, LanGame>()
     const attached = new Set<number>()
     const refusals = new Map<number, { count: number; at: number }>()
     let attaching: Promise<void> | undefined
@@ -82,14 +87,14 @@ export const startLanAgent =
       createInterface({ input: socket })
         .on('error', () => socket.destroy())
         .on('line', (line) => {
-          const dirs = games.get(socket)
-          if (dirs) {
+          const game = games.get(socket)
+          if (game) {
             const [word, ...found] = line.split('\t')
-            if (word === 'game') dirs.push(...found.filter(Boolean).map(gameKey))
-            return onLine(line)
+            if (word === 'game') game.folders.push(...found.filter(Boolean).map(gameKey))
+            return onLine(line, game)
           }
           if (line !== token) return socket.destroy()
-          games.set(socket, [])
+          games.set(socket, { folders: [], send: (command) => socket.write(`${command}\n`) })
           socket.write(`${config}\n`)
         })
     })
@@ -132,11 +137,13 @@ export const startLanAgent =
     }
 
     function connectedGames(): Set<string> {
-      return new Set([...games.values()].flat())
+      return new Set([...games.values()].flatMap((game) => game.folders))
     }
 
     return {
-      send: (line) => games.forEach((_dirs, socket) => socket.write(`${line}\n`)),
+      send: (line, folder) => games.forEach((game) => {
+        if (!folder || game.folders.includes(gameKey(folder))) game.send(line)
+      }),
       connectedGames,
       // One round at a time: listing the games takes longer than the interval it is asked at.
       attachOpenGames: () =>
@@ -149,7 +156,7 @@ export const startLanAgent =
         })().finally(() => (attaching = undefined))),
       close() {
         server.close()
-        games.forEach((_dirs, socket) => socket.destroy())
+        games.forEach((_game, socket) => socket.destroy())
       }
     }
   }

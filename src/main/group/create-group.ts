@@ -1,11 +1,12 @@
 import type { CreateGroupRequest, Group, GroupSettings, WorldRepo, WorldRepoChoice } from '../../shared/contract'
+import { DEFAULT_SERVER_OPTIONS, LIGHTWEIGHT_DISTANCES } from '../../shared/initial-states'
 import { gitBlobSha } from '../github/git-blob-sha'
 import { createBranch, createOrphanCommit, createTree, readBranchHead, readCommitTree } from '../github/git-data'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { fetchRepoSummary, toRepoSummary, type RepoResponse } from '../github/repo-summary'
 import { assertNoActiveHost } from '../session/host-lease'
 import { pickFreeName } from '../storage/pick-free-name'
-import { encodeGroupSettings, withWorldVersion, writeGroupSettings } from './group-settings'
+import { encodeGroupSettings, readGroupSettings, withWorldVersion, writeGroupSettings } from './group-settings'
 import { importWorld } from './import-world'
 import { assertIsWorldFolder } from '../world/world-files'
 import { LOCK_BRANCH, SETTINGS_FILE, WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
@@ -80,7 +81,9 @@ export async function createGroup(request: CreateGroupRequest, login: string, cr
   await assertNoActiveHost(client)
   if (request.importWorldFrom) await assertNoWorld(client, signal)
   const { minecraftVersion, radminNetwork, radminPassword } = request
-  const chosen: GroupSettings = { minecraftVersion, radminNetwork, radminPassword }
+  const previous = request.repo.mode === 'existing' ? await readGroupSettings(client) : undefined
+  const serverOptions = previous ? previous.serverOptions : { ...DEFAULT_SERVER_OPTIONS, ...LIGHTWEIGHT_DISTANCES }
+  const chosen: GroupSettings = { minecraftVersion, ...previous, radminNetwork, radminPassword, serverOptions }
   const settings = request.importWorldFrom ? await withWorldVersion(chosen, request.importWorldFrom) : chosen
   const settingsContent = encodeGroupSettings(settings)
   const settingsCommit = await writeGroupSettings(client, settingsContent)

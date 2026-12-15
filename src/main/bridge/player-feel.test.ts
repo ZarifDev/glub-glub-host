@@ -25,6 +25,7 @@ async function way(target: number, oneWayMs: number, upload: (bytes: number) => 
   const quiet = new Set<Socket>()
   let isUp = true
   let downloadBytes = 0
+  let uploadBytes = 0
   const server = createServer((near) => {
     if (!isUp) return void near.destroy()
     const far = connect(target, LOCAL)
@@ -38,6 +39,7 @@ async function way(target: number, oneWayMs: number, upload: (bytes: number) => 
       from.on('close', () => void queue.then(() => to.destroy()))
       from.on('data', (bytes: Buffer) => {
         if (from === far) downloadBytes += bytes.length
+        else uploadBytes += bytes.length
         const departure = from === far ? upload(bytes.length) : Date.now()
         const due = departure + oneWayMs + Math.random() * JITTER_MS
         queue = queue.then(async () => {
@@ -53,7 +55,14 @@ async function way(target: number, oneWayMs: number, upload: (bytes: number) => 
     sockets.forEach((socket) => socket.destroy())
   }
   cleanups.push(drop)
-  return { endpoint, downloadBytes: () => downloadBytes, drop, goQuiet: () => sockets.forEach((socket) => quiet.add(socket)), restore: () => void (isUp = true) }
+  return {
+    endpoint,
+    downloadBytes: () => downloadBytes,
+    uploadBytes: () => uploadBytes,
+    drop,
+    goQuiet: () => sockets.forEach((socket) => quiet.add(socket)),
+    restore: () => void (isUp = true)
+  }
 }
 
 async function evening(friendCount: number, uploadBytesPerMs = Infinity) {
@@ -174,6 +183,9 @@ describe('what the player feels', { timeout: 60_000 }, () => {
     process.stdout.write(`MEDIDA terreno: ${sent} bytes do jogo, ${tunnel} bytes pelo túnel\n`)
     report('exploração com upload compartilhado', friends)
     expect(tunnel).toBeLessThan(sent / 4)
+    const guestTunnel = friends.reduce((total, friend) => total + friend.tunnel.uploadBytes(), 0)
+    process.stdout.write(`MEDIDA envio dos convidados: ${guestTunnel} bytes pelo túnel\n`)
+    expect(guestTunnel).toBeLessThan(sent / 4)
     await play(friends, 20, { 4: () => friends[0].radmin.goQuiet() }, terrainBytes)
     expect(friends[0].state.isDropped).toBe(false)
     friends.forEach((friend) => expect(friend.matches()).toBe(true))

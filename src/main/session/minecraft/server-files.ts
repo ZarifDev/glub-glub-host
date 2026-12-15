@@ -6,6 +6,9 @@ import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
 import { untuneServerCore } from './servercore-tuning'
 
 export const MINECRAFT_PORT = 25565
+const COMPRESSION_THRESHOLD = 'network-compression-threshold'
+const DEFAULT_COMPRESSION_BYTES = 256
+const MAX_JAVA_INTEGER = 2_147_483_647
 
 /**
  * The EULA was accepted in the UI; an empty server-ip listens on every interface, Radmin included.
@@ -19,9 +22,11 @@ const FORCED_PROPERTIES: Record<string, string> = {
   'sync-chunk-writes': 'false'
 }
 
+const propertyPattern = (key: string) => new RegExp('^[ \\t]*' + key + '(?:[ \\t]*[=:][ \\t]*|[ \\t]+|$)(.*)$', 'gm')
+
 export function withServerProperty(properties: string, key: string, value: string): string {
   const line = `${key}=${value}`
-  const pattern = new RegExp(`^${key}=.*$`, 'm')
+  const pattern = propertyPattern(key)
   if (pattern.test(properties)) return properties.replace(pattern, line)
   const separator = properties === '' || properties.endsWith('\n') ? '' : '\n'
   return `${properties}${separator}${line}\n`
@@ -52,9 +57,13 @@ export async function prepareServerFiles(serverDir: string, isOnlineMode: boolea
   await writeFile(join(serverDir, 'eula.txt'), 'eula=true\n')
   const propertiesPath = join(serverDir, 'server.properties')
   let properties = (await readFileIfExists(propertiesPath))?.toString('utf8') ?? ''
+  // Even a loopback connection can carry a remote player through the bridge.
+  const compression = [...properties.matchAll(propertyPattern(COMPRESSION_THRESHOLD))].at(-1)?.[1].trim() ?? ''
+  const threshold = /^\+?\d+$/.test(compression) && Number(compression) <= MAX_JAVA_INTEGER ? Number(compression) : DEFAULT_COMPRESSION_BYTES
   const distances = chunkDistances(options)
   const forced = {
     ...serverOptionProperties(options),
+    [COMPRESSION_THRESHOLD]: String(threshold),
     'view-distance': String(distances.viewDistance),
     'simulation-distance': String(distances.simulationDistance),
     ...FORCED_PROPERTIES,
