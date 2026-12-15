@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `R
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Última versão publicada: **0.1.65**. Falta testar com outra pessoa.
+- Última versão publicada: **0.1.66**. Falta testar com outra pessoa.
 
 ## Como funciona
 
@@ -57,6 +57,10 @@ Dados locais em `%APPDATA%\glub-glub-host`: `profile.json`, `logs\main.log` (err
 - `main` contém sempre `glub-glub-host.json`.
 - Mods nunca entram no `main`.
 - O token só vai para os arquivos do próprio grupo, nunca para outro endereço da lista de mods.
+
+## Verificação do Forge
+
+O app confere a versão e os arquivos de cliente que o instalador do Forge identifica por SHA-1. Se faltarem ou estiverem corrompidos, tenta reinstalar. No CurseForge, preserva o perfil se não conseguir validar a instalação. No Prism, aproveita a pasta .minecraft existente quando não há uma pasta minecraft.
 
 ## Limpeza automática
 
