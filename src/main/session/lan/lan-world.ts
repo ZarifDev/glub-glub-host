@@ -6,7 +6,7 @@ import type { HoldSaves } from '../../sync/world-sync'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
-import { MINECRAFT_PORT } from '../minecraft/server-files'
+import { chunkDistances, MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
 import { gameKey, type LanAgent, type StartLanAgent } from './lan-agent'
 import { GameLogTail } from './lan-log'
@@ -76,6 +76,7 @@ export class LanWorld implements HostedServer {
     private readonly worldDir: string,
     private readonly gameDirs: string[],
     onEvent: EventListener,
+    private readonly distances: ReturnType<typeof chunkDistances>,
     private readonly findOpenGames?: (reachedDirs?: string[]) => Promise<string[]>
   ) {
     this.listeners.add(onEvent)
@@ -89,7 +90,7 @@ export class LanWorld implements HostedServer {
     const levelName = await levelNameOf(worldDir)
     if (!levelName) throw new Error(MISSING_WORLD_MESSAGE)
     const config = ['config', levelName, isOnlineMode, options?.difficulty ?? '', options?.isPvpAllowed ?? '', MINECRAFT_PORT].join('\t')
-    const world = new LanWorld(worldDir, [...launch.gameDirs], onEvent, launch.findOpenGames)
+    const world = new LanWorld(worldDir, [...launch.gameDirs], onEvent, chunkDistances(options), launch.findOpenGames)
     try {
       world.agent = await launch.startAgent(config, (line) => world.hear(line))
       await world.install()
@@ -163,7 +164,10 @@ export class LanWorld implements HostedServer {
     // The agent goes by the level name, which an old copy of the world also carries.
     if (event.kind === 'ready' && !(await isWorldOpen(this.worldDir))) return this.sendCommand('wrong-world')
     // Closing the world right after counts as leaving it, even before a poll saw it open.
-    if (event.kind === 'ready') this.isOpened = true
+    if (event.kind === 'ready' && !this.isEnded) {
+      this.isOpened = true
+      this.sendCommand(`distances ${this.distances.viewDistance} ${this.distances.simulationDistance}`)
+    }
     for (const listener of [...this.listeners]) listener(event, gameDir)
   }
 

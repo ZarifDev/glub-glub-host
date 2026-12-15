@@ -5,6 +5,8 @@ import { gzipSync } from 'node:zlib'
 import { connect } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLayoutFiles } from '../../sync/world-layout'
+import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
+import * as worldLock from '../../world/world-lock'
 import { backupWorld } from '../../sync/world-backup'
 import { parseGameLine } from './lan-log'
 import { gameKey, startLanAgent, type StartLanAgent } from './lan-agent'
@@ -199,6 +201,29 @@ function levelDat(levelName: string): Buffer {
 }
 
 describe('LanWorld', () => {
+  it.each([
+    [undefined, DEFAULT_SERVER_OPTIONS.viewDistance, DEFAULT_SERVER_OPTIONS.simulationDistance],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4 }, 7, 4],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 99, simulationDistance: 8 }, DEFAULT_SERVER_OPTIONS.viewDistance, 8]
+  ] as const)('sends validated distances only after the group world opens (%j)', async (options, view, simulation) => {
+    const worldDir = join(root, 'home', 'saves', 'Amigos')
+    const game = join(root, 'game')
+    await mkdir(worldDir, { recursive: true })
+    await mkdir(join(game, 'mods'), { recursive: true })
+    await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
+    const { agent, start } = fakeAgent(() => [game])
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [game], isOnlineMode: true, options, startAgent: start }, () => {})
+    const lock = vi.spyOn(worldLock, 'isWorldOpen').mockResolvedValue(true)
+    try {
+      expect(agent.sent).toEqual([])
+      agent.say('open')
+      await expect.poll(() => agent.sent).toEqual([`distances ${view} ${simulation}`])
+    } finally {
+      lock.mockRestore()
+      await world.stop()
+    }
+  })
+
   it('closes a world that opened with the name but is not the group folder', async () => {
     const worldDir = join(root, 'home', 'saves', 'Amigos')
     const game = join(root, 'game')

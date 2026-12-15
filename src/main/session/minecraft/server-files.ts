@@ -39,7 +39,7 @@ function serverOptionProperties(options: ServerOptions | undefined): Record<stri
 }
 
 /** Always written, chosen or not, so a value left by an earlier run never outlives the group's choice. */
-function chunkDistances(options: ServerOptions | undefined): Pick<ServerOptions, 'viewDistance' | 'simulationDistance'> {
+export function chunkDistances(options: ServerOptions | undefined): Pick<ServerOptions, 'viewDistance' | 'simulationDistance'> {
   const chosen = { ...DEFAULT_SERVER_OPTIONS, ...options }
   return {
     viewDistance: isChunkDistance(chosen.viewDistance) ? chosen.viewDistance : DEFAULT_SERVER_OPTIONS.viewDistance,

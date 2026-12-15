@@ -46,9 +46,13 @@ public class GlubLanAgent {
   private final PrintStream out;
   private final ConcurrentLinkedQueue<String[]> commands = new ConcurrentLinkedQueue<>();
   private volatile boolean isClosed;
-  private String[] config;
+  private volatile String[] config;
   private Class<?> minecraftClass;
-  private Object server;
+  private volatile Object server;
+  private Executor client;
+  // Owned by the game thread, including when the app reconnects to the same game.
+  private static Runnable restoreView;
+  private static Object viewOwner;
   private boolean isGroupWorld;
   private boolean isUnknownGame;
   private boolean hasTriedToShare;
@@ -115,6 +119,7 @@ public class GlubLanAgent {
     }
     // Nobody will ask for it back.
     if (savesOffAt != 0) attempt(() -> setSaving(true));
+    releaseView();
   }
 
   private void look() throws Exception {
@@ -162,6 +167,7 @@ public class GlubLanAgent {
   /** A world was opened or closed. The host plays as their nick, set before the game asks who is joining. */
   private void enter(Object next) throws Exception {
     boolean isNextGroup = next != null && config[1].equals(call(call(next, "m_129910_"), "m_5462_"));
+    releaseView();
     server = next;
     isGroupWorld = isNextGroup;
     hasTriedToShare = false;
@@ -215,8 +221,47 @@ public class GlubLanAgent {
     }
   }
 
+  private void applyDistances(int view, int simulation) throws Exception {
+    if (!(Boolean) call(server, "m_6992_")) return;
+    // The integrated server only copies simulation when the slider changes. Its slider excludes 4.
+    call(call(server, "m_6846_"), "m_184211_", simulation);
+    Object minecraft = call(minecraftClass, "m_91087_");
+    Object world = server;
+    client = (Executor) minecraft;
+    client.execute(() -> attempt(() -> {
+      if (isClosed || current != socket || server != world || call(minecraft, "m_91092_") != world) return;
+      // View, unlike simulation, is copied from the host every tick.
+      restorePreviousView();
+      Object option = call(field(minecraft, "f_91066_"), "m_231984_");
+      Object previous = call(option, "m_231551_");
+      if (Integer.valueOf(view).equals(previous)) return;
+      viewOwner = this;
+      restoreView = () -> attempt(() -> {
+        if (Integer.valueOf(view).equals(call(option, "m_231551_"))) call(option, "m_231514_", previous);
+      });
+      call(option, "m_231514_", view);
+    }));
+  }
+
+  private void releaseView() {
+    if (client == null) return;
+    client.execute(() -> {
+      if (viewOwner == this) restorePreviousView();
+    });
+    client = null;
+  }
+
+  private static void restorePreviousView() {
+    if (restoreView != null) restoreView.run();
+    restoreView = null;
+    viewOwner = null;
+  }
+
   private void run(String[] command) throws Exception {
     switch (command[0]) {
+      case "distances":
+        applyDistances(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
+        break;
       case "kick": {
         Object player = call(call(server, "m_6846_"), "m_11255_", command[1]);
         if (player != null) kick(player, command.length > 2 ? command[2] : "");

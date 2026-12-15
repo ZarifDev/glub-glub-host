@@ -11,6 +11,9 @@ const MAX_UNCONFIRMED_BYTES = 4 * 1024 * 1024
 const HEARTBEAT_MS = 1_000
 // A receipt sent at once goes out just ahead of the reply, and a relay then holds the reply behind it.
 const RECEIPT_DELAY_MS = 200
+const BULK_BYTES = 16 * 1024
+const DIRECT_RECEIPT_WAIT_MS = 180
+const RETRY_DIRECT_MS = 5_000
 // A network can stop carrying a connection without ever closing it.
 const SILENT_PATH_MS = 3_500
 // No side sends more than one read of a socket at once; a longer frame is not from the bridge.
@@ -32,9 +35,11 @@ export const CLOSED_NOTICE = frame(END_FRAME, 0)
 interface Chunk {
   position: number
   bytes: Buffer
+  queuedAt: number
 }
 
 interface PathState {
+  isTunnel: boolean
   /** Where this path writes from; unknown until the peer says where it is. */
   next?: number
   heardAt: number
@@ -42,9 +47,8 @@ interface PathState {
 }
 
 /**
- * Carries one local connection over every path at once: each byte goes down all of them, the first copy to
- * arrive counts, and what the peer has not confirmed is kept to be sent again. A path can die and come back
- * without the local connection noticing.
+ * Small frames race on both paths. Bulk traffic gets a head start on the direct path.
+ * Only the peer's cumulative receipt can retire bytes from the replay queue.
  */
 export class MultipathLink {
   private readonly paths = new Map<Duplex, PathState>()
@@ -56,6 +60,9 @@ export class MultipathLink {
   private isClosed = false
   private abandonment?: NodeJS.Timeout
   private receipt?: NodeJS.Timeout
+  private lastReceipt = 0
+  private fallback?: NodeJS.Timeout
+  private raceUntil = 0
   private beatAt = Date.now()
   private readonly heartbeat: NodeJS.Timeout
 
@@ -70,9 +77,9 @@ export class MultipathLink {
   }
 
   /** `buffered` is what arrived on the path before it was handed over. */
-  attach(path: Duplex, buffered: Buffer = Buffer.alloc(0)): void {
+  attach(path: Duplex, buffered: Buffer = Buffer.alloc(0), isTunnel = false): void {
     if (this.isClosed) return void path.destroy()
-    const state: PathState = { heardAt: Date.now(), isToldEnd: false }
+    const state: PathState = { heardAt: Date.now(), isToldEnd: false, isTunnel }
     let pending: Buffer = Buffer.alloc(0)
     const read = (bytes: Buffer): void => {
       state.heardAt = Date.now()
@@ -93,6 +100,7 @@ export class MultipathLink {
     path.on('error', () => path.destroy())
     path.on('close', () => {
       this.paths.delete(path)
+      if (!this.isClosed) this.pumpAll()
       if (this.paths.size === 0 && !this.isClosed) this.abandonment = setTimeout(() => this.close(), ABANDONED_AFTER_MS).unref()
     })
     path.write(frame(RECEIVED_FRAME, this.received))
@@ -106,7 +114,7 @@ export class MultipathLink {
   }
 
   private send(bytes: Buffer): void {
-    this.unconfirmed.push({ position: this.sent, bytes })
+    this.unconfirmed.push({ position: this.sent, bytes, queuedAt: Date.now() })
     this.sent += bytes.length
     if (this.sent - this.confirmed > MAX_UNCONFIRMED_BYTES) this.local.pause()
     this.pumpAll()
@@ -116,9 +124,25 @@ export class MultipathLink {
     for (const [path, state] of this.paths) this.pump(path, state)
   }
 
-  /** Writes as far as the path takes it, so a slow one falls behind without holding the others. */
+  private waitForDirect(): boolean {
+    if (this.isEnding || this.sent - this.confirmed < BULK_BYTES || Date.now() < this.raceUntil) return false
+    const directReady = [...this.paths].some(([stream, state]) => !state.isTunnel && !stream.destroyed && state.next !== undefined)
+    if (!directReady) return false
+    const remaining = this.unconfirmed[0].queuedAt + DIRECT_RECEIPT_WAIT_MS - Date.now()
+    if (remaining <= 0) {
+      this.raceUntil = Date.now() + RETRY_DIRECT_MS
+      return false
+    }
+    this.fallback ??= setTimeout(() => {
+      this.fallback = undefined
+      this.pumpAll()
+    }, remaining).unref()
+    return true
+  }
+
   private pump(path: Duplex, state: PathState): void {
-    if (this.isClosed || state.next === undefined) return
+    if (this.isClosed || path.destroyed || state.next === undefined) return
+    if (state.isTunnel && state.next < this.sent && this.waitForDirect()) return
     while (!path.writableNeedDrain) {
       const chunk = this.chunkAt(Math.max(state.next, this.confirmed))
       if (!chunk) break
@@ -174,11 +198,14 @@ export class MultipathLink {
     const fresh = payload.subarray(this.received - position)
     this.received = position + payload.length
     this.local.write(fresh)
-    this.receipt ??= setTimeout(() => this.sendReceipt(), RECEIPT_DELAY_MS)
+    if (this.received - this.lastReceipt >= BULK_BYTES) this.sendReceipt()
+    else this.receipt ??= setTimeout(() => this.sendReceipt(), RECEIPT_DELAY_MS)
   }
 
   private sendReceipt(): void {
+    clearTimeout(this.receipt)
     this.receipt = undefined
+    this.lastReceipt = this.received
     for (const path of this.paths.keys()) path.write(frame(RECEIVED_FRAME, this.received))
   }
 
@@ -207,6 +234,7 @@ export class MultipathLink {
     this.isClosed = true
     clearTimeout(this.abandonment)
     clearInterval(this.heartbeat)
+    clearTimeout(this.fallback)
     clearTimeout(this.receipt)
     for (const [path, state] of this.paths) {
       if (!state.isToldEnd) path.write(frame(END_FRAME, this.sent))

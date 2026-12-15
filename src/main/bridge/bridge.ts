@@ -182,7 +182,7 @@ export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_POR
         linkById.set(id, created)
         link = created
       }
-      link.attach(path, head.subarray(LINK_ID_BYTES))
+      link.attach(path, head.subarray(LINK_ID_BYTES), peer === undefined)
     }
     path.on('data', readId)
   }

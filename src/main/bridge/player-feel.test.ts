@@ -1,4 +1,5 @@
 /** What a player would feel: game-like traffic over ways with real distances, while those ways fail. */
+import { createHash } from 'node:crypto'
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openGuestBridge, openHostBridge, type Endpoint } from './bridge'
@@ -19,10 +20,11 @@ const listening = async (server: Server): Promise<number> => {
 }
 
 /** A way with distance: bytes arrive later and in order. It can drop, go quiet or come back. */
-async function way(target: number, oneWayMs: number, key?: string) {
+async function way(target: number, oneWayMs: number, upload: (bytes: number) => number, key?: string) {
   const sockets = new Set<Socket>()
   const quiet = new Set<Socket>()
   let isUp = true
+  let downloadBytes = 0
   const server = createServer((near) => {
     if (!isUp) return void near.destroy()
     const far = connect(target, LOCAL)
@@ -35,9 +37,11 @@ async function way(target: number, oneWayMs: number, key?: string) {
       from.on('error', () => from.destroy())
       from.on('close', () => void queue.then(() => to.destroy()))
       from.on('data', (bytes: Buffer) => {
-        const due = Date.now() + oneWayMs + Math.random() * JITTER_MS
+        if (from === far) downloadBytes += bytes.length
+        const departure = from === far ? upload(bytes.length) : Date.now()
+        const due = departure + oneWayMs + Math.random() * JITTER_MS
         queue = queue.then(async () => {
-          await pause(due - Date.now())
+          await pause(Math.max(0, due - Date.now()))
           if (!quiet.has(from) && !to.destroyed) to.write(bytes)
         })
       })
@@ -49,31 +53,42 @@ async function way(target: number, oneWayMs: number, key?: string) {
     sockets.forEach((socket) => socket.destroy())
   }
   cleanups.push(drop)
-  return { endpoint, drop, goQuiet: () => sockets.forEach((socket) => quiet.add(socket)), restore: () => void (isUp = true) }
+  return { endpoint, downloadBytes: () => downloadBytes, drop, goQuiet: () => sockets.forEach((socket) => quiet.add(socket)), restore: () => void (isUp = true) }
 }
 
-async function evening(friendCount: number) {
+async function evening(friendCount: number, uploadBytesPerMs = Infinity) {
+  let availableAt = 0
+  const upload = (bytes: number) => {
+    availableAt = Math.max(Date.now(), availableAt) + bytes / uploadBytesPerMs
+    return availableAt
+  }
   const minecraft = createServer((socket) => socket.on('error', () => {}).pipe(socket))
   const host = await openHostBridge({ host: LOCAL, port: await listening(minecraft) }, 0, LOCAL)
   cleanups.push(host.close)
   return Promise.all(
     Array.from({ length: friendCount }, async () => {
-      const radmin = await way(host.port, RADMIN_ONE_WAY_MS)
-      const tunnel = await way(host.sealedPort, TUNNEL_ONE_WAY_MS, host.key)
+      const radmin = await way(host.port, RADMIN_ONE_WAY_MS, upload)
+      const tunnel = await way(host.sealedPort, TUNNEL_ONE_WAY_MS, upload, host.key)
       const guest = await openGuestBridge(() => [radmin.endpoint, tunnel.endpoint], 0)
       const game = connect(guest.port, LOCAL)
+      const sent = createHash('sha256')
+      const received = createHash('sha256')
+      let sequence = 0
       cleanups.push(() => game.destroy(), guest.close)
       const state = { sent: 0, heard: 0, waiting: [] as { until: number; at: number }[], delays: [] as number[], isDropped: false }
       game.on('data', (bytes: Buffer) => {
+        received.update(bytes)
         state.heard += bytes.length
         while (state.waiting[0] && state.waiting[0].until <= state.heard) state.delays.push(Date.now() - state.waiting.shift()!.at)
       })
       game.on('close', () => (state.isDropped = true))
       const send = (size: number) => {
         state.waiting.push({ until: (state.sent += size), at: Date.now() })
-        game.write(Buffer.alloc(size, 1))
+        const bytes = Buffer.alloc(size, sequence++)
+        sent.update(bytes)
+        game.write(bytes)
       }
-      return { radmin, tunnel, state, send }
+      return { radmin, tunnel, state, send, matches: () => sent.digest('hex') === received.digest('hex') }
     })
   )
 }
@@ -98,6 +113,24 @@ const report = (name: string, friends: Friend[]) =>
   process.stdout.write(`MEDIDA ${name}: ${friends.map((friend) => `${felt(friend).typical}/${felt(friend).worst}`).join(' ')} ms (tipico/pior)\n`)
 
 describe('what the player feels', { timeout: 60_000 }, () => {
+  it('avoids duplicating terrain over a healthy connection and survives silent loss', async () => {
+    const sharedUploadBytesPerMs = 3000
+    const friends = await evening(3, sharedUploadBytesPerMs)
+    await pause(900)
+    const terrainBytes = 32 * 1024
+    await play(friends, 40, {}, terrainBytes)
+    await pause(400)
+    const sent = friends.reduce((total, friend) => total + friend.state.sent, 0)
+    const tunnel = friends.reduce((total, friend) => total + friend.tunnel.downloadBytes(), 0)
+    process.stdout.write(`MEDIDA terreno: ${sent} bytes do jogo, ${tunnel} bytes pelo túnel\n`)
+    report('exploração com upload compartilhado', friends)
+    expect(tunnel).toBeLessThan(sent / 4)
+    await play(friends, 20, { 4: () => friends[0].radmin.goQuiet() }, terrainBytes)
+    expect(friends[0].state.isDropped).toBe(false)
+    friends.forEach((friend) => expect(friend.matches()).toBe(true))
+    expect(felt(friends[0]).worst).toBeLessThan(1000)
+  })
+
   it('plays at the speed of the nearest way, not of the spare one', async () => {
     const friends = await evening(4)
     await play(friends, 80)
