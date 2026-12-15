@@ -7,7 +7,7 @@ import {
   faTriangleExclamation
 } from '@fortawesome/free-solid-svg-icons'
 import type { HostLock, SessionStatus } from '../../../../shared/contract'
-import { isUploadLock } from '../../../../shared/host-lock'
+import { describeRemoteActivity, isHostStatusPending } from '../../../../shared/session-phases'
 import { formatTime } from '../../format/format-moment'
 import type { Tone } from '../icon-badge/IconBadge'
 
@@ -27,7 +27,12 @@ const joinDetails = (...parts: (string | undefined)[]): string => parts.filter(B
 
 export function describeSession(status: SessionStatus): SessionView {
   const { phase, message, host } = status
-  if (status.isLookingForHost) {
+  if (isHostStatusPending(status)) {
+    if (status.isHostStatusUnavailable) {
+      const detail = status.lastKnownAvailability === 'open' ? 'Último estado: aberto' :
+        status.lastKnownAvailability === 'closed' ? 'Último estado: parado' : undefined
+      return { icon: faTriangleExclamation, tone: 'warning', title: 'Consulta indisponível', detail }
+    }
     if (status.lastKnownAvailability === 'open') return { icon: faServer, tone: 'success', title: 'Servidor aberto' }
     const title = status.lastKnownAvailability === 'closed' ? STOPPED_TITLE : 'Servidor'
     return { icon: faServer, tone: 'muted', title }
@@ -54,13 +59,16 @@ export function describeSession(status: SessionStatus): SessionView {
   }
 }
 
-function describeRemoteHost({ host, players, isHostReachable, isHostStarting }: SessionStatus): SessionView {
+function describeRemoteHost(status: SessionStatus): SessionView {
+  const { host, players } = status
   const hostName = host?.playerName ?? 'outro jogador'
-  if (host && isUploadLock(host)) return { icon: faCloudArrowUp, tone: 'accent', title: 'Enviando', detail: `${hostName} está enviando o mundo` }
-  if (isHostStarting) return { icon: faSpinner, tone: 'accent', title: 'Abrindo servidor', detail: `${hostName} está abrindo o servidor`, isSpinning: true }
+  const activity = describeRemoteActivity(status)
+  if (activity === 'transferring') return { icon: faCloudArrowUp, tone: 'accent', title: 'Enviando', detail: `${hostName} está enviando o mundo` }
+  if (activity === 'stopping') return { icon: faSpinner, tone: 'danger', title: 'Parando', isSpinning: true }
+  if (activity === 'starting') return { icon: faSpinner, tone: 'accent', title: 'Abrindo servidor', detail: `${hostName} está abrindo o servidor`, isSpinning: true }
   const serverOf = `Servidor de ${hostName}`
   const address = host?.radminIp
-  if (isHostReachable === false) {
+  if (activity === 'unreachable') {
     return { icon: faTriangleExclamation, tone: 'warning', title: 'Sem resposta', detail: serverOf, address }
   }
   return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails(serverOf, `${players.length} online`, sinceLabel(host)), address }

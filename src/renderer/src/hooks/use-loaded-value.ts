@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { describeError } from '../app/glub-glub-host'
 
-export function useLoadedValue<Value>(load: () => Promise<Value>, isEnabled = true, initialValue?: Value) {
-  const [value, setValue] = useState(initialValue)
+export function useLoadedValue<Value>(load: () => Promise<Value>, isEnabled = true) {
+  const [value, setValue] = useState<Value>()
   const [errorMessage, setErrorMessage] = useState<string>()
 
   useEffect(() => {

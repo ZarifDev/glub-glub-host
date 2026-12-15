@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { GroupSettings, HostingMode, HostLock, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
-import { isUploadLock } from '../../shared/host-lock'
+import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import { canManage, isSameRepo } from '../../shared/world-repo'
 import { isAutoSwitchOn, MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
 import { openGuestBridge, openHostBridge, type Bridge } from '../bridge/bridge'
@@ -104,7 +104,7 @@ export interface PlaySessionDeps {
   rejectCrashingMods(since: number): Promise<boolean>
 }
 
-type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery'>
+type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery' | 'isHostStatusUnavailable'>
 
 interface PreparingRun {
   abort: AbortController
@@ -186,7 +186,14 @@ export class PlaySession {
         onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_GITHUB_MESSAGE })
       }
     })
-    this.watch = new RemoteHostWatch({ lease: this.lease, onChange: (view) => this.showRemote(view), openBridge: (paths, direct) => openGuestBridge(paths, undefined, direct) })
+    this.watch = new RemoteHostWatch({
+      lease: this.lease,
+      onChange: (view) => this.showRemote(view),
+      onLookupFailure: () => {
+        if (!this.hasLooked && !this.isWorking) this.publish('idle', { isHostStatusUnavailable: true })
+      },
+      openBridge: (paths, direct) => openGuestBridge(paths, undefined, direct)
+    })
     this.autoSync = new AutoSync({
       worldSync: this.worldSync,
       lease: this.lease,
@@ -326,7 +333,9 @@ export class PlaySession {
     await timed('entrar na rede', () => this.deps.joinRadminNetwork(signal))
     const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
     const claim = await timed('pegar a trava', () => this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld, acceptsClose: true }))
-    if (claim.kind === 'taken') return this.enterRemote({ lock: claim.lock, players: [], isReachable: true, isStarting: false })
+    if (claim.kind === 'taken') {
+      return this.enterRemote({ lock: claim.lock, players: [], isReachable: false, isStarting: isRecentHostStart(claim.lock) })
+    }
     this.lease.startHeartbeat(() => this.onLeaseLost(), (login) => void this.onCloseRequest(login))
     await this.watch.release()
     signal.throwIfAborted()

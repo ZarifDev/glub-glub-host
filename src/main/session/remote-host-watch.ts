@@ -1,8 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { HostLock } from '../../shared/contract'
 import { HOST_BRIDGE_PORT, type Endpoint, type GuestBridge } from '../bridge/bridge'
-import { MS_PER_MINUTE } from '../../shared/initial-states'
-import { isUploadLock } from '../../shared/host-lock'
+import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import type { HostLease } from './host-lease'
 import { fetchOnlinePlayers } from './minecraft/server-list-ping'
 import { MINECRAFT_PORT } from './minecraft/server-files'
@@ -11,13 +10,10 @@ import { RouteChooser, type Route } from './route-choice'
 const STATUS_INTERVAL_MS = 5_000
 const ROUTE_INTERVAL_MS = 15_000
 const BRIDGE_HOST = '127.0.0.1'
-const BOOT_GRACE_MINUTES = 15
 // How much longer the bridge is waited for once the host has answered directly: a host without it would cost a whole timeout.
 const BRIDGE_PREFERENCE_MS = 1_000
 // One lost ping over Radmin is common; only a second one in a row means the host is out of reach.
 const UNREACHABLE_AFTER_FAILURES = 2
-// A modded server needs minutes to load its mods before the port opens; until it first answers, silence is not a failure.
-const BOOT_GRACE_MS = BOOT_GRACE_MINUTES * MS_PER_MINUTE
 
 export interface RemoteHostView {
   lock: HostLock
@@ -32,6 +28,7 @@ export interface RemoteHostView {
 export interface RemoteHostWatchDeps {
   lease: Pick<HostLease, 'findRemoteHost'>
   onChange(view: RemoteHostView | undefined): void
+  onLookupFailure?(): void
   /** Lets a game survive a dropped connection to the host. */
   openBridge?(paths: () => (Endpoint | undefined)[], direct: () => Endpoint | undefined): Promise<GuestBridge>
 }
@@ -47,7 +44,6 @@ export class RemoteHostWatch {
   private pingedHostKey?: string
   private address?: string
   private routes = new RouteChooser()
-  private watchingSince = Date.now()
   private bridge?: Promise<GuestBridge | undefined>
   private opened?: GuestBridge
   private bridgedLock?: HostLock
@@ -131,6 +127,7 @@ export class RemoteHostWatch {
       this.deps.onChange(view)
     } catch (error) {
       console.warn('Trava não lida, nova tentativa', error)
+      if (timer === this.timer) this.deps.onLookupFailure?.()
     } finally {
       this.isRefreshing = false
       if (this.timer && timer !== this.timer) void this.refresh()
@@ -168,9 +165,6 @@ export class RemoteHostWatch {
       this.failedPings = 0
       this.address = undefined
       this.routes = new RouteChooser()
-      this.watchingSince = Date.now()
-      // Who hosts is known already, so it is shown before the server is asked anything.
-      if (this.timer) this.deps.onChange({ lock, players: [], isReachable: true, isStarting: false })
     }
     const route = await this.ping(lock)
     if (timer !== this.timer) return undefined
@@ -180,12 +174,12 @@ export class RemoteHostWatch {
     } else {
       this.failedPings++
     }
-    const isBooting = !this.address && Date.now() - this.watchingSince < BOOT_GRACE_MS
+    const isBooting = !this.address && isRecentHostStart(lock)
     return {
       lock,
       players: route?.players ?? [],
       address: this.address,
-      isReachable: isBooting || this.failedPings < UNREACHABLE_AFTER_FAILURES,
+      isReachable: isBooting || (Boolean(this.address) && this.failedPings < UNREACHABLE_AFTER_FAILURES),
       isStarting: isBooting && this.failedPings > 0
     }
   }

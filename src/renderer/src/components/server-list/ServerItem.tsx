@@ -13,7 +13,8 @@ const ACTIVITY_LABEL: Record<ServerActivity, string> = {
   starting: 'Abrindo',
   open: 'Aberto',
   stopping: 'Parando',
-  transferring: 'Sincronizando'
+  transferring: 'Sincronizando',
+  unreachable: 'Sem resposta'
 }
 
 interface ServerItemProps {
@@ -21,6 +22,9 @@ interface ServerItemProps {
   accountLogin: string
   isActive: boolean
   activity?: ServerActivity
+  observedActivity?: ServerActivity
+  activityRefresh: number
+  summaryRefresh: number
   loginsInGame: string[]
   /** Changes with this player's picture, so the card loads again. */
   pictureKey: string
@@ -28,10 +32,10 @@ interface ServerItemProps {
   onSelect: () => void
 }
 
-export function ServerItem({ server, accountLogin, isActive, activity, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
-  const groupActivity = useGroupActivity(server, activity === undefined)
+export function ServerItem({ server, accountLogin, isActive, activity, observedActivity, activityRefresh, summaryRefresh, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
+  const groupActivity = useGroupActivity(server, !isActive, activityRefresh, observedActivity)
   const shownActivity = activity ?? groupActivity
-  const { info, members } = useServerSummary(server, accountLogin, pictureKey, isActive)
+  const { info, members } = useServerSummary(server, accountLogin, pictureKey, summaryRefresh)
   const hasMods = info ? info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
   return (

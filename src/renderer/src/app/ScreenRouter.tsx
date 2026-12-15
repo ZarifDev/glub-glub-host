@@ -16,6 +16,9 @@ import { NicknameScreen } from '../screens/nickname/NicknameScreen'
 import { RadminSetupScreen } from '../screens/radmin-setup/RadminSetupScreen'
 import { WelcomeScreen } from '../screens/welcome/WelcomeScreen'
 import type { GroupStep } from './group-step'
+import { useLoadedValue } from '../hooks/use-loaded-value'
+
+const loadVersions = () => hostApi.listMinecraftVersions()
 
 interface ScreenRouterProps {
   profile: LocalProfile
@@ -34,6 +37,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   const [createdInviteCode, setCreatedInviteCode] = useState<string>()
   const { account } = profile
   const group = findActiveGroup(profile)
+  const { value: minecraftVersions } = useLoadedValue(loadVersions, Boolean(account && group))
   const groupKey = group && `${group.owner}/${group.name}`
   // The view belongs to the group it was opened in, so switching servers goes back home.
   const [openedView, setOpenedView] = useState<{ groupKey?: string; view: MainView }>({ view: 'home' })
@@ -84,6 +88,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
           group={group}
           account={account}
           profile={profile}
+          minecraftVersions={minecraftVersions}
           view={view}
           onViewChange={setView}
           joinRequests={joinRequests}

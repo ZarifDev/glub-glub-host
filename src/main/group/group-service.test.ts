@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, EMPTY_PROFILE } from '../../shared/initial-states'
 import { NO_SERVER_ADDRESS } from '../../shared/host-lock'
 import { listMembers } from './collaborators'
 import { createGroupLease, HostLease, readLock } from '../session/host-lease'
+import { fetchOnlinePlayers } from '../session/minecraft/server-list-ping'
 import { GitHubClient } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
 import { readGroupSettings, requireGroupSettings } from './group-settings'
@@ -16,6 +17,7 @@ vi.mock('../session/host-lease', async (importOriginal) => ({
   readLock: vi.fn()
 }))
 vi.mock('../github/repo-summary', () => ({ fetchRepoSummary: vi.fn() }))
+vi.mock('../session/minecraft/server-list-ping', () => ({ fetchOnlinePlayers: vi.fn() }))
 vi.mock('./group-settings', () => ({ readGroupSettings: vi.fn(async () => undefined), requireGroupSettings: vi.fn() }))
 vi.mock('./player-profiles', () => ({ readPlayerProfile: vi.fn(async () => undefined) }))
 
@@ -45,6 +47,7 @@ function setUp(groups: Group[]) {
     loadCredentials: async () => CREDENTIALS,
     isSessionActive: () => false,
     isGroupInUse,
+    rememberRemoteActivity: vi.fn(),
     hasUnsentWorld,
     publishJoinState: vi.fn()
   } as unknown as GroupServiceDeps)
@@ -67,11 +70,14 @@ describe('group activity', () => {
     const lease = new HostLease({ client, login: 'dono', isServing: async () => false })
     vi.spyOn(lease, 'findRemoteHost')
       .mockResolvedValueOnce(lock)
+      .mockResolvedValueOnce(lock)
       .mockResolvedValueOnce({ ...lock, radminIp: NO_SERVER_ADDRESS })
       .mockResolvedValueOnce(undefined)
     vi.mocked(createGroupLease).mockReturnValue(lease)
+    vi.mocked(fetchOnlinePlayers).mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('timeout'))
 
     await expect(service.getGroupActivity(other)).resolves.toBe('open')
+    await expect(service.getGroupActivity(other)).resolves.toBe('unreachable')
     await expect(service.getGroupActivity(other)).resolves.toBe('transferring')
     await expect(service.getGroupActivity(other)).resolves.toBe('closed')
     expect(createGroupLease).toHaveBeenLastCalledWith(client, 'dono')

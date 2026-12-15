@@ -29,4 +29,10 @@ describe('server activity', () => {
     expect(describeServerActivity({ phase: 'idle', isLookingForHost: true, lastKnownAvailability: 'open' }, 'checking')).toBe('open')
     expect(describeServerActivity({ phase: 'idle', lastKnownAvailability: 'open' }, 'up-to-date')).toBe('closed')
   })
+
+  it('does not show a green dot for a failed lookup or an unresponsive remote host', () => {
+    expect(describeServerActivity({ phase: 'idle', isHostStatusUnavailable: true, lastKnownAvailability: 'open' }, 'checking')).toBe('unreachable')
+    expect(describeServerActivity({ phase: 'remote-host', isHostReachable: false, advertisedActivity: 'open' }, 'checking')).toBe('unreachable')
+    expect(describeServerActivity({ phase: 'remote-host', advertisedActivity: 'stopping' }, 'checking')).toBe('stopping')
+  })
 })

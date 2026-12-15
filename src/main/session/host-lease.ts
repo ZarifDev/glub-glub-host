@@ -12,6 +12,7 @@ export const LOCK_STALE_AFTER_MS = 20 * 60_000
 // Time for a PC that lost power or internet to come back with the world it still owes.
 export const UNSENT_WORLD_GRACE_MS = 2 * 60 * 60_000
 const PORT_PROBE_TIMEOUT_MS = 3_000
+const HOST_LOOKUP_TIMEOUT_MS = 8_000
 const HEARTBEAT_INTERVAL_MS = 5 * 60_000
 // Someone is waiting on the other side, so requests are looked for far more often than the lock is renewed.
 const CLOSE_POLL_MS = 15_000
@@ -56,8 +57,8 @@ function parseLock(content: Buffer): HostLock | undefined {
 
 const encodeLock = (lock: HostLock): Buffer => Buffer.from(JSON.stringify(lock, null, 2))
 
-export async function readLock(client: GitHubClient): Promise<StoredLock | undefined> {
-  const file = await readRepoFile(client, LOCK_LOCATION)
+export async function readLock(client: GitHubClient, signal?: AbortSignal): Promise<StoredLock | undefined> {
+  const file = await readRepoFile(client, LOCK_LOCATION, signal)
   return file && { lock: parseLock(file.content), sha: file.sha }
 }
 
@@ -100,7 +101,7 @@ export class HostLease {
   /** The lock of someone else who still holds it, or undefined when the server is free or ours. */
   findRemoteHost(): Promise<HostLock | undefined> {
     return this.queue.run(async () => {
-      const lock = (await readLock(this.deps.client))?.lock
+      const lock = (await readLock(this.deps.client, AbortSignal.timeout(HOST_LOOKUP_TIMEOUT_MS)))?.lock
       if (!lock || isOwnLock(lock, this.deps.login)) return undefined
       return (await this.isHeldByOther(lock)) ? lock : undefined
     })

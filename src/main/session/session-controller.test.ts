@@ -29,12 +29,16 @@ describe('switching servers', () => {
       }
     })
 
+    const host = { login: 'bia', playerName: 'Bia', radminIp: '26.1.2.3', acceptsClose: true, hasUnsentWorld: false, heartbeatAt: '' }
+    controller.rememberRemoteActivity(first.group, host)
     controller.attach(first)
+    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({ isLookingForHost: true, lastKnownCloseAction: 'close' })
     publishers?.publishStatus({
       ...IDLE_SESSION_STATUS,
       phase: 'remote-host',
-      host: { login: 'bia', playerName: 'Bia', radminIp: '26.1.2.3', acceptsClose: true, hasUnsentWorld: false, heartbeatAt: '' }
+      host
     })
+    publishers?.publishSyncStatus({ phase: 'up-to-date' })
     publishers?.publishSyncStatus({ phase: 'uploading' })
     controller.attach(second)
     expect(publishStatus.mock.lastCall?.[0].lastKnownCloseAction).toBeUndefined()
@@ -49,6 +53,15 @@ describe('switching servers', () => {
       lastKnownCloseAction: 'close',
       lastKnownAddress: '26.1.2.3'
     })
-    expect(publishSyncStatus.mock.lastCall?.[0]).toMatchObject({ repo: firstRepo, phase: 'uploading', isRefreshing: true })
+    expect(publishSyncStatus.mock.lastCall?.[0]).toMatchObject({ repo: firstRepo, phase: 'up-to-date', isRefreshing: true })
+    publishers?.publishStatus({ ...IDLE_SESSION_STATUS, isHostStatusUnavailable: true })
+    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({
+      isLookingForHost: false,
+      isHostStatusUnavailable: true,
+      lastKnownAvailability: 'open',
+      lastKnownCloseAction: 'close'
+    })
+    publishers?.publishStatus(IDLE_SESSION_STATUS)
+    expect(publishStatus.mock.lastCall?.[0].isHostStatusUnavailable).toBeUndefined()
   })
 })

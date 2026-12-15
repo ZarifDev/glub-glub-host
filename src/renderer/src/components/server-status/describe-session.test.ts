@@ -15,6 +15,12 @@ describe('describeSession', () => {
     expect(describeWith({ isLookingForHost: true })).toMatchObject({ title: 'Servidor', tone: 'muted' })
   })
 
+  it('keeps the saved state without a spinner after a failed lookup', () => {
+    const view = describeWith({ isHostStatusUnavailable: true, lastKnownAvailability: 'open' })
+    expect(view).toMatchObject({ title: 'Consulta indisponível', detail: 'Último estado: aberto', tone: 'warning' })
+    expect(view.isSpinning).toBeUndefined()
+  })
+
   it('parado mostra só o estado', () => {
     expect(describeWith({})).toMatchObject({ title: 'Servidor parado' })
   })
@@ -31,5 +37,9 @@ describe('describeSession', () => {
   it('sem resposta do anfitrião avisa', () => {
     const view = describeWith({ phase: 'remote-host', host, isHostReachable: false })
     expect(view).toMatchObject({ title: 'Sem resposta', tone: 'warning' })
+  })
+
+  it('mostra o encerramento que o anfitrião anuncia', () => {
+    expect(describeWith({ phase: 'remote-host', host, advertisedActivity: 'stopping' })).toMatchObject({ title: 'Parando', tone: 'danger' })
   })
 })

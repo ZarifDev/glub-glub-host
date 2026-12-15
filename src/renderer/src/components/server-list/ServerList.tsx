@@ -1,14 +1,18 @@
 import type { Group, GroupActivity, WorldRepo } from '../../../../shared/contract'
 import type { ServerActivity } from '../../../../shared/session-phases'
+import { MS_PER_MINUTE } from '../../../../shared/initial-states'
 import { isSameRepo } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { useSubscription } from '../../hooks/use-subscription'
+import { useVisibleRefresh } from '../../hooks/use-visible-refresh'
 import { ServerHighlight } from '../server-highlight/ServerHighlight'
 import { ServerItem } from './ServerItem'
 import './server-list.css'
 
 const NO_LOGINS: string[] = []
 const NO_GROUP_ACTIVITY: GroupActivity[] = []
+const ACTIVITY_REFRESH_INTERVAL_MS = MS_PER_MINUTE
+const SUMMARY_REFRESH_INTERVAL_MS = 5 * MS_PER_MINUTE
 
 interface ServerListProps {
   servers: Group[]
@@ -24,6 +28,8 @@ interface ServerListProps {
 
 export function ServerList({ servers, accountLogin, selectedServer, selectedActivity, isLocalSession, loginsInGame, pictureKey, isDisabled, onSelect }: ServerListProps) {
   const groups = useSubscription(hostApi.onGroupActivity, NO_GROUP_ACTIVITY)
+  const activityRefresh = useVisibleRefresh(ACTIVITY_REFRESH_INTERVAL_MS)
+  const summaryRefresh = useVisibleRefresh(SUMMARY_REFRESH_INTERVAL_MS)
   const selectedIndex = servers.findIndex((server) => isSameRepo(server, selectedServer))
   return (
     <nav className="server-list" aria-label="Servidores">
@@ -33,16 +39,19 @@ export function ServerList({ servers, accountLogin, selectedServer, selectedActi
         const observed = groups.find(({ repo }) => isSameRepo(repo, server))
         const localActivity = isActive ? selectedActivity : undefined
         const isLocal = isActive && isLocalSession
-        const observedActivity = observed?.activity ?? (observed?.loginsInGame.length ? 'open' : undefined)
-        const activity = isLocal || localActivity === 'stopping' ? localActivity : observedActivity ?? localActivity
+        const observedActivity = observed?.activity
+        const activity = localActivity ?? observedActivity
         return (
           <ServerItem
-            key={`${server.owner}/${server.name}`}
+            key={`${accountLogin}/${server.owner}/${server.name}`}
             server={server}
             accountLogin={accountLogin}
             isActive={isActive}
             activity={activity}
-            loginsInGame={isLocal ? loginsInGame : observed?.loginsInGame ?? (isActive ? loginsInGame : NO_LOGINS)}
+            observedActivity={observedActivity}
+            activityRefresh={activityRefresh}
+            summaryRefresh={summaryRefresh}
+            loginsInGame={isLocal ? loginsInGame : localActivity === 'closed' ? NO_LOGINS : observed?.loginsInGame ?? (isActive ? loginsInGame : NO_LOGINS)}
             pictureKey={pictureKey}
             isDisabled={isDisabled && !isActive}
             onSelect={() => onSelect(server)}

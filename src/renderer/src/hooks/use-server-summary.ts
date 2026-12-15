@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import type { GroupInfo, GroupMember, WorldRepo } from '../../../shared/contract'
-import { MS_PER_MINUTE } from '../../../shared/initial-states'
 import { hostApi } from '../app/glub-glub-host'
 import { useGroupInfo } from './use-group-info'
 import { useLoadedValue } from './use-loaded-value'
@@ -11,17 +10,9 @@ interface ServerSummary {
   members?: GroupMember[]
 }
 
-export function useServerSummary({ owner, name }: WorldRepo, accountLogin: string, pictureKey: string, isLive: boolean): ServerSummary {
-  const [minute, setMinute] = useState(0)
+export function useServerSummary({ owner, name }: WorldRepo, accountLogin: string, pictureKey: string, refresh: number): ServerSummary {
   const presence = useSubscription(hostApi.onPresence, '')
-  useEffect(() => {
-    if (!isLive) return
-    const interval = setInterval(() => {
-      if (!document.hidden) setMinute((passed) => passed + 1)
-    }, MS_PER_MINUTE)
-    return () => clearInterval(interval)
-  }, [isLive])
-  const { info } = useGroupInfo({ owner, name }, accountLogin, minute)
-  const loadMembers = useCallback(() => hostApi.listMembers({ owner, name }), [owner, name, minute, isLive, pictureKey, presence])
+  const { info } = useGroupInfo({ owner, name }, accountLogin, refresh)
+  const loadMembers = useCallback(() => hostApi.listMembers({ owner, name }), [owner, name, refresh, pictureKey, presence])
   return { info, members: useLoadedValue(loadMembers).value }
 }

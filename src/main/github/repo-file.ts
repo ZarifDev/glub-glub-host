@@ -21,9 +21,9 @@ export interface RepoFileWrite extends RepoFileLocation {
 export const isWriteConflict = (error: unknown): boolean =>
   hasStatus(error, HttpStatus.conflict, HttpStatus.unprocessable)
 
-export async function readRepoFile(client: GitHubClient, { path, branch }: RepoFileLocation): Promise<RepoFile | undefined> {
+export async function readRepoFile(client: GitHubClient, { path, branch }: RepoFileLocation, signal?: AbortSignal): Promise<RepoFile | undefined> {
   try {
-    const file = await client.requestJson<{ sha: string; content: string }>('GET', `/contents/${path}?ref=${branch}`, { isConditional: true })
+    const file = await client.requestJson<{ sha: string; content: string }>('GET', `/contents/${path}?ref=${branch}`, { isConditional: true, ...(signal && { signal }) })
     return { content: Buffer.from(file.content, 'base64'), sha: file.sha }
   } catch (error) {
     if (hasStatus(error, HttpStatus.notFound)) return undefined

@@ -212,6 +212,7 @@ function startApp(): void {
     installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),
     isSessionActive: () => sessions.isActive || sessions.isCarryingGame,
     isGroupInUse: () => sessions.isActive || sessions.isRemoteHostPresent || sessions.isCarryingGame,
+    rememberRemoteActivity: (repo, lock) => sessions.rememberRemoteActivity(repo, lock),
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
     backupsDirsOf: async (repo) => [...new Set([backupsDirFor(repo, await readSettings()), defaultBackupsDir(repo)])],

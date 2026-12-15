@@ -28,7 +28,7 @@ export function ServerStatusTitle({ status }: { status: SessionStatus }) {
 export function ServerStatus({ status, sync, children }: ServerStatusProps) {
   const view = describeSession(status)
   const isSessionTransfer = SESSION_TRANSFER_PHASES.includes(status.phase)
-  const isTransfer = isSessionTransfer || SYNC_TRANSFER_PHASES.includes(sync.phase)
+  const isTransfer = isSessionTransfer || (!sync.isRefreshing && SYNC_TRANSFER_PHASES.includes(sync.phase))
   const progress = isSessionTransfer ? status.progress : sync.progress
   const hasTotal = isTransfer && progress !== undefined && progress.totalBytes > 0
   const fraction = hasTotal ? progress.doneBytes / progress.totalBytes : undefined
@@ -36,7 +36,7 @@ export function ServerStatus({ status, sync, children }: ServerStatusProps) {
   return (
     <section className="server-status-columns">
       <div className="server-status-state">
-        <ProgressRing isActive={isTransfer || Boolean(status.isLookingForHost)} fraction={fraction}>
+        <ProgressRing isActive={isTransfer || Boolean(status.isLookingForHost && !status.lastKnownAvailability)} fraction={fraction}>
           <IconBadge icon={view.icon} tone={view.tone} size="state" isSpinning={view.isSpinning} />
         </ProgressRing>
         <div className="server-status-activity">

@@ -1,5 +1,6 @@
 import { faNetworkWired, faPlay, faStop } from '@fortawesome/free-solid-svg-icons'
 import type { HostingMode, SessionStatus, SyncStatus } from '../../../../shared/contract'
+import { describeRemoteActivity, isHostStatusPending } from '../../../../shared/session-phases'
 import { ActionPair } from '../action-pair/ActionPair'
 import { Button } from '../button/Button'
 
@@ -23,11 +24,12 @@ interface PlayButtonProps {
 
 export function PlayButton({ status, syncPhase, isPlayBlocked, isActionBusy, onPlay, onStop, canClose, onClose }: PlayButtonProps) {
   const isBusy = isActionBusy || BUSY_PHASES.includes(status.phase)
-  const isLooking = Boolean(status.isLookingForHost)
+  const isLooking = isHostStatusPending(status)
   const remoteHost = status.phase === 'remote-host' && status.host?.radminIp ? status.host : undefined
+  const remoteActivity = remoteHost && describeRemoteActivity(status)
   const closeAction = isLooking
     ? status.lastKnownCloseAction
-    : remoteHost?.acceptsClose && (remoteHost.closeRequestedBy ? 'closing' : 'close')
+    : remoteHost?.acceptsClose && (remoteActivity === 'stopping' || remoteActivity === 'transferring' ? 'closing' : 'close')
 
   if (isLooking ? status.lastKnownAvailability !== 'closed' : remoteHost) {
     if (!canClose || !closeAction) return null

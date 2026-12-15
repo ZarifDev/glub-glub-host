@@ -225,8 +225,10 @@ export interface SessionStatus {
   hostAddress?: string
   isHostReachable?: boolean
   isHostStarting?: boolean
+  advertisedActivity?: HostedActivity
   /** Nobody knows yet whether someone is already hosting, so there is nothing to offer. */
   isLookingForHost?: boolean
+  isHostStatusUnavailable?: boolean
   lastKnownAvailability?: ServerAvailability
   lastKnownCloseAction?: KnownServerState['closeAction']
   lastKnownAddress?: string

@@ -53,6 +53,10 @@
   background: var(--online);
 }
 
+.server-item-status[data-activity='unreachable'] {
+  background: var(--warning);
+}
+
 .server-item-status[data-activity='starting'],
 .server-item-status[data-activity='transferring'] {
   background: var(--accent);

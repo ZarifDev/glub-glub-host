@@ -40,6 +40,18 @@ describe('RemoteHostWatch', () => {
     expect(findRemoteHost).toHaveBeenCalledTimes(2)
   })
 
+  it('reports an unavailable lookup and clears it when the next read succeeds', async () => {
+    const findRemoteHost = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    const onLookupFailure = vi.fn()
+    watch = new RemoteHostWatch({ lease: { findRemoteHost }, onChange: (view) => views.push(view), onLookupFailure })
+    watch.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onLookupFailure).toHaveBeenCalledOnce()
+    expect(views).toEqual([])
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    expect(views).toEqual([undefined])
+  })
+
   it('ignores a delayed player list after the host leaves', async () => {
     const findRemoteHost = vi.fn().mockResolvedValueOnce(lock).mockResolvedValue(undefined)
     watch = new RemoteHostWatch({ lease: { findRemoteHost }, onChange: (view) => views.push(view) })
@@ -112,10 +124,22 @@ describe('RemoteHostWatch', () => {
   })
 
   it('shows a host that has not answered yet as starting, not as lost', async () => {
+    const opening = { ...lock, startedAt: new Date().toISOString() }
+    watch = new RemoteHostWatch({ lease: { findRemoteHost: async () => opening }, onChange: (view) => views.push(view) })
     ping.mockRejectedValue(new Error('refused'))
     watch.start()
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
     expect(lastView()).toMatchObject({ isReachable: true, isStarting: true })
+  })
+
+  it('does not restart the boot grace when selecting an old unresponsive host', async () => {
+    const old = { ...lock, startedAt: new Date(Date.now() - 20 * MS_PER_MINUTE).toISOString() }
+    watch = new RemoteHostWatch({ lease: { findRemoteHost: async () => old }, onChange: (view) => views.push(view) })
+    ping.mockRejectedValue(new Error('timeout'))
+    watch.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(views).toHaveLength(1)
+    expect(lastView()).toMatchObject({ isReachable: false, isStarting: false })
   })
 
   it('calls a host lost when it stops answering after having answered', async () => {
@@ -133,12 +157,14 @@ describe('RemoteHostWatch', () => {
     watch.start()
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3)
     expect(lastView()).toMatchObject({ isReachable: false })
-    current = { ...lock, startedAt: 'later' }
+    current = { ...lock, startedAt: new Date().toISOString() }
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2)
     expect(lastView()).toMatchObject({ isReachable: true, isStarting: true })
   })
 
   it('gives up on a host that never answers once the start-up time is over', async () => {
+    const opening = { ...lock, startedAt: new Date().toISOString() }
+    watch = new RemoteHostWatch({ lease: { findRemoteHost: async () => opening }, onChange: (view) => views.push(view) })
     ping.mockRejectedValue(new Error('refused'))
     watch.start()
     await pollFor(16)

@@ -1,7 +1,7 @@
 import { faEarthAmericas, faPuzzlePiece, faServer, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
 import type { CheckItem, GitHubAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile } from '../../../../shared/contract'
-import { isActivePhase } from '../../../../shared/session-phases'
+import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
@@ -37,6 +37,7 @@ interface MainScreenProps {
   group: Group
   account: GitHubAccount
   profile: LocalProfile
+  minecraftVersions?: string[]
   view: MainView
   onViewChange: (view: MainView) => void
   joinRequests: JoinRequest[]
@@ -47,7 +48,7 @@ interface MainScreenProps {
 
 /** Keyed by group in the router, so every per-group screen starts fresh after a switch. */
 export function MainScreen(props: MainScreenProps) {
-  const { group, account, profile, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
+  const { group, account, profile, minecraftVersions, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
   const status = useSessionStatus(group)
   const sync = useSyncStatus(group)
@@ -59,8 +60,9 @@ export function MainScreen(props: MainScreenProps) {
   const isOwner = isOwnedBy(group, account.login)
   const isManager = canManage(group, account.login)
   const isSessionActive = isActivePhase(status.phase)
+  const isHostPending = isHostStatusPending(status)
   const isRemovalBlocked = isBusy || isSessionActive || status.phase === 'remote-host' ||
-    (status.isLookingForHost === true && status.lastKnownAvailability !== 'closed')
+    (isHostPending && status.lastKnownAvailability !== 'closed')
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const play = (mode?: HostingMode) => run(() => hostApi.play(group, mode))
@@ -115,9 +117,9 @@ export function MainScreen(props: MainScreenProps) {
   }
   return (
     <Screen
-      title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy || Boolean(status.isLookingForHost)} onRename={rename} />}
+      title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy || isHostPending} onRename={rename} />}
       subtitle={<ServerStatusTitle status={status} />}
-      headerAction={isOwner && !isRemovalBlocked && <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive isDisabled={status.isLookingForHost} onClick={() => setIsDeleting(true)} />}
+      headerAction={isOwner && !isRemovalBlocked && <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive isDisabled={isHostPending} onClick={() => setIsDeleting(true)} />}
       footer={
         <>
           {isOwner && <InviteButton />}
@@ -143,10 +145,10 @@ export function MainScreen(props: MainScreenProps) {
         />
       )}
       <ServerStatus status={status} sync={sync}>
-        <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={status.isLookingForHost} onSaved={onProfileChanged} />
+        <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={isHostPending} onSaved={onProfileChanged} />
         <div className="server-status-pair">
           <SyncSelect settings={settings} status={sync} />
-          <VersionSelect groupInfo={groupInfo} isEditable={isManager && !isSessionActive} />
+          <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isSessionActive && !isHostPending} />
         </div>
       </ServerStatus>
       <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={(mode) => void play(mode)} onStop={() => void stop()} canClose={isManager} onClose={() => setClosingHost(status.host)} />

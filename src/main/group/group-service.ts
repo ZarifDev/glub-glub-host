@@ -5,6 +5,7 @@ import type {
   GroupInfo,
   GroupMember,
   GroupSettings,
+  HostLock,
   JoinState,
   LocalProfile,
   ModLoader,
@@ -20,9 +21,10 @@ import type {
 } from '../../shared/contract'
 import { DEFAULT_SERVER_OPTIONS } from '../../shared/initial-states'
 import { describeError } from '../../shared/describe-error'
-import { isUploadLock } from '../../shared/host-lock'
+import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import type { ServerActivity } from '../../shared/session-phases'
 import { createGroupLease, isHostActive, readLock } from '../session/host-lease'
+import { RouteChooser } from '../session/route-choice'
 import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
 import { findActiveGroup, canManage, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
@@ -97,6 +99,7 @@ export interface GroupServiceDeps {
   publishModsProgress(progress: TransferProgress | undefined): void
   isSessionActive(): boolean
   isGroupInUse(): boolean
+  rememberRemoteActivity(repo: WorldRepo, lock?: HostLock): void
   resetSyncState(repo: WorldRepo): Promise<void>
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
   /** The folder in use first, then any other that still holds backups. */
@@ -627,9 +630,19 @@ export class GroupService {
     const { credentials, group, profile } = await this.requireGroup(repo)
     const lease = createGroupLease(GitHubClient.forRepo(group, credentials), profile.account.login)
     const lock = await lease.findRemoteHost()
-    if (!lock) return 'closed'
+    if (!lock) {
+      this.deps.rememberRemoteActivity(group)
+      return 'closed'
+    }
     if (isUploadLock(lock)) return 'transferring'
-    return lock.closeRequestedBy ? 'stopping' : 'open'
+    if (lock.closeRequestedBy) {
+      this.deps.rememberRemoteActivity(group, lock)
+      return 'stopping'
+    }
+    const route = await new RouteChooser().find(lock).catch(() => undefined)
+    if (!route) return isRecentHostStart(lock) ? 'starting' : 'unreachable'
+    this.deps.rememberRemoteActivity(group, lock)
+    return 'open'
   }
 
   async getGroupInfo(repo?: WorldRepo): Promise<GroupInfo> {
