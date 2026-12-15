@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -55,6 +55,17 @@ describe('installMods', () => {
     expect(await listMods('game')).toEqual(['minimap.jar', 'own.jar'])
   })
 
+  it('keeps a replaced jar and ignores paths outside the pack in an old record', async () => {
+    await install(packOf(own))
+    const game = join(root, 'game')
+    await writeFile(join(game, 'mods', own.name), 'custom')
+    await writeFile(join(game, 'personal.jar'), own.name)
+    await writeFile(join(game, 'glub-glub-mods.json'), JSON.stringify({ jars: { [own.name]: own.sha1, '../personal.jar': own.sha1 } }))
+    await install(packOf())
+    expect(await readFile(join(game, 'personal.jar'), 'utf8')).toBe(own.name)
+    expect(await readFile(join(game, 'mods', own.name), 'utf8')).toBe('custom')
+  })
+
   it('copies what the player already has instead of downloading, but only when the content matches', async () => {
     const launcher = join(root, 'launcher')
     await mkdir(launcher)
@@ -65,6 +76,25 @@ describe('installMods', () => {
     await install(packOf(own, visual))
     expect(await listMods('game')).toEqual(['own.jar', 'visual.jar'])
     expect(Object.keys(logins)).toEqual([PUBLIC_MOD])
+  })
+
+  it('puts back a jar changed in place by another program', async () => {
+    await install(packOf(own))
+    await writeFile(join(root, 'game', 'mods', 'own.jar'), 'truncated')
+    await install(packOf(own))
+    expect(await readFile(join(root, 'game', 'mods', 'own.jar'), 'utf8')).toBe('own.jar')
+  })
+
+  it('repairs a same-size write through another name without overwriting that name', async () => {
+    await install(packOf(own))
+    const jar = join(root, 'game', 'mods', own.name)
+    const other = join(root, 'other.jar')
+    await link(jar, other)
+    await writeFile(other, 'new.jar')
+    await utimes(other, 100, 100)
+    await install(packOf(own))
+    expect(await readFile(jar, 'utf8')).toBe('own.jar')
+    expect(await readFile(other, 'utf8')).toBe('new.jar')
   })
 
   it('sends the login only to the group assets', async () => {

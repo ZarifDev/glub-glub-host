@@ -1,8 +1,8 @@
-import { cp, link, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, link, lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ModDownload, ModFile, ModPack, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
-import { downloadVerified, type ProgressListener } from '../setup/download-file'
+import { downloadVerified, hashFile, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import type { FindLocalMod } from './local-mod-finder'
@@ -20,6 +20,7 @@ const INVALID_PACK_MESSAGE = 'Lista de mods inválida'
 
 interface InstalledMods {
   jars: Record<string, string>
+  modified?: Record<string, number>
   extras?: string
   /** Files the extras archive put in the game folder, so ones the pack drops later can be removed. */
   extraFiles?: string[]
@@ -51,7 +52,7 @@ const PACK_FOLDERS = [...EXTRA_FOLDERS, ...PLAYER_FOLDERS]
 /** Only files inside the pack's own folders are touched, whatever the record says. */
 async function removeDroppedExtras(gameDir: string, previous: string[], current: string[]): Promise<void> {
   const kept = new Set(current)
-  const isInPackFolder = (file: string): boolean => !file.split('/').includes('..') && PACK_FOLDERS.some((folder) => file.startsWith(`${folder}/`))
+  const isInPackFolder = (file: string): boolean => !/[\\:]/.test(file) && !file.split('/').some((part) => !part || /^[. ]+$/.test(part)) && PACK_FOLDERS.some((folder) => file.startsWith(`${folder}/`))
   for (const file of previous.filter((old) => !kept.has(old) && isInPackFolder(old))) await rm(join(gameDir, file), { force: true })
 }
 
@@ -72,17 +73,31 @@ export async function installMods(
   const recordPath = join(gameDir, RECORD_FILE)
   const record = (await readOwnJson<InstalledMods>(recordPath)) ?? { jars: {} }
   await mkdir(modsDir, { recursive: true })
+  const modified = (record.modified ??= {})
   const wanted = new Set(pack.files.map((file) => file.name))
   const hadMods = Object.keys(record.jars).length > 0
   const dropped = Object.keys(record.jars).filter((installed) => !wanted.has(installed))
   for (const name of dropped) {
-    await rm(join(modsDir, name), { force: true })
+    if (JAR_NAME_PATTERN.test(name)) {
+      const path = join(modsDir, name)
+      if ((await lstat(path).catch(() => undefined))?.isFile() && (await hashFile(path, 'sha1')) === record.jars[name]) {
+        await rm(path, { force: true })
+      }
+    }
     delete record.jars[name]
+    delete modified[name]
   }
   const missing = []
   for (const file of pack.files) {
     const path = join(modsDir, file.name)
-    if (record.jars[file.name] !== file.sha1 || !(await pathExists(path)) || (await startsZeroed(path))) missing.push(file)
+    // A shared file can change through another name. Check its bytes on first use and after a write.
+    const info = await stat(path).catch(() => undefined)
+    if (record.jars[file.name] !== file.sha1 || !info || info.size !== file.size || (await startsZeroed(path)) ||
+        (modified[file.name] !== info.mtimeMs && (await hashFile(path, 'sha1')) !== file.sha1)) {
+      missing.push(file)
+    } else {
+      modified[file.name] = info.mtimeMs
+    }
   }
   const extras = pack.extras && pack.extras.sha1 !== record.extras ? pack.extras : undefined
   if (dropped.length + missing.length > 0) await writeFile(join(gameDir, MODS_CHANGED_FILE), '')
@@ -105,6 +120,7 @@ export async function installMods(
       async (file, abort) => {
         await place(file, join(modsDir, file.name), abort)
         record.jars[file.name] = file.sha1
+        modified[file.name] = (await stat(join(modsDir, file.name))).mtimeMs
       },
       signal
     )

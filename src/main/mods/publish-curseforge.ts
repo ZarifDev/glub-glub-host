@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { makeWorkFolder } from '../storage/work-folder'
 import { basename, join } from 'node:path'
 import type { ModFile, ModPack, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
@@ -105,7 +105,7 @@ async function downloadPackArchive(url: string, destination: string, signal: Abo
 /** Mods are listed by the address they come from, and only the pack's settings are uploaded. */
 export async function publishPackArchive(archive: string, request: ArchiveRequest): Promise<ModPack> {
   const { repo, credentials, minecraftVersion, digestCachePath, signal } = request
-  const workDir = await mkdtemp(join(tmpdir(), 'glub-glub-curseforge-'))
+  const workDir = await makeWorkFolder('curseforge')
   try {
     const extracted = join(workDir, 'pack')
     await unzipInto(archive, extracted)
@@ -125,7 +125,7 @@ export async function publishPackArchive(archive: string, request: ArchiveReques
 /** The pack's own page is the source. */
 export async function publishCurseForgePack(request: CurseForgeRequest): Promise<PublishedPack> {
   const release = await findLatestRelease(request.slug, request.signal)
-  const workDir = await mkdtemp(join(tmpdir(), 'glub-glub-download-'))
+  const workDir = await makeWorkFolder('download')
   try {
     const archive = join(workDir, release.fileName)
     await downloadPackArchive(packArchiveUrl(release), archive, request.signal)

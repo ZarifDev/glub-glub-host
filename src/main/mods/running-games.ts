@@ -13,14 +13,15 @@ const LOOKUP_TIMEOUT_MS = 20_000
 // Starting PowerShell costs some CPU, and whoever asks may be in the middle of a match.
 const LOOKUP_INTERVAL_MS = 60_000
 // The command line also carries the account's access token, so only the folder ever leaves PowerShell.
-// Prism hands its game the folder through the input stream; where its natives are tells the instance, when given.
+// Prism, MultiMC and their forks hand the game its folder through the input stream; where its natives are tells
+// the instance, when given.
 const LIST_GAME_DIRS = `
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" | ForEach-Object {
   $started = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()
   $process = "$($_.ProcessId)|$($_.ExecutablePath)"
   if ($_.CommandLine -match '--gameDir\\s+(?:"([^"]+)"|(\\S+))') { "$started|$($Matches[1])$($Matches[2])|$process" }
-  elseif ($_.CommandLine -match 'org\\.prismlauncher') {
+  elseif ($_.CommandLine -match 'org\\.\\w+\\.EntryPoint') {
     $folder = ''
     if ($_.CommandLine -match '-Djava\\.library\\.path=([^"]+?)[\\\\/]natives(?="|\\s|$)') {
       $folder = @('minecraft', '.minecraft') | ForEach-Object { "$($Matches[1])\\$_" } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1

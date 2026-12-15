@@ -1,6 +1,6 @@
 import { shell } from 'electron'
 import { writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { makeWorkFolder } from '../storage/work-folder'
 import { join } from 'node:path'
 
 const RADMIN_DOWNLOAD_PAGE = 'https://www.radmin-vpn.com/br/'
@@ -24,7 +24,8 @@ export async function downloadAndRunRadminInstaller(): Promise<void> {
   const url = await requireInstallerUrl()
   const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) })
   if (!response.ok) throw new Error(DOWNLOAD_FAILED_MESSAGE)
-  const installerPath = join(tmpdir(), url.slice(url.lastIndexOf('/') + 1))
+  const folder = await makeWorkFolder('radmin')
+  const installerPath = join(folder, url.slice(url.lastIndexOf('/') + 1))
   await writeFile(installerPath, Buffer.from(await response.arrayBuffer()))
   const failure = await shell.openPath(installerPath)
   if (failure) throw new Error(failure)

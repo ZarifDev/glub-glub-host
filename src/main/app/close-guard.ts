@@ -2,6 +2,7 @@ import { app, type BrowserWindow, type Tray } from 'electron'
 import { createTray } from './tray'
 
 export interface CloseGuardDeps {
+  isHosting(): boolean
   isActive(): boolean
   /** Automatic sync keeps working from the tray after the window closes. */
   keepsRunningInBackground(): boolean
@@ -27,7 +28,7 @@ export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
   }
 
   const showTray = async (): Promise<void> => {
-    tray ??= await createTray({ onOpen: open, onStopAndQuit: () => void stopAndQuit() })
+    tray ??= await createTray({ isHosting: deps.isHosting, onOpen: open, onStopAndQuit: () => void stopAndQuit() })
   }
 
   window.on('close', (event) => {

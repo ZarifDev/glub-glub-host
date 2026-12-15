@@ -1,6 +1,6 @@
 {
   "name": "glub-glub-host",
-  "version": "0.1.58",
+  "version": "0.1.65",
   "description": "Servidor de Minecraft compartilhado via Radmin VPN",
   "author": "ZarifDev",
   "main": "out/main/index.js",
@@ -48,6 +48,10 @@
       {
         "from": "build-agent/glub-lan-agent.jar",
         "to": "glub-lan-agent.jar"
+      },
+      {
+        "from": "build-agent/lan-attacher",
+        "to": "lan-attacher"
       }
     ],
     "win": {

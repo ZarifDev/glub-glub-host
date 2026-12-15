@@ -98,6 +98,18 @@ export async function ensureServerLoader(setup: LoaderSetup, serverDir: string, 
   return [`@${argumentsFile}`]
 }
 
+/** For a launcher folder the player does not choose in Forge's window, so it never opens one. */
+export async function installForgeSilently(setup: LoaderSetup, minecraftDir: string, findJava: () => Promise<string>): Promise<void> {
+  const versionId = loaderVersionId(setup.pack, setup.minecraftVersion)
+  const versionFile = join(minecraftDir, 'versions', versionId, `${versionId}.json`)
+  if (await pathExists(versionFile)) return
+  // The installer refuses a folder where no launcher ever ran.
+  const profiles = join(minecraftDir, 'launcher_profiles.json')
+  if (!(await pathExists(profiles))) await writeFileAtomic(profiles, '{"profiles":{}}')
+  await runForgeInstaller(setup, await findJava(), ['--installClient', minecraftDir])
+  if (!(await pathExists(versionFile))) throw new Error(FORGE_INSTALL_FAILED_MESSAGE)
+}
+
 /** Puts the loader in the official launcher's folder. */
 export async function installClientLoader(setup: LoaderSetup, minecraftDir: string): Promise<void> {
   const { pack, minecraftVersion, signal } = setup

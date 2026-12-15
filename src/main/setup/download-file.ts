@@ -46,6 +46,8 @@ async function downloadFile(source: string | Request, destination: string, onPro
     }
   })
   await mkdir(dirname(destination), { recursive: true })
+  // A leftover one may be a second name of a good file, which writing into it would ruin.
+  await rm(partialPath, { force: true })
   try {
     await pipeline(Readable.fromWeb(response.body as WebReadableStream), countBytes, createWriteStream(partialPath, { flush: true }), { signal })
   } catch (error) {

@@ -1,5 +1,5 @@
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
+import { makeWorkFolder } from '../storage/work-folder'
 import { basename, join } from 'node:path'
 import type { ModFile, ModLoader, ModPack, TransferProgress, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
@@ -92,7 +92,7 @@ export async function publishMods({ repo, credentials, folder, loader, minecraft
   const jars = await readJars(gameDir)
   const loaderVersion = (await readPackLoaderVersion(gameDir, loader)) ?? (await latestLoaderVersion(loader, minecraftVersion))
   const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG)
-  const workDir = await mkdtemp(join(tmpdir(), 'glub-glub-mods-'))
+  const workDir = await makeWorkFolder('mods')
   try {
     const installed = await readInstalledModpack(folder)
     return { name: installed ? packTitle(installed) : basename(folder), loader, loaderVersion, ...(await uploadAll(jars, await zipExtras(gameDir, workDir), store, onProgress)) }

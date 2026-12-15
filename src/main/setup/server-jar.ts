@@ -3,7 +3,7 @@ import type { GroupSettings, RuntimePaths, TransferProgress } from '../../shared
 import { getRuntimeDir } from '../app/app-paths'
 import { copyModsToServer } from '../mods/install-mods'
 import { ensureServerLoader } from '../mods/mod-loader'
-import { writeJsonAtomic, readOwnJson } from '../storage/stored-file'
+import { writeJsonAtomic, readJsonIfExists, readOwnJson } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
 import { downloadVerified, hashFile, type ProgressListener } from './download-file'
 import { ensureJava } from './java-runtime'
@@ -28,6 +28,11 @@ interface ServerJar {
 const serverJarPath = (minecraftVersion: string): string => join(getRuntimeDir(), `server-${minecraftVersion}.jar`)
 
 /** A published release never changes, so it is asked of Mojang once and kept beside the jar. */
+export async function cachedJavaMajor(minecraftVersion: string): Promise<number | undefined> {
+  const record = await readJsonIfExists<ServerRelease>(serverJarPath(minecraftVersion) + RELEASE_RECORD_SUFFIX)
+  return record?.javaMajorVersion
+}
+
 async function readServerRelease(minecraftVersion: string, signal: AbortSignal): Promise<ServerRelease> {
   const recordPath = serverJarPath(minecraftVersion) + RELEASE_RECORD_SUFFIX
   const recorded = await readOwnJson<ServerRelease>(recordPath)

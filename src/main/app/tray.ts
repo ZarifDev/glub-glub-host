@@ -5,6 +5,7 @@ const OPEN_LABEL = 'Abrir'
 const STOP_AND_QUIT_LABEL = 'Parar e sair'
 
 export interface TrayDeps {
+  isHosting(): boolean
   onOpen(): void
   onStopAndQuit(): void
 }
@@ -13,12 +14,12 @@ export interface TrayDeps {
 export async function createTray(deps: TrayDeps): Promise<Tray> {
   const tray = new Tray(await app.getFileIcon(process.execPath))
   tray.setToolTip(APP_TITLE)
-  tray.setContextMenu(
+  tray.on('right-click', () => tray.popUpContextMenu(
     Menu.buildFromTemplate([
       { label: OPEN_LABEL, click: deps.onOpen },
-      { label: STOP_AND_QUIT_LABEL, click: deps.onStopAndQuit }
+      { label: deps.isHosting() ? STOP_AND_QUIT_LABEL : 'Sair', click: deps.onStopAndQuit }
     ])
-  )
+  ))
   tray.on('click', deps.onOpen)
   return tray
 }

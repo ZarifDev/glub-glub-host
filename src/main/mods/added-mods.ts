@@ -1,5 +1,5 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm, stat } from 'node:fs/promises'
+import { makeWorkFolder } from '../storage/work-folder'
 import { basename, dirname, join } from 'node:path'
 import type { ModFile, ModLoader, ModPack, WorldRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
@@ -123,7 +123,7 @@ async function addRequired(group: ModGroup, loader: ModLoader, packed: ListedMod
 export async function composePack(group: ModGroup, pack: ModPack, added: ModFile[]): Promise<ModPack> {
   if (added.length === 0) return pack
   const findLocal = createLocalModFinder([group.installedModsDir, ...(await listLauncherModFolders())])
-  const workDir = await mkdtemp(join(tmpdir(), 'glub-glub-add-'))
+  const workDir = await makeWorkFolder('add')
   try {
     const packed = await readListed(group, pack.loader, pack.files, findLocal, workDir)
     const listed = await readListed(group, pack.loader, added, findLocal, workDir)
@@ -154,7 +154,7 @@ export function findDependent(added: ListedMod[], sha1: string): ListedMod | und
 
 /** Only the added mods are opened: what the pack also brings never stays among them. */
 async function assertNotNeeded(group: ModGroup, pack: ModPack, sha1: string): Promise<void> {
-  const workDir = await mkdtemp(join(tmpdir(), 'glub-glub-remove-'))
+  const workDir = await makeWorkFolder('remove')
   try {
     const findLocal = createLocalModFinder([group.installedModsDir, ...(await listLauncherModFolders())])
     const dependent = findDependent(await readListed(group, pack.loader, addedFiles(pack), findLocal, workDir), sha1)

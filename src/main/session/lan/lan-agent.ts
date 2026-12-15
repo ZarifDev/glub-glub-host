@@ -20,6 +20,8 @@ const RETRY_INTERVAL_MS = 5_000
 // The agent says where it is before the attach ends, but the socket may be read a moment later.
 const HELLO_WAIT_MS = 2_000
 const HELLO_CHECK_MS = 50
+// Only a Java that has it can attach; some launchers give the game one without.
+const ATTACH_LIBRARY = 'attach.dll'
 
 export interface LanAgent {
   /** A command, as typed into a server, for every game listening. */
@@ -33,10 +35,22 @@ export interface LanAgent {
 
 export const gameKey = (dir: string): string => resolvePath(dir).toLowerCase()
 
+/** What Java said when it could not attach, without the command, which carries the token. */
+function attachFailure(error: unknown): string {
+  const stderr = String((error as { stderr?: unknown }).stderr ?? '')
+  const reason = stderr.split(/\r?\n/).find((line) => /(Exception|Error)\b/.test(line)) ?? (error as Error).message?.split(/\r?\n/)[0]
+  return (reason ?? String(error)).trim()
+}
+
+export const LAN_AGENT_COPY_PREFIX = 'glub-lan-agent-'
+
+/** The name of the copy games load, which changes with the agent's content. */
+export const lanAgentCopyName = async (jarPath: string): Promise<string> =>
+  `${LAN_AGENT_COPY_PREFIX}${createHash('sha1').update(await readFile(jarPath)).digest('hex').slice(0, 8)}.jar`
+
 // The game holds the jar it loaded: from the install folder, that would stop the app from updating.
 async function copyForGames(jarPath: string, cacheDir: string): Promise<string> {
-  const hash = createHash('sha1').update(await readFile(jarPath)).digest('hex').slice(0, 8)
-  const copy = join(cacheDir, `glub-lan-agent-${hash}.jar`)
+  const copy = join(cacheDir, await lanAgentCopyName(jarPath))
   if (!(await pathExists(copy))) {
     await mkdir(cacheDir, { recursive: true })
     await copyFile(jarPath, copy)
@@ -47,9 +61,12 @@ async function copyForGames(jarPath: string, cacheDir: string): Promise<string> 
 /** `config` is what every game is told first; `onLine` gets each thing a game says back. */
 export type StartLanAgent = (config: string, onLine: (line: string) => void) => Promise<LanAgent>
 
-/** The agent in agent/GlubLanAgent.java, talking over a socket only this PC reaches. */
+/**
+ * The agent in agent/GlubLanAgent.java, talking over a socket only this PC reaches. `attacherJava` is the app's own
+ * Java with jdk.attach, for a game whose Java lacks it.
+ */
 export const startLanAgent =
-  (jarPath: string, cacheDir: string): StartLanAgent =>
+  (jarPath: string, cacheDir: string, attacherJava: string): StartLanAgent =>
   async (config, onLine) => {
     const jar = await copyForGames(jarPath, cacheDir)
     const token = randomBytes(TOKEN_BYTES).toString('hex')
@@ -82,21 +99,35 @@ export const startLanAgent =
     })
     const { port } = server.address() as AddressInfo
 
+    /** The game's own Java, proven with its game, when it can attach; the app's otherwise or when it fails. */
+    const attachAny = async (pid: number, gameJava: string, listedDir: string): Promise<void> => {
+      const own = join(dirname(gameJava), 'java.exe')
+      const javas = [...((await pathExists(join(dirname(own), ATTACH_LIBRARY))) ? [own] : []), attacherJava]
+      const failures: string[] = []
+      for (const java of javas) {
+        try {
+          await execFileAsync(java, ['-cp', jar, 'Attach', String(pid), jar, `${port};${token};${listedDir}`], { windowsHide: true, timeout: ATTACH_TIMEOUT_MS })
+          return console.log('Agente da LAN no jogo', pid, 'pelo Java', java)
+        } catch (error) {
+          failures.push(`${java}: ${attachFailure(error)}`)
+        }
+      }
+      throw new Error(failures.join(' | '))
+    }
+
     const attach = async (pid: number, gameJava: string, listedDir = ''): Promise<void> => {
-      // The game's own Java can attach to it; a launcher's runtime comes with what that needs.
-      const java = join(dirname(gameJava), 'java.exe')
       try {
         const before = connectedGames().size
-        await execFileAsync(java, ['-cp', jar, 'Attach', String(pid), jar, `${port};${token};${listedDir}`], { windowsHide: true, timeout: ATTACH_TIMEOUT_MS })
+        await attachAny(pid, gameJava, listedDir)
         for (let waited = 0; waited < HELLO_WAIT_MS && connectedGames().size === before; waited += HELLO_CHECK_MS) await delay(HELLO_CHECK_MS)
-        console.log('Agente da LAN no jogo', pid)
       } catch (error) {
-        console.warn('Agente da LAN não entrou no jogo', pid, error)
+        const reason = error instanceof Error ? error.message : String(error)
+        console.warn('Agente da LAN não entrou no jogo', pid, reason)
         const count = (refusals.get(pid)?.count ?? 0) + 1
         refusals.set(pid, { count, at: Date.now() })
         // Tried again for as long as it is open; said once.
         attached.delete(pid)
-        if (count === ATTACH_ATTEMPTS) onLine('failed')
+        if (count === ATTACH_ATTEMPTS) onLine(`failed\t${reason}`)
       }
     }
 

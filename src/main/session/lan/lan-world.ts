@@ -33,7 +33,7 @@ export interface LanLaunch {
   options?: ServerOptions
   startAgent: StartLanAgent
   /** The games running now that may open the world. */
-  findOpenGames?(): Promise<string[]>
+  findOpenGames?(reachedDirs?: string[]): Promise<string[]>
 }
 
 // What versions up to 0.1.57 put in the games: a script that would open the world a second time.
@@ -76,7 +76,7 @@ export class LanWorld implements HostedServer {
     private readonly worldDir: string,
     private readonly gameDirs: string[],
     onEvent: EventListener,
-    private readonly findOpenGames?: () => Promise<string[]>
+    private readonly findOpenGames?: (reachedDirs?: string[]) => Promise<string[]>
   ) {
     this.listeners.add(onEvent)
     this.exited = new Promise((resolve) => (this.resolveExited = resolve))
@@ -223,8 +223,9 @@ export class LanWorld implements HostedServer {
   private async addOpenGames(): Promise<void> {
     if (!this.findOpenGames || Date.now() - this.lastGameLookup < NEW_GAME_LOOKUP_MS) return
     this.lastGameLookup = Date.now()
-    const running = await this.findOpenGames()
-    const unknown = running.filter((dir) => !this.readyDirs.has(dir.toLowerCase()))
+    const running = await this.findOpenGames([...(this.agent?.connectedGames() ?? [])])
+    const known = new Set([...this.readyDirs].map(gameKey))
+    const unknown = running.filter((dir) => !known.has(gameKey(dir)))
     for (const dir of unknown) {
       if (this.isEnded) return
       if (!this.gameDirs.includes(dir)) this.gameDirs.push(dir)

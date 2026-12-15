@@ -13,6 +13,7 @@ const instance: CurseForgeInstance = {
   pack: { loader: 'forge', loaderVersion: '47.4.28', files: [] },
   memoryMb: 6000,
   packCopies: [],
+  installForge: async () => {},
   readForgeProfile: async () => ({ versionJson: '{"id":"1.20.1-forge-47.4.28"}', installProfileJson: '{}' })
 }
 
@@ -48,6 +49,35 @@ describe('saveCurseForgeInstance', () => {
     // 47.4.3 is not the 47.4.30 already there, though the name starts the same.
     await saveCurseForgeInstance(app, { ...instance, pack: { ...instance.pack, loaderVersion: '47.4.3' } })
     expect((await read()).baseModLoader.name).toBe('forge-47.4.3')
+    await rm(root, { recursive: true })
+  })
+
+  it('installs Forge itself and leaves CurseForge no step, also in a profile already saved with them', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'curse-'))
+    await mkdir(join(root, 'Instances'), { recursive: true })
+    await writeFile(join(root, 'storage.json'), JSON.stringify({ 'minecraft-settings': JSON.stringify({ minecraftRoot: root }) }))
+    const installProfileJson = JSON.stringify({ processors: [{ sides: ['server'], args: ['{INSTALLER}'] }, { args: ['a'] }, { sides: ['client'], args: ['b'] }] })
+    const installed: string[] = []
+    const withServer = { ...instance, installForge: async (dir: string) => void installed.push(dir), readForgeProfile: async () => ({ versionJson: '{}', installProfileJson }) }
+    const path = join((await saveCurseForgeInstance(root, withServer))!, 'minecraftinstance.json')
+    const read = async () => JSON.parse(await readFile(path, 'utf8'))
+    const steps = async () => JSON.parse((await read()).baseModLoader.installProfileJson).processors.map((step: { args: string[] }) => step.args[0])
+    expect(await steps()).toEqual([])
+    expect(installed).toEqual([join(root, 'Install')])
+    const saved = await read()
+    await writeFile(path, JSON.stringify({ ...saved, baseModLoader: { ...saved.baseModLoader, installProfileJson } }))
+    // CurseForge launches from its own copy, not from the profile's file.
+    const cache = join(root, 'agent', 'GameInstances', 'MinecraftGameInstance.json')
+    await mkdir(join(root, 'agent', 'GameInstances'), { recursive: true })
+    const other = { installPath: join(root, 'Instances', 'outro'), baseModLoader: { installProfileJson } }
+    const previous = { ...saved, gameVersion: '1.19.2', baseModLoader: { ...saved.baseModLoader, installProfileJson } }
+    await writeFile(cache, JSON.stringify([other, previous, { ...saved, baseModLoader: { ...saved.baseModLoader, installProfileJson } }]))
+    await saveCurseForgeInstance(root, withServer)
+    expect(await steps()).toEqual([])
+    const [untouched, old, ours] = JSON.parse(await readFile(cache, 'utf8'))
+    expect(untouched).toEqual(other)
+    expect(old).toEqual(previous)
+    expect(JSON.parse(ours.baseModLoader.installProfileJson).processors).toEqual([])
     await rm(root, { recursive: true })
   })
 })

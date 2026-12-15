@@ -45,6 +45,10 @@ export class SessionController {
   constructor(private readonly deps: SessionControllerDeps) {}
 
   /** Also true while a session works in the background, such as resuming an unsent world. */
+  get isHostingLocally(): boolean {
+    return this.status.phase === 'hosting' || this.status.phase === 'starting'
+  }
+
   get isActive(): boolean {
     return isActivePhase(this.status.phase) || Boolean(this.session?.isBusy)
   }

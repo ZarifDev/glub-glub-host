@@ -315,6 +315,12 @@ export class WorldSync {
     })
     const commit = await this.push(files, SNAPSHOT_COMMIT_TITLE, state, signal)
     await this.saveState({ baseCommit: commit, hasUnsentChanges: true })
+    await this.dropStaging()
+  }
+
+  /** Staged copies serve one upload only: the next one stages again from scratch. */
+  private async dropStaging(): Promise<void> {
+    await rm(this.paths.staging, { recursive: true, force: true }).catch((error: unknown) => console.warn('Cópia de envio não apagada', error))
   }
 
   async pushFinal(signal: AbortSignal): Promise<void> {
@@ -329,6 +335,7 @@ export class WorldSync {
     await this.assertWorldClosed()
     const commit = await this.push(new Map([...live, ...staged]), FINAL_COMMIT_TITLE, state, signal)
     await this.saveState({ baseCommit: commit, hasUnsentChanges: false })
+    if (live.has(LEVEL_PATH)) await this.dropStaging()
   }
 
   /** Copied aside before being checked again, so a world opened meanwhile never goes up half written. */

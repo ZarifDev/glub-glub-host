@@ -12,8 +12,10 @@ import { LanWorld } from './lan-world'
 import { bringWorldHome, bringWorldTo, findLastPlayedGame, removeWorldLinks } from './lan-world-place'
 
 const attachCommands = vi.hoisted(() => [] as string[][])
+const attachJavas = vi.hoisted(() => [] as string[])
 vi.mock('node:child_process', () => ({
-  execFile: (_file: string, args: string[], _options: object, done: (error: null) => void) => {
+  execFile: (file: string, args: string[], _options: object, done: (error: null) => void) => {
+    attachJavas.push(file)
     attachCommands.push(args)
     done(null)
   }
@@ -46,7 +48,7 @@ describe('the socket the games talk to', () => {
   it('tells the config only to who knows the token, then passes lines both ways', async () => {
     const heard: string[] = []
     await writeFile(join(root, 'agente.jar'), 'jar')
-    const agent = await startLanAgent(join(root, 'agente.jar'), join(root, 'cache'))('config\tAmigos', (line) => heard.push(line))
+    const agent = await startLanAgent(join(root, 'agente.jar'), join(root, 'cache'), 'attacher')('config\tAmigos', (line) => heard.push(line))
     await agent.attachOpenGames()
     await agent.attachOpenGames()
     expect(attachCommands).toHaveLength(1)
@@ -64,6 +66,15 @@ describe('the socket the games talk to', () => {
     await expect.poll(() => received.join('')).toBe('config\tAmigos\nsave-off\n')
     game.write('game\tC:\\jogo\t\n')
     await expect.poll(() => agent.connectedGames()).toEqual(new Set([gameKey('C:\\jogo')]))
+    agent.close()
+  })
+
+  it('reaches a game whose Java cannot attach with the app\'s own', async () => {
+    await writeFile(join(root, 'agente.jar'), 'jar')
+    const agent = await startLanAgent(join(root, 'agente.jar'), join(root, 'cache'), 'C:\\app\\attacher\\bin\\java.exe')('config', () => {})
+    attachJavas.length = 0
+    await agent.attachOpenGames()
+    expect(attachJavas).toEqual(['C:\\app\\attacher\\bin\\java.exe'])
     agent.close()
   })
 })
@@ -216,7 +227,12 @@ describe('LanWorld', () => {
     }
     let running: string[] = []
     let connected: string[] = []
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, startAgent: fakeAgent(() => connected).start, findOpenGames: async () => running }, () => {})
+    let reached: string[] = []
+    const findOpenGames = async (dirs: string[] = []) => {
+      reached = dirs
+      return running
+    }
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, startAgent: fakeAgent(() => connected).start, findOpenGames }, () => {})
     // Without the agent in a game, opening the world would give the host another character.
     expect(await readdir(join(first, 'saves')).catch(() => [])).toEqual([])
     connected = [first]
@@ -225,6 +241,8 @@ describe('LanWorld', () => {
     connected = [first, later]
     await expect.poll(async () => readdir(join(later, 'saves')).catch(() => []), { timeout: 10_000 }).toEqual(['Amigos'])
     expect(await readdir(join(first, 'saves'))).toEqual([])
+    // A launcher may not tell the game's folder: the app hears it from the agent.
+    expect(reached).toContain(gameKey(later))
     await world.stop()
     expect(await readdir(join(later, 'saves'))).toEqual([])
   }, 20_000)

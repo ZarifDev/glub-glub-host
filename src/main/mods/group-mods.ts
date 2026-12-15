@@ -1,5 +1,5 @@
 import { totalmem } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { WorldRepo, ModPack } from '../../shared/contract'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { readGroupSettings } from '../group/group-settings'
@@ -19,13 +19,14 @@ import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
 import { sharePlayerSettings } from './player-settings'
 import { unifyServerData } from './server-data'
+import { shareJarStorage } from './shared-jars'
 import { shareMarks } from './shared-marks'
 import { listedNameOf } from '../session/minecraft/server-list'
 import { removeLanFiles } from '../session/lan/lan-world'
 import { removeWorldLinks } from '../session/lan/lan-world-place'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
-import { installClientLoader, loaderVersionId, readForgeProfile } from './mod-loader'
+import { installClientLoader, installForgeSilently, loaderVersionId, readForgeProfile } from './mod-loader'
 import { saveCurseForgeInstance } from './curseforge-instance'
 import { prismInstanceId, savePrismInstance } from './prism-instance'
 
@@ -58,6 +59,7 @@ export interface ModsRun {
 /** Leaves this PC ready to play the group: game folder, mods, loader, launcher profile and Prism instance. */
 export class GroupMods {
   private hasOpenedInstaller = false
+  private isSharingJars = false
   private preparedPack?: ModPack
   private lanDirs: string[] = []
   private ownGameDirs: string[] = []
@@ -69,15 +71,21 @@ export class GroupMods {
     return this.lanDirs
   }
 
-  /** Running games that can use the group's world, including one opened from an unusual folder after `prepare`. */
-  async findOpenGames(): Promise<string[]> {
+  /**
+   * Running games that can use the group's world, including one opened from an unusual folder after `prepare`.
+   * `reachedDirs` are folders of games already reached, which their process may not tell.
+   */
+  async findOpenGames(reachedDirs: string[] = []): Promise<string[]> {
     if (!this.preparedPack) return []
     const record = join(dirname(syncPathsFor(this.deps.serverDir).game), GAME_FOLDERS_RECORD)
     // Writes the folder down, so the server list and the next preparation know it too.
     await listRunningGameFolders(record, WAITING_LOOKUP_INTERVAL_MS)
     // Of the app's folders only this group's count: another group's has its own world.
     const own = new Set(this.ownGameDirs.map((dir) => dir.toLowerCase()))
-    const open = (await listOpenGames()).flatMap(({ dir }) => (dir && (own.has(dir.toLowerCase()) || !dir.toLowerCase().includes(APP_FOLDER_MARK)) ? [dir] : []))
+    const listed = (await listOpenGames()).flatMap(({ dir }) => (dir ? [dir] : []))
+    const known = new Set(listed.map((dir) => resolve(dir).toLowerCase()))
+    const unlisted = reachedDirs.filter((dir) => !known.has(resolve(dir).toLowerCase()))
+    const open = [...listed, ...unlisted].filter((dir) => own.has(dir.toLowerCase()) || !dir.toLowerCase().includes(APP_FOLDER_MARK))
     return this.findReadyGames(this.preparedPack, open)
   }
 
@@ -127,6 +135,22 @@ export class GroupMods {
     } catch (error) {
       console.warn('Ajustes de jogo não copiados entre os launchers', error)
     }
+  }
+
+  /**
+   * Joins identical jars in the background: the first pass reads every jar, which must not hold up the server. One
+   * pass at a time; one cut short leaves nothing the next does not clear. Only the app's own folders: a player's
+   * launcher may write its jars in place, which would reach the others.
+   */
+  private shareJars(pack: ModPack, updatedDirs: string[]): void {
+    if (this.isSharingJars) return
+    this.isSharingJars = true
+    const own = updatedDirs
+    const run = async (): Promise<void> => {
+      if (await isAnyGameRunning()) return
+      await shareJarStorage(pack.files, own, isAnyGameRunning).catch((error: unknown) => console.warn('Mods repetidos não juntados', error))
+    }
+    void run().catch((error) => console.warn('Mods mantidos separados', error)).finally(() => (this.isSharingJars = false))
   }
 
   private async readMembers(): Promise<PlayerProfile[]> {
@@ -199,7 +223,11 @@ export class GroupMods {
         memoryMb,
         packCopies: copies.gameDirs,
         // Reading the Forge installer needs no Java.
-        readForgeProfile: () => readForgeProfile({ pack, minecraftVersion, javaExecutable: '', onProgress, signal: AbortSignal.any([signal, AbortSignal.timeout(FORGE_PROFILE_TIMEOUT_MS)]) })
+        readForgeProfile: () => readForgeProfile({ pack, minecraftVersion, javaExecutable: '', onProgress, signal: AbortSignal.any([signal, AbortSignal.timeout(FORGE_PROFILE_TIMEOUT_MS)]) }),
+        installForge: (folder) =>
+          installForgeSilently({ pack, minecraftVersion, javaExecutable: '', onProgress, signal }, folder, async () =>
+            ensureJava((await fetchServerRelease(minecraftVersion, signal)).javaMajorVersion, onProgress, signal)
+          )
       })
       if (curseForgeGame) {
         gameDirs.push(curseForgeGame)
@@ -219,6 +247,7 @@ export class GroupMods {
     // A shortcut left by a power cut would open the world with no app looking after it.
     await removeWorldLinks(await worldLocation.resolveWorldDir(repo), gameDirs)
     await this.shareSettings(gameDirs)
+    this.shareJars(pack, updatedDirs.filter((dir) => dir === game || dir === prismGame || dir === curseForgeGame))
     // Without the official launcher there is nothing left to install into.
     if (!hasOfficialLauncher) return
     const { javaMajorVersion } = await fetchServerRelease(minecraftVersion, signal)

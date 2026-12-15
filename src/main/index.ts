@@ -15,7 +15,9 @@ import { notifyModsChanged } from './app/mods-notifier'
 import { createJoinNotifier } from './app/join-notifier'
 import { guardClose } from './app/close-guard'
 import { watchConnectivity } from './app/connectivity-watch'
-import { writeConsoleToFile } from './app/file-log'
+import { getLogsDir, writeConsoleToFile } from './app/file-log'
+import { cleanApp } from './app/app-cleanup'
+import { readRuntimeNeeds } from './app/runtime-needs'
 import { applyLoginItem, isLoginLaunch } from './app/login-item'
 import { syncAllGroupsOnce } from './app/login-sync'
 import { ensureFirewallRules } from './app/firewall'
@@ -36,8 +38,8 @@ import { hasUnsentWorld, resetSyncState } from './sync/sync-state'
 import { syncPathsFor } from './sync/sync-paths'
 import { findRadminIp, waitForRadminIp } from './setup/radmin'
 import { radminNetworks } from './setup/radmin-network'
-import { removeRelayMod } from './setup/relay-mod'
-import { startLanAgent } from './session/lan/lan-agent'
+import { RELAY_MOD_FILE, removeRelayMod } from './setup/relay-mod'
+import { lanAgentCopyName, startLanAgent } from './session/lan/lan-agent'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
@@ -55,8 +57,17 @@ import { MODS_FOLDER } from './mods/pack-folders'
 
 const APP_ID = 'com.glubglubhost.app'
 const LAN_AGENT_JAR = 'glub-lan-agent.jar'
+// The app's own Java with jdk.attach, for games whose Java cannot attach.
+const LAN_ATTACHER = 'lan-attacher'
+const lanAgentDir = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build-agent')
 const GROUP_SETTINGS_REFRESH_MS = 10 * MS_PER_MINUTE
 const PENDING_MODS_RETRY_MS = MS_PER_MINUTE / 2
+// Looked at often, done seldom: only a moment with nothing going on is used.
+const CLEANUP_CHECK_MS = 30 * MS_PER_MINUTE
+const CLEANUP_INTERVAL_MS = 6 * 60 * MS_PER_MINUTE
+const CLEANUP_READ_TIMEOUT_MS = MS_PER_MINUTE
+// As in app-update.yml, which electron-builder names after the package.
+const UPDATER_CACHE_FOLDER = 'glub-glub-host-updater'
 
 async function moveServerDir(from: WorldRepo, to: WorldRepo): Promise<void> {
   const source = getServerDir(from)
@@ -130,8 +141,8 @@ function startApp(): void {
         prepareMods: (run) => mods.prepare(run),
         findMissingMods: (playerName, runDir) => findMissingMods(getServerDir(group), playerName, runDir),
         readGameDirs: () => mods.gameDirs,
-        findOpenGames: () => mods.findOpenGames(),
-        startLanAgent: startLanAgent(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build-agent'), LAN_AGENT_JAR), join(app.getPath('userData'), 'runtime')),
+        findOpenGames: (reachedDirs) => mods.findOpenGames(reachedDirs),
+        startLanAgent: startLanAgent(join(lanAgentDir, LAN_AGENT_JAR), join(app.getPath('userData'), 'runtime'), join(lanAgentDir, LAN_ATTACHER, 'bin', 'java.exe')),
         readMemberNicks: async () => (await readMemberProfiles(group, credentials)).map(({ nick }) => nick),
         removeRelayMod: () => removeRelayMod(getServerDir(group)),
         repo: group,
@@ -263,6 +274,7 @@ function startApp(): void {
     window.webContents.on('did-finish-load', () => events.replay())
     window.on('focus', () => autoUpdate.checkOnFocus())
     guardClose(window, {
+      isHosting: () => sessions.isHostingLocally,
       // A friend's game may be coming through the app, so closing the window only hides it then too.
       isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame,
       keepsRunningInBackground: () => isBackgroundSyncOn,
@@ -290,9 +302,56 @@ function startApp(): void {
       if (await groups.sendPendingMods()) sessions.wakeSync()
     }
     setInterval(() => void sendPendingMods().catch((error: unknown) => console.warn('Mods pendentes não enviados', error)), PENDING_MODS_RETRY_MS)
+    setInterval(() => void cleanWhenIdle(), CLEANUP_CHECK_MS)
     // A role the owner gives shows up without reopening the app.
     setInterval(() => void refreshSettings(), GROUP_SETTINGS_REFRESH_MS)
     await refreshSettings()
+  }
+
+  let isCleaning = false
+  let cleanedAt = 0
+  const isBusyForCleanup = (): boolean =>
+    sessions.isActive || sessions.isCarryingGame || sessions.isJoinedThroughApp || groups.isJoining || groups.isPublishingMods || isAnsweringScreen()
+
+  /** What the app made and no longer needs goes, in the background and only while nothing is going on. */
+  async function cleanWhenIdle(): Promise<void> {
+    if (isCleaning || Date.now() - cleanedAt < CLEANUP_INTERVAL_MS || isBusyForCleanup()) return
+    isCleaning = true
+    try {
+      if (await isAnyGameRunning()) return
+      const profile = await profiles.load()
+      const credentials = await loginFlow.loadCredentials()
+      const needs = credentials ? await readRuntimeNeeds(profile.groups, credentials, AbortSignal.timeout(CLEANUP_READ_TIMEOUT_MS)) : undefined
+      const owned = await Promise.all(
+        profile.groups.map(async (group) => {
+          const serverDir = getServerDir(group)
+          const paths = syncPathsFor(serverDir)
+          const launcherDirs = [await findPrismGameDir(prismDir, group), await findCurseForgeGameDir(curseForgeDir, group)].filter((dir): dir is string => Boolean(dir))
+          return { serverDir, paths, launcherDirs }
+        })
+      )
+      if (await isAnyGameRunning()) return
+      const removed = await cleanApp({
+        runtimeDir: getRuntimeDir(),
+        needs,
+        lanAgentCopy: await lanAgentCopyName(join(lanAgentDir, LAN_AGENT_JAR)).catch(() => undefined),
+        relayModFile: RELAY_MOD_FILE,
+        updater: app.isPackaged && !autoUpdate.isWorking ? { dir: join(process.env['LOCALAPPDATA'] ?? join(app.getPath('home'), 'AppData', 'Local'), UPDATER_CACHE_FOLDER), appVersion: app.getVersion() } : undefined,
+        logsDir: getLogsDir(),
+        userDataDir: app.getPath('userData'),
+        modsDirs: owned.flatMap(({ serverDir, paths, launcherDirs }) => [serverDir, paths.game, ...launcherDirs].map((dir) => join(dir, MODS_FOLDER))),
+        stateDirs: owned.map(({ paths }) => dirname(paths.game)),
+        gameDirs: owned.flatMap(({ paths, launcherDirs }) => [paths.game, ...launcherDirs]),
+        tempDir: app.getPath('temp'),
+        isBusy: () => isBusyForCleanup() || autoUpdate.isWorking
+      })
+      cleanedAt = Date.now()
+      if (removed.length > 0) console.log('Sobras do app apagadas', removed)
+    } catch (error) {
+      console.warn('Limpeza das sobras do app interrompida', error)
+    } finally {
+      isCleaning = false
+    }
   }
 
   /** The name the game uses wins over a typed one, so the skin and the in-game marks match. */

@@ -88,7 +88,7 @@ export interface PlaySessionDeps {
   removeRelayMod(): Promise<boolean>
   /** Game folders holding the group's mods, known once the mods were prepared. */
   readGameDirs(): string[]
-  findOpenGames?(): Promise<string[]>
+  findOpenGames?(reachedDirs?: string[]): Promise<string[]>
   startLanAgent: StartLanAgent
   ensureRuntime(
     settings: GroupSettings,

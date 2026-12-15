@@ -32,6 +32,11 @@ export class AutoUpdate {
 
   constructor(private readonly deps: AutoUpdateDeps) {}
 
+  /** Downloading or waiting to install: its cache is in use. */
+  get isWorking(): boolean {
+    return this.state.phase !== 'none'
+  }
+
   start(): void {
     this.deps.publish(this.state)
     if (!app.isPackaged) return

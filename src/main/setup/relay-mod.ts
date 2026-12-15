@@ -15,6 +15,10 @@ const RELAY_MOD = {
   sha1: '64beea3eefd083e7b2b90e8c295cdd2071a40e84'
 }
 const RELAY_MOD_NAME = /^e4mc/i
+export const RELAY_MOD_FILE = RELAY_MOD.fileName
+
+export const canUseRelayMod = (pack: ModPack, minecraftVersion: string): boolean =>
+  pack.loader === RELAY_MOD.loader && minecraftVersion === RELAY_MOD.minecraftVersion
 
 export async function addRelayMod(
   pack: ModPack,
@@ -23,7 +27,7 @@ export async function addRelayMod(
   onProgress: ProgressListener,
   signal: AbortSignal
 ): Promise<void> {
-  if (pack.loader !== RELAY_MOD.loader || minecraftVersion !== RELAY_MOD.minecraftVersion) return
+  if (!canUseRelayMod(pack, minecraftVersion)) return
   // A pack that already brings it would load the mod twice.
   if (pack.files.some((file) => RELAY_MOD_NAME.test(file.name))) return
   const cached = join(getRuntimeDir(), RELAY_MOD.fileName)

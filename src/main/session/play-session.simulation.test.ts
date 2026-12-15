@@ -718,3 +718,22 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
     expect(github.violations).toEqual([])
   })
 })
+
+describe('stopping and quitting while another PC hosts', { timeout: 60_000 }, () => {
+  it.each(['server', 'lan'] as const)('never touches the %s of the one who hosts', async (mode) => {
+    const ana = await setUpPc('ana', true)
+    const bia = await setUpPc('bia')
+    if (mode === 'lan') await hostLan(ana)
+    else await hostServer(ana)
+    await bia.play('server')
+    await vi.waitFor(() => expect(bia.status().phase).toBe('remote-host'))
+
+    // What "Parar e sair" in the tray runs.
+    await bia.session.shutdown()
+
+    expect(ana.status().phase).toBe('hosting')
+    expect(github.lock()).toMatchObject({ login: 'ana' })
+    expect(world.servers.every((server) => !server.commands.includes('stop'))).toBe(true)
+    expect(github.violations).toEqual([])
+  })
+})

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm } from 'node:fs/promises'
+import { makeWorkFolder } from '../storage/work-folder'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { ModLoader } from '../../shared/contract'
@@ -39,7 +39,7 @@ function embeddedPaths(list: string): string[] {
 
 async function readEmbeddedIds(jarPath: string, loader: ModLoader, paths: string[]): Promise<string[]> {
   if (paths.length === 0) return []
-  const workDir = await mkdtemp(join(tmpdir(), 'glub-glub-jar-'))
+  const workDir = await makeWorkFolder('jar')
   try {
     await execFileAsync(WINDOWS_TAR, ['-xf', jarPath, '-C', workDir, ...paths.map(asLiteralPattern)], { windowsHide: true })
     const nested = await Promise.all(paths.map((path) => readJar(join(workDir, path), loader)))
