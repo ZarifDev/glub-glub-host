@@ -113,6 +113,26 @@ const report = (name: string, friends: Friend[]) =>
   process.stdout.write(`MEDIDA ${name}: ${friends.map((friend) => `${felt(friend).typical}/${felt(friend).worst}`).join(' ')} ms (tipico/pior)\n`)
 
 describe('what the player feels', { timeout: 60_000 }, () => {
+  it('shares upload during simultaneous bursts without replaying terrain that is still arriving', async () => {
+    const sharedUploadBytesPerMs = 2400
+    const friends = await evening(3, sharedUploadBytesPerMs)
+    await pause(900)
+    const burstBytes = 128 * 1024
+    const burstIntervalMs = 210
+    const bursts = 12
+    for (let index = 0; index < bursts; index++) {
+      friends.forEach((friend) => friend.send(burstBytes))
+      await pause(burstIntervalMs)
+    }
+    await vi.waitFor(() => friends.forEach(({ state }) => expect(state.heard).toBe(state.sent)), { timeout: 10_000 })
+    const sent = friends.reduce((total, friend) => total + friend.state.sent, 0)
+    const tunnel = friends.reduce((total, friend) => total + friend.tunnel.downloadBytes(), 0)
+    const worst = Math.max(...friends.flatMap(({ state }) => state.delays))
+    process.stdout.write(`MEDIDA rajadas: ${sent} bytes, ${tunnel} pelo túnel, pior ${worst} ms\n`)
+    friends.forEach((friend) => expect(friend.matches()).toBe(true))
+    expect(tunnel).toBeLessThan(sent / 4)
+  })
+
   it('avoids duplicating terrain over a healthy connection and survives silent loss', async () => {
     const sharedUploadBytesPerMs = 3000
     const friends = await evening(3, sharedUploadBytesPerMs)

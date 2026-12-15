@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /**
  * Loaded by the app into the player's running game, with no mod: opens the group's world to LAN and obeys the
@@ -51,8 +52,8 @@ public class GlubLanAgent {
   private volatile Object server;
   private Executor client;
   // Owned by the game thread, including when the app reconnects to the same game.
-  private static Runnable restoreView;
-  private static Object viewOwner;
+  private static Action restoreView;
+  private static GlubLanAgent viewOwner;
   private boolean isGroupWorld;
   private boolean isUnknownGame;
   private boolean hasTriedToShare;
@@ -233,14 +234,33 @@ public class GlubLanAgent {
       // View, unlike simulation, is copied from the host every tick.
       restorePreviousView();
       Object option = call(field(minecraft, "f_91066_"), "m_231984_");
-      Object previous = call(option, "m_231551_");
-      if (Integer.valueOf(view).equals(previous)) return;
+      restoreView = useGroupView(option, view);
       viewOwner = this;
-      restoreView = () -> attempt(() -> {
-        if (Integer.valueOf(view).equals(call(option, "m_231551_"))) call(option, "m_231514_", previous);
-      });
-      call(option, "m_231514_", view);
     }));
+  }
+
+  static Action useGroupView(Object option, Integer view) throws Exception {
+    Object previous = call(option, "m_231551_");
+    if (view.equals(previous)) return null;
+    // Options.save can run before a crash. Protect the value it encodes before changing the live view.
+    Field codec = find(option.getClass(), "f_231477_");
+    Object original = codec.get(option);
+    Function<Object, Object> personalView = value -> view.equals(value) ? previous : value;
+    Object guarded = call(original, "xmap", Function.identity(), personalView);
+    Action restore = () -> {
+      if (view.equals(call(option, "m_231551_"))) call(option, "m_231514_", previous);
+      if (codec.get(option) == guarded) codec.set(option, original);
+    };
+    codec.set(option, guarded);
+    boolean applied = false;
+    try {
+      if (call(option, "m_231554_") != guarded) throw new IllegalStateException("A visão pessoal não pôde ser protegida");
+      call(option, "m_231514_", view);
+      applied = true;
+      return restore;
+    } finally {
+      if (!applied) restore.run();
+    }
   }
 
   private void releaseView() {
@@ -252,7 +272,7 @@ public class GlubLanAgent {
   }
 
   private static void restorePreviousView() {
-    if (restoreView != null) restoreView.run();
+    if (restoreView != null) viewOwner.attempt(restoreView);
     restoreView = null;
     viewOwner = null;
   }
@@ -307,7 +327,7 @@ public class GlubLanAgent {
     throw new NoSuchMethodException(method);
   }
 
-  private interface Action {
+  interface Action {
     void run() throws Exception;
   }
 

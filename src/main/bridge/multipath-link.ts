@@ -12,8 +12,11 @@ const HEARTBEAT_MS = 1_000
 // A receipt sent at once goes out just ahead of the reply, and a relay then holds the reply behind it.
 const RECEIPT_DELAY_MS = 200
 const BULK_BYTES = 16 * 1024
-const DIRECT_RECEIPT_WAIT_MS = 180
-const RETRY_DIRECT_MS = 5_000
+const INITIAL_RECEIPT_WAIT_MS = 260
+const MAX_RECEIPT_WAIT_MS = 400
+const RECEIPT_MARGIN_MS = 120
+const WAIT_DECAY = 0.95
+const RETRY_DIRECT_MS = 1_000
 // A network can stop carrying a connection without ever closing it.
 const SILENT_PATH_MS = 3_500
 // No side sends more than one read of a socket at once; a longer frame is not from the bridge.
@@ -63,6 +66,8 @@ export class MultipathLink {
   private lastReceipt = 0
   private fallback?: NodeJS.Timeout
   private raceUntil = 0
+  private receiptWait = INITIAL_RECEIPT_WAIT_MS
+  private progressedAt = 0
   private beatAt = Date.now()
   private readonly heartbeat: NodeJS.Timeout
 
@@ -83,7 +88,7 @@ export class MultipathLink {
     let pending: Buffer = Buffer.alloc(0)
     const read = (bytes: Buffer): void => {
       state.heardAt = Date.now()
-      pending = Buffer.concat([pending, bytes])
+      pending = pending.length ? Buffer.concat([pending, bytes]) : bytes
       while (pending.length >= HEADER_BYTES) {
         const length = pending.readUInt32BE(LENGTH_AT)
         if (length > MAX_FRAME_BYTES) return void path.destroy()
@@ -126,11 +131,17 @@ export class MultipathLink {
 
   private waitForDirect(): boolean {
     if (this.isEnding || this.sent - this.confirmed < BULK_BYTES || Date.now() < this.raceUntil) return false
-    const directReady = [...this.paths].some(([stream, state]) => !state.isTunnel && !stream.destroyed && state.next !== undefined)
-    if (!directReady) return false
-    const remaining = this.unconfirmed[0].queuedAt + DIRECT_RECEIPT_WAIT_MS - Date.now()
+    let lastDirectActivity = 0
+    for (const [stream, state] of this.paths) {
+      if (!state.isTunnel && !stream.destroyed && state.next !== undefined) lastDirectActivity = Math.max(lastDirectActivity, state.heardAt)
+    }
+    if (!lastDirectActivity) return false
+    const started = this.unconfirmed[0].queuedAt
+    // A burst can take longer than one round trip on a shared upload. Bound the extension even if receipts trickle in.
+    const deadline = Math.max(started + this.receiptWait, this.progressedAt + RECEIPT_MARGIN_MS)
+    const remaining = Math.min(deadline, started + MAX_RECEIPT_WAIT_MS) - Date.now()
     if (remaining <= 0) {
-      this.raceUntil = Date.now() + RETRY_DIRECT_MS
+      if (lastDirectActivity < started) this.raceUntil = Date.now() + RETRY_DIRECT_MS
       return false
     }
     this.fallback ??= setTimeout(() => {
@@ -212,13 +223,21 @@ export class MultipathLink {
   private confirm(path: Duplex, position: number): void {
     // The peer holds what was never sent here: it belongs to a host that opened again, and cannot resume.
     if (position > this.sent) return this.close()
-    this.confirmed = Math.max(this.confirmed, position)
+    const state = this.paths.get(path)
+    if (!state) return
+    if (position > this.confirmed) {
+      this.progressedAt = Date.now()
+      const outstanding = this.sent - this.confirmed
+      if (outstanding >= BULK_BYTES && position === this.sent && this.progressedAt >= this.raceUntil && !state.isTunnel) {
+        const elapsed = this.progressedAt - this.unconfirmed[0].queuedAt
+        this.receiptWait = Math.min(MAX_RECEIPT_WAIT_MS, Math.max(elapsed + RECEIPT_MARGIN_MS, this.receiptWait * WAIT_DECAY))
+      }
+      this.confirmed = position
+    }
     while (this.unconfirmed.length > 0 && this.unconfirmed[0].position + this.unconfirmed[0].bytes.length <= this.confirmed) {
       this.unconfirmed.shift()
     }
     if (this.sent - this.confirmed <= MAX_UNCONFIRMED_BYTES && this.local.isPaused()) this.local.resume()
-    const state = this.paths.get(path)
-    if (!state) return
     state.next ??= position
     this.pump(path, state)
   }
