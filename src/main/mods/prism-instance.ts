@@ -31,10 +31,16 @@ export interface PrismInstance {
 /** Also the group's key in the official launcher. */
 export const prismInstanceId = ({ owner, name }: WorldRepo): string => `glub-glub-${owner}-${name}`.toLowerCase()
 
+async function instanceGameDir(folder: string): Promise<string> {
+  const standard = join(folder, INSTANCE_GAME_FOLDER)
+  const hidden = join(folder, '.minecraft')
+  return !(await pathExists(standard)) && (await pathExists(hidden)) ? hidden : standard
+}
+
 /** The group's game folder in Prism, only once the instance exists. */
 export async function findPrismGameDir(prismDir: string, repo: WorldRepo): Promise<string | undefined> {
   const instances = await findInstancesFolder(prismDir)
-  const gameDir = instances && join(instances, prismInstanceId(repo), INSTANCE_GAME_FOLDER)
+  const gameDir = instances && await instanceGameDir(join(instances, prismInstanceId(repo)))
   return gameDir && (await pathExists(gameDir)) ? gameDir : undefined
 }
 
@@ -62,7 +68,7 @@ export async function savePrismInstance(prismDir: string, instance: PrismInstanc
   const instances = await findInstancesFolder(prismDir)
   if (!instances) return undefined
   const folder = join(instances, instance.id)
-  const gameDir = join(folder, INSTANCE_GAME_FOLDER)
+  const gameDir = await instanceGameDir(folder)
   await mkdir(gameDir, { recursive: true })
   const { name, minecraftVersion, pack, memoryMb } = instance
   const versionsPath = join(folder, INSTANCE_VERSIONS_FILE)

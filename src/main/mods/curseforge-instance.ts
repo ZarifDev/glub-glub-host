@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { ModPack, WorldRepo } from '../../shared/contract'
 import { pathExists, readJsonIfExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 import { moveFolder } from '../world/move-folder'
@@ -74,10 +74,11 @@ export async function findCurseForgeInstances(curseForgeDir: string): Promise<st
   if (!storage) return undefined
   const settings = storage[MINECRAFT_SETTINGS_KEY]
   // Nothing chosen yet: CurseForge uses its usual folder.
-  if (typeof settings !== 'string') return join(homedir(), DEFAULT_MINECRAFT_ROOT, INSTANCES_FOLDER)
+  if (settings == null) return join(homedir(), DEFAULT_MINECRAFT_ROOT, INSTANCES_FOLDER)
   try {
-    const { minecraftRoot } = JSON.parse(settings) as { minecraftRoot?: string }
-    return minecraftRoot ? join(minecraftRoot, INSTANCES_FOLDER) : undefined
+    const config = typeof settings === 'string' ? JSON.parse(settings) : settings
+    const root = config?.minecraftRoot
+    return typeof root === 'string' && isAbsolute(root) ? join(root, INSTANCES_FOLDER) : undefined
   } catch (error) {
     console.warn('Pasta do CurseForge não lida', error)
     return undefined
@@ -141,7 +142,7 @@ function withoutInstallSteps(block: LoaderBlock): LoaderBlock {
     console.warn('Perfil de instalação do Forge não lido', error)
     return block
   }
-  if (!profile.processors?.length) return block
+  if (!Array.isArray(profile?.processors) || !profile.processors.length) return block
   return { ...block, installProfileJson: JSON.stringify({ ...profile, processors: [] }) }
 }
 

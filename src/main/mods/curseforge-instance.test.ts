@@ -18,6 +18,25 @@ const instance: CurseForgeInstance = {
 }
 
 describe('saveCurseForgeInstance', () => {
+  it('uses the configured root for both the instance and Forge, preserving the profile if install fails', async () => {
+    const app = await mkdtemp(join(tmpdir(), 'cf-'))
+    try {
+      const root = join(app, 'Meus jogos', 'Instalação')
+      await mkdir(join(root, 'Instances'), { recursive: true })
+      await writeFile(join(app, 'storage.json'), JSON.stringify({ 'minecraft-settings': { minecraftRoot: root } }))
+      const installed: string[] = []
+      const folder = await saveCurseForgeInstance(app, { ...instance, installForge: async dir => void installed.push(dir) })
+      expect(folder).toBe(join(root, 'Instances', instance.id))
+      expect(installed).toEqual([join(root, 'Install')])
+      const file = join(folder!, 'minecraftinstance.json')
+      const before = await readFile(file, 'utf8')
+      await expect(saveCurseForgeInstance(app, { ...instance, installForge: async () => { throw new Error('offline') } })).rejects.toThrow('offline')
+      expect(await readFile(file, 'utf8')).toBe(before)
+    } finally {
+      await rm(app, { recursive: true })
+    }
+  })
+
   it('creates the profile where CurseForge keeps them, then only follows the loader', async () => {
     const root = await mkdtemp(join(tmpdir(), 'curse-'))
     const [app, moved] = [join(root, 'app'), join(root, 'jogos')]

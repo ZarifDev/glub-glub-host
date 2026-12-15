@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { saveLauncherProfile } from './launcher-profile'
 import { listLauncherModFolders } from './local-mod-finder'
 
 describe('listLauncherModFolders', () => {
@@ -28,4 +29,20 @@ describe('listLauncherModFolders', () => {
     for (const folder of [...instances.slice(0, 4), join(instances[4], 'minecraft'), custom]) expect(folders).toContain(join(folder, 'mods'))
     await rm(home, { recursive: true })
   })
+})
+
+it.each(['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'])('updates only the group in %s', async file => {
+  const root = await mkdtemp(join(tmpdir(), 'launcher-'))
+  try {
+    const path = join(root, file)
+    const personal = { name: 'Meu perfil', lastVersionId: 'latest-release' }
+    await writeFile(path, JSON.stringify({ profiles: { personal, group: { javaArgs: '-Xmx5G' } } }))
+    const gameDir = join(root, 'Meus jogos', 'Grupo')
+    await saveLauncherProfile(root, { key: 'group', name: 'Grupo', gameDir, lastVersionId: '1.20.1-forge-47.4.20', javaArgs: '' })
+    const { profiles } = JSON.parse(await readFile(path, 'utf8'))
+    expect(profiles.personal).toEqual(personal)
+    expect(profiles.group).toMatchObject({ gameDir, lastVersionId: '1.20.1-forge-47.4.20', javaArgs: '-Xmx5G' })
+  } finally {
+    await rm(root, { recursive: true })
+  }
 })
