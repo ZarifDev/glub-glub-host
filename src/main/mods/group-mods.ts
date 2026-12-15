@@ -21,7 +21,7 @@ import { sharePlayerSettings } from './player-settings'
 import { unifyServerData } from './server-data'
 import { listedNameOf } from '../session/minecraft/server-list'
 import { removeLanFiles } from '../session/lan/lan-world'
-import { removeWorldLinks } from '../session/lan/lan-world-links'
+import { removeWorldLinks } from '../session/lan/lan-world-place'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
 import { saveLauncherProfile } from './launcher-profile'
 import { installClientLoader, loaderVersionId, readForgeProfile } from './mod-loader'
@@ -68,15 +68,16 @@ export class GroupMods {
     return this.lanDirs
   }
 
-  /** Games that can use the group's world now, including one opened from an unusual folder after `prepare`. */
+  /** Running games that can use the group's world, including one opened from an unusual folder after `prepare`. */
   async findOpenGames(): Promise<string[]> {
     if (!this.preparedPack) return []
     const record = join(dirname(syncPathsFor(this.deps.serverDir).game), GAME_FOLDERS_RECORD)
     // Writes the folder down, so the server list and the next preparation know it too.
     await listRunningGameFolders(record, WAITING_LOOKUP_INTERVAL_MS)
-    const open = (await listOpenGames()).flatMap(({ dir }) => (dir && !dir.toLowerCase().includes(APP_FOLDER_MARK) ? [dir] : []))
-    // This group's own games too: one left out for holding old mods is welcome once reopened.
-    return this.findReadyGames(this.preparedPack, [...this.ownGameDirs, ...open])
+    // Of the app's folders only this group's count: another group's has its own world.
+    const own = new Set(this.ownGameDirs.map((dir) => dir.toLowerCase()))
+    const open = (await listOpenGames()).flatMap(({ dir }) => (dir && (own.has(dir.toLowerCase()) || !dir.toLowerCase().includes(APP_FOLDER_MARK)) ? [dir] : []))
+    return this.findReadyGames(this.preparedPack, open)
   }
 
   private async findReadyGames(pack: ModPack, gameDirs: string[]): Promise<string[]> {

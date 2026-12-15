@@ -21,6 +21,7 @@ import { writeFileAtomic } from '../storage/stored-file'
 import { moveSingleplayerPlayer, readSharedPlayerChanges } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
 import { isWorldOpen } from '../world/world-lock'
+import { bringWorldHome } from '../session/lan/lan-world-place'
 import { saveConflictCopy } from './conflict-copy'
 import { HashCache } from './hash-cache'
 import type { LocalFile, LocalFiles } from './local-files'
@@ -244,6 +245,8 @@ export class WorldSync {
   /** Reads the remote tree only when the branch moved or there is no local world, so a quiet check costs one 304. */
   async inspect(signal: AbortSignal): Promise<WorldInspection> {
     const { client } = this.deps
+    // A world lent to a game by a session cut short comes home before anything reads or replaces it.
+    await bringWorldHome(await this.deps.resolveWorldDir())
     await this.repairDamaged(signal)
     const state = await this.readState()
     const head = await readBranchHead(client, WORLD_BRANCH, signal)

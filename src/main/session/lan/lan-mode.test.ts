@@ -1,14 +1,16 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, rmdir, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { listLayoutFiles } from '../../sync/world-layout'
+import { backupWorld } from '../../sync/world-backup'
 import { offlineUuid } from '../../world/carry-player-data'
 import { parseGameLine } from './lan-log'
 import { LAN_CONFIG_PATH, LAN_SCRIPT } from './lan-script'
 import { LanWorld } from './lan-world'
-import { linkWorld, removeWorldLinks, unlinkWorld } from './lan-world-links'
+import { bringWorldHome, bringWorldTo, findLastPlayedGame, removeWorldLinks } from './lan-world-place'
 
 const NICK = 'Tetrizs'
 const ACCOUNT = 'affc3b7e-4bf8-404a-bcc5-3c180e995833'
@@ -89,59 +91,116 @@ describe('host identity', () => {
   })
 })
 
-describe('linkWorld', () => {
-  it('shows the world in another game and takes it away without touching it', async () => {
-    const world = join(root, 'home', 'saves', 'Amigos')
-    const other = join(root, 'other')
-    await mkdir(world, { recursive: true })
-    await writeFile(join(world, 'level.dat'), 'mundo')
-    const links = await linkWorld(world, [join(root, 'home'), other])
-    expect(await readFile(join(other, 'saves', 'Amigos', 'level.dat'), 'utf8')).toBe('mundo')
-    expect(await linkWorld(world, [other])).toEqual(links)
-    await unlinkWorld(links)
-    expect(await readdir(join(other, 'saves'))).toEqual([])
-    expect(await readFile(join(world, 'level.dat'), 'utf8')).toBe('mundo')
-  })
-
-  it('takes an old copy of the group world out of the list, keeping it', async () => {
-    const world = join(root, 'home', 'saves', 'Amigos')
-    const old = join(root, 'other', 'saves', 'Amigos')
-    await mkdir(world, { recursive: true })
-    await mkdir(old, { recursive: true })
+describe('lending the world to a game', () => {
+  let world: string
+  let game: string
+  beforeEach(async () => {
+    world = join(root, 'home', 'saves', 'Amigos')
+    game = join(root, 'other')
+    await mkdir(join(world, 'region'), { recursive: true })
     await writeFile(join(world, 'level.dat'), levelDat('Amigos'))
-    await writeFile(join(old, 'level.dat'), levelDat('Amigos'))
-    await writeFile(join(old, 'velho'), 'velho')
-    const links = await linkWorld(world, [join(root, 'other')])
-    expect(await readdir(join(root, 'other', 'saves'))).toEqual(['Amigos'])
-    expect(await readdir(old)).toEqual(['level.dat'])
-    const [kept] = await readdir(join(root, 'other', 'Mundos antigos (Glub Glub)'))
-    expect(await readFile(join(root, 'other', 'Mundos antigos (Glub Glub)', kept, 'velho'), 'utf8')).toBe('velho')
-    await unlinkWorld(links)
+    await writeFile(join(world, 'region', 'r.0.0.mca'), 'chunks')
   })
 
-  it('takes out a shortcut left behind, and no folder of the player', async () => {
-    const world = join(root, 'home', 'saves', 'Amigos')
-    const game = join(root, 'other')
-    await mkdir(world, { recursive: true })
-    await writeFile(join(world, 'level.dat'), 'mundo')
-    await linkWorld(world, [game])
-    await mkdir(join(game, 'saves', 'Amigos (Glub Glub)'))
+  // Minecraft only loads a world that is a folder itself.
+  const isFolder = async (path: string) => (await lstat(path)).isDirectory()
+  const lent = () => join(game, 'saves', 'Amigos')
+
+  it('gives the game the real folder, and takes back what was played there', async () => {
+    await bringWorldTo(world, game)
+    expect(await isFolder(lent())).toBe(true)
+    await writeFile(join(lent(), 'region', 'r.0.0.mca'), 'played')
+    await bringWorldHome(world)
+    expect(await isFolder(world)).toBe(true)
+    expect(await readFile(join(world, 'region', 'r.0.0.mca'), 'utf8')).toBe('played')
+    expect(await readdir(join(game, 'saves'))).toEqual([])
+    expect(await readdir(join(root, 'home', 'saves'))).toEqual(['Amigos'])
+  })
+
+  it('keeps every file in reach of the sync and the backup while away', async () => {
+    await bringWorldTo(world, game)
+    const files = await listLayoutFiles({ serverDir: join(root, 'server'), worldDir: world })
+    expect([...files.keys()].sort()).toEqual(['world/level.dat', 'world/region/r.0.0.mca'])
+    await backupWorld(world, join(root, 'backups'), new Date(), 1)
+    const [backup] = await readdir(join(root, 'backups'))
+    await rm(lent(), { recursive: true })
+    expect(await readFile(join(root, 'backups', backup, 'world', 'region', 'r.0.0.mca'), 'utf8')).toBe('chunks')
+  })
+
+  it('passes it from one game to another, and leaves it home for the game that owns it', async () => {
+    const second = join(root, 'second')
+    await bringWorldTo(world, game)
+    await bringWorldTo(world, second)
+    expect(await readdir(join(game, 'saves'))).toEqual([])
+    expect(await isFolder(join(second, 'saves', 'Amigos'))).toBe(true)
+    await bringWorldTo(world, join(root, 'home'))
+    expect(await isFolder(world)).toBe(true)
+  })
+
+  it('finds it after dying between the move and the shortcut', async () => {
+    await bringWorldTo(world, game)
+    await rmdir(world)
+    await bringWorldHome(world)
+    expect(await readFile(join(world, 'region', 'r.0.0.mca'), 'utf8')).toBe('chunks')
+  })
+
+  it('forgets a move that never happened', async () => {
+    await writeFile(`${world}.lan.json`, JSON.stringify(lent()))
+    await bringWorldHome(world)
+    expect(await readdir(join(root, 'home', 'saves'))).toEqual(['Amigos'])
+    expect(await readFile(join(world, 'region', 'r.0.0.mca'), 'utf8')).toBe('chunks')
+  })
+
+  it('waits for a drive that is not there instead of forgetting the world', async () => {
+    await rm(world, { recursive: true })
+    await writeFile(`${world}.lan.json`, JSON.stringify('Q:\\saves\\Amigos'))
+    await expect(bringWorldHome(world)).rejects.toThrow('não foi achado')
+    expect(await readdir(join(root, 'home', 'saves'))).toEqual(['Amigos.lan.json'])
+  })
+
+  it('takes a world deleted inside the game as gone', async () => {
+    await bringWorldTo(world, game)
+    await rm(lent(), { recursive: true })
+    await bringWorldHome(world)
+    expect(await readdir(join(root, 'home', 'saves'))).toEqual([])
+  })
+
+  it('sets an old copy of the group world aside, keeping it', async () => {
+    await mkdir(lent(), { recursive: true })
+    await writeFile(join(lent(), 'level.dat'), levelDat('Amigos'))
+    await writeFile(join(lent(), 'velho'), 'velho')
+    await bringWorldTo(world, game)
+    expect(await readdir(join(game, 'saves'))).toEqual(['Amigos'])
+    const [kept] = await readdir(join(game, 'Mundos antigos (Glub Glub)'))
+    expect(await readFile(join(game, 'Mundos antigos (Glub Glub)', kept, 'velho'), 'utf8')).toBe('velho')
+  })
+
+  it('goes beside a different world that already has its name', async () => {
+    await mkdir(lent(), { recursive: true })
+    await writeFile(join(lent(), 'level.dat'), levelDat('Meu'))
+    await bringWorldTo(world, game)
+    expect(await isFolder(join(game, 'saves', 'Amigos (Glub Glub)'))).toBe(true)
+    await bringWorldHome(world)
+    expect(await readdir(join(game, 'saves'))).toEqual(['Amigos'])
+  })
+
+  it('replaces the shortcut an older version left', async () => {
+    await mkdir(join(game, 'saves'), { recursive: true })
+    await symlink(world, lent(), 'junction')
+    await bringWorldTo(world, game)
+    expect(await isFolder(lent())).toBe(true)
+    await bringWorldHome(world)
+    await symlink(world, lent(), 'junction')
     await removeWorldLinks(world, [game])
-    expect(await readdir(join(game, 'saves'))).toEqual(['Amigos (Glub Glub)'])
-    expect(await readFile(join(world, 'level.dat'), 'utf8')).toBe('mundo')
+    expect(await readdir(join(game, 'saves'))).toEqual([])
+    expect(await readFile(join(world, 'region', 'r.0.0.mca'), 'utf8')).toBe('chunks')
   })
 
-  it('shows the world beside a folder that already has its name', async () => {
-    const world = join(root, 'home', 'saves', 'Amigos')
-    const old = join(root, 'other', 'saves', 'Amigos')
-    await mkdir(world, { recursive: true })
-    await mkdir(old, { recursive: true })
-    await writeFile(join(world, 'level.dat'), 'mundo')
-    await writeFile(join(old, 'level.dat'), 'velho')
-    const links = await linkWorld(world, [join(root, 'other')])
-    expect(await readFile(join(root, 'other', 'saves', 'Amigos (Glub Glub)', 'level.dat'), 'utf8')).toBe('mundo')
-    await unlinkWorld(links)
-    expect(await readFile(join(old, 'level.dat'), 'utf8')).toBe('velho')
+  it('picks the game played last', async () => {
+    const second = join(root, 'second')
+    await mkdir(join(second, 'logs'), { recursive: true })
+    await writeFile(join(second, 'logs', 'latest.log'), '')
+    expect(await findLastPlayedGame([game, second])).toBe(second)
   })
 })
 
@@ -179,8 +238,12 @@ describe('LanWorld', () => {
       await mkdir(join(game, 'mods'), { recursive: true })
       await writeFile(join(game, 'mods', 'kubejs-forge-1.jar'), '')
     }
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], playerName: 'Ana', isOnlineMode: true, findOpenGames: async () => [later] }, () => {})
+    let running: string[] = []
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], playerName: 'Ana', isOnlineMode: true, findOpenGames: async () => running }, () => {})
+    expect(await readdir(join(first, 'saves'))).toEqual(['Amigos'])
+    running = [later]
     await expect.poll(async () => readdir(join(later, 'saves')).catch(() => []), { timeout: 10_000 }).toEqual(['Amigos'])
+    expect(await readdir(join(first, 'saves'))).toEqual([])
     await expect.poll(async () => readdir(join(later, 'kubejs', 'server_scripts')).catch(() => []), { timeout: 5_000 }).toContain('glub_glub_lan.js')
     await world.stop()
     expect(await readdir(join(later, 'saves'))).toEqual([])
