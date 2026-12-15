@@ -5,6 +5,7 @@ import { RemoteHostWatch, type RemoteHostView } from './remote-host-watch'
 const ping = vi.hoisted(() => vi.fn())
 vi.mock('./minecraft/server-list-ping', () => ({ fetchOnlinePlayers: ping }))
 
+const STATUS_INTERVAL_MS = 5_000
 const POLL_INTERVAL_MS = 15_000
 const MS_PER_MINUTE = 60_000
 const lock: HostLock = { login: 'ana', playerName: 'Ana', radminIp: '26.0.0.1', heartbeatAt: '', hasUnsentWorld: false }
@@ -25,6 +26,58 @@ describe('RemoteHostWatch', () => {
     watch.stop()
     vi.useRealTimers()
     ping.mockReset()
+  })
+
+  it('detects a new host and updates players between full route checks', async () => {
+    const findRemoteHost = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue(lock)
+    watch = new RemoteHostWatch({ lease: { findRemoteHost }, onChange: (view) => views.push(view) })
+    ping.mockResolvedValueOnce([]).mockResolvedValue(['Ana'])
+    watch.start()
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS)
+    expect(lastView()?.address).toBe(lock.radminIp)
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS)
+    expect(lastView().players).toEqual(['Ana'])
+    expect(findRemoteHost).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores a delayed player list after the host leaves', async () => {
+    const findRemoteHost = vi.fn().mockResolvedValueOnce(lock).mockResolvedValue(undefined)
+    watch = new RemoteHostWatch({ lease: { findRemoteHost }, onChange: (view) => views.push(view) })
+    ping.mockResolvedValueOnce([]).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(['Ana']), POLL_INTERVAL_MS)))
+    watch.start()
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS)
+    expect(ping).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS)
+    expect(lastView()).toBeUndefined()
+  })
+
+  it('discards a lock read before a pause and checks again on resume', async () => {
+    const findRemoteHost = vi.fn().mockResolvedValue(undefined)
+    findRemoteHost.mockResolvedValueOnce(lock)
+    watch = new RemoteHostWatch({ lease: { findRemoteHost }, onChange: (view) => views.push(view) })
+    watch.start()
+    watch.stop()
+    watch.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(views).toEqual([undefined])
+    expect(ping).not.toHaveBeenCalled()
+  })
+
+  it('checks only the selected bridge between route checks', async () => {
+    const port = 25570
+    watch = new RemoteHostWatch({
+      lease: { findRemoteHost: async () => lock },
+      onChange: (view) => views.push(view),
+      openBridge: async () => ({ port, close: () => undefined, isCarryingGame: () => false })
+    })
+    ping.mockResolvedValue([])
+    watch.start()
+    await vi.advanceTimersByTimeAsync(0)
+    ping.mockClear()
+    ping.mockResolvedValue(['Ana'])
+    await vi.advanceTimersByTimeAsync(STATUS_INTERVAL_MS)
+    expect(ping.mock.calls).toEqual([['127.0.0.1', port]])
+    expect(lastView().players).toEqual(['Ana'])
   })
 
   it('joins by the relay only when the direct route is bad', async () => {

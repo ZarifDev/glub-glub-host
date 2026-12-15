@@ -8,7 +8,9 @@ import { fetchOnlinePlayers } from './minecraft/server-list-ping'
 import { MINECRAFT_PORT } from './minecraft/server-files'
 import { RouteChooser, type Route } from './route-choice'
 
-const POLL_INTERVAL_MS = 15_000
+const STATUS_INTERVAL_MS = 5_000
+const ROUTE_INTERVAL_MS = 15_000
+const BRIDGE_HOST = '127.0.0.1'
 const BOOT_GRACE_MINUTES = 15
 // How much longer the bridge is waited for once the host has answered directly: a host without it would cost a whole timeout.
 const BRIDGE_PREFERENCE_MS = 1_000
@@ -38,6 +40,9 @@ export interface RemoteHostWatchDeps {
 export class RemoteHostWatch {
   private timer?: NodeJS.Timeout
   private isRefreshing = false
+  private isCheckingPlayers = false
+  private currentView?: RemoteHostView
+  private nextRouteCheck = 0
   private failedPings = 0
   private pingedHostKey?: string
   private address?: string
@@ -51,13 +56,15 @@ export class RemoteHostWatch {
 
   start(): void {
     if (this.timer) return
-    this.timer = setInterval(() => void this.refresh(), POLL_INTERVAL_MS)
+    this.timer = setInterval(() => void this.refresh(), STATUS_INTERVAL_MS)
     void this.refresh()
   }
 
   stop(): void {
     clearInterval(this.timer)
     this.timer = undefined
+    this.currentView = undefined
+    this.nextRouteCheck = 0
   }
 
   /** Stops watching and lets go of the bridge, which otherwise outlives a pause: a game may be using it. */
@@ -93,11 +100,12 @@ export class RemoteHostWatch {
       this.bridge = undefined
       return undefined
     })
-    const bridge = await this.bridge
-    if (!bridge) return undefined
+    const opening = this.bridge
+    const bridge = await opening
+    if (!bridge || opening !== this.bridge) return undefined
     this.opened = bridge
     try {
-      const players = await fetchOnlinePlayers('127.0.0.1', bridge.port)
+      const players = await fetchOnlinePlayers(BRIDGE_HOST, bridge.port)
       // The port is left out when it is the game's own, so the address is the same text everyone has.
       return { address: bridge.port === MINECRAFT_PORT ? 'localhost' : `localhost:${bridge.port}`, players }
     } catch {
@@ -106,20 +114,49 @@ export class RemoteHostWatch {
   }
 
   private async refresh(): Promise<void> {
-    if (this.isRefreshing) return
+    if (!this.timer || this.isRefreshing) return
+    if (Date.now() < this.nextRouteCheck) {
+      if (this.currentView) await this.refreshPlayers(this.currentView)
+      return
+    }
+    const timer = this.timer
+    this.currentView = undefined
+    this.nextRouteCheck = Date.now() + ROUTE_INTERVAL_MS
     this.isRefreshing = true
     try {
-      const view = await this.findView()
-      if (this.timer) this.deps.onChange(view)
+      const view = await this.findView(timer)
+      if (timer !== this.timer) return
+      this.currentView = view
+      if (!view || view.isStarting || isUploadLock(view.lock)) this.nextRouteCheck = 0
+      this.deps.onChange(view)
     } catch (error) {
       console.warn('Trava não lida, nova tentativa', error)
     } finally {
       this.isRefreshing = false
+      if (this.timer && timer !== this.timer) void this.refresh()
     }
   }
 
-  private async findView(): Promise<RemoteHostView | undefined> {
+  private async refreshPlayers(view: RemoteHostView): Promise<void> {
+    if (this.isCheckingPlayers || !view.address || this.failedPings) return
+    const bridge = view.address === view.lock.radminIp || view.address === view.lock.relayAddress ? undefined : this.opened
+    this.isCheckingPlayers = true
+    try {
+      const players = await fetchOnlinePlayers(bridge ? BRIDGE_HOST : view.address, bridge?.port ?? MINECRAFT_PORT)
+      if (this.currentView !== view) return
+      if (players.length === view.players.length && players.every((name, index) => view.players[index] === name)) return
+      this.currentView = { ...view, players }
+      this.deps.onChange(this.currentView)
+    } catch (error) {
+      console.warn('Jogadores não atualizados', error)
+    } finally {
+      this.isCheckingPlayers = false
+    }
+  }
+
+  private async findView(timer: NodeJS.Timeout): Promise<RemoteHostView | undefined> {
     const lock = await this.deps.lease.findRemoteHost()
+    if (timer !== this.timer) return undefined
     if (!lock) {
       this.pingedHostKey = undefined
       return undefined
@@ -135,18 +172,25 @@ export class RemoteHostWatch {
       // Who hosts is known already, so it is shown before the server is asked anything.
       if (this.timer) this.deps.onChange({ lock, players: [], isReachable: true, isStarting: false })
     }
-    const players = await this.ping(lock)
+    const route = await this.ping(lock)
+    if (timer !== this.timer) return undefined
+    if (route) {
+      this.failedPings = 0
+      this.address = route.address
+    } else {
+      this.failedPings++
+    }
     const isBooting = !this.address && Date.now() - this.watchingSince < BOOT_GRACE_MS
     return {
       lock,
-      players,
+      players: route?.players ?? [],
       address: this.address,
       isReachable: isBooting || this.failedPings < UNREACHABLE_AFTER_FAILURES,
       isStarting: isBooting && this.failedPings > 0
     }
   }
 
-  private async ping(lock: HostLock): Promise<string[]> {
+  private async ping(lock: HostLock): Promise<Route | undefined> {
     try {
       // The bridge already takes whatever arrives first, so it is preferred; the rest is for hosts without it.
       // Asked together, and a direct answer waits only a moment for the bridge.
@@ -159,13 +203,9 @@ export class RemoteHostWatch {
           () => bridged
         )
       ])
-      const { address, players } = preferred ?? (await direct)
-      this.failedPings = 0
-      this.address = address
-      return players
+      return preferred ?? (await direct)
     } catch {
-      this.failedPings++
-      return []
+      return undefined
     }
   }
 }
