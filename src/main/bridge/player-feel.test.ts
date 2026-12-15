@@ -113,6 +113,22 @@ const report = (name: string, friends: Friend[]) =>
   process.stdout.write(`MEDIDA ${name}: ${friends.map((friend) => `${felt(friend).typical}/${felt(friend).worst}`).join(' ')} ms (tipico/pior)\n`)
 
 describe('what the player feels', { timeout: 60_000 }, () => {
+  it('keeps other players responsive while one loads a large area', async () => {
+    const sharedUploadBytesPerMs = 2000
+    const [traveller, ...others] = await evening(4, sharedUploadBytesPerMs)
+    await pause(900)
+    const terrainBytes = 3 * 1024 * 1024
+    traveller.send(terrainBytes)
+    await pause(100)
+    await play(others, 40)
+    await vi.waitFor(() => expect(traveller.state.heard).toBe(terrainBytes), { timeout: 10_000 })
+    const worst = Math.max(...others.flatMap(({ state }) => state.delays))
+    process.stdout.write(`MEDIDA concorrência: pior ${worst} ms, terreno ${traveller.state.delays[0]} ms\n`)
+    for (const friend of [traveller, ...others]) expect(friend.matches()).toBe(true)
+    expect(worst).toBeLessThan(600)
+    expect(traveller.state.delays[0]).toBeLessThan(2 * terrainBytes / sharedUploadBytesPerMs)
+  })
+
   it.each([2400, 2000])('keeps up with continuous terrain on a shared upload of %i bytes/ms', async (sharedUploadBytesPerMs) => {
     const friends = await evening(8, sharedUploadBytesPerMs)
     await pause(900)

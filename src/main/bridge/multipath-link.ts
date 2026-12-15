@@ -8,6 +8,10 @@ const LENGTH_AT = 1 + POSITION_BYTES
 const HEADER_BYTES = LENGTH_AT + 4
 // Past this much unconfirmed the local side waits, as it would on a direct connection to a slow peer.
 const MAX_UNCONFIRMED_BYTES = 4 * 1024 * 1024
+const INITIAL_UPLOAD_WINDOW = 192 * 1024
+const MIN_UPLOAD_WINDOW = 128 * 1024
+const FAST_DELIVERY_MS = 100
+const SLOW_DELIVERY_MS = 180
 const HEARTBEAT_MS = 1_000
 // A receipt sent at once goes out just ahead of the reply, and a relay then holds the reply behind it.
 const RECEIPT_DELAY_MS = 200
@@ -56,6 +60,8 @@ interface PathState {
 export class MultipathLink {
   private readonly paths = new Map<Duplex, PathState>()
   private readonly unconfirmed: Chunk[] = []
+  private uploadWindow = INITIAL_UPLOAD_WINDOW
+  private sampledThrough = 0
   private sent = 0
   private confirmed = 0
   private received = 0
@@ -73,7 +79,8 @@ export class MultipathLink {
 
   constructor(
     private readonly local: Duplex,
-    private readonly onClose: () => void
+    private readonly onClose: () => void,
+    private readonly isSharingUpload?: () => boolean
   ) {
     local.on('data', (bytes: Buffer) => this.send(bytes))
     local.on('error', () => local.destroy())
@@ -121,7 +128,10 @@ export class MultipathLink {
   private send(bytes: Buffer): void {
     this.unconfirmed.push({ position: this.sent, bytes, queuedAt: Date.now() })
     this.sent += bytes.length
-    if (this.sent - this.confirmed > MAX_UNCONFIRMED_BYTES) this.local.pause()
+    if (this.sent - this.confirmed >= this.windowLimit()) {
+      if (this.sampledThrough <= this.confirmed) this.sampledThrough = this.sent
+      this.local.pause()
+    }
     this.pumpAll()
   }
 
@@ -220,6 +230,19 @@ export class MultipathLink {
     for (const path of this.paths.keys()) path.write(frame(RECEIVED_FRAME, this.received))
   }
 
+  private windowLimit(): number {
+    return this.isSharingUpload?.() ? this.uploadWindow : MAX_UNCONFIRMED_BYTES
+  }
+
+  // Leave room on the host's shared uplink. Count a full window once, even if both paths acknowledge it.
+  private adjustUploadWindow(position: number): void {
+    if (!this.local.isPaused() || position < this.sampledThrough || !this.isSharingUpload?.()) return
+    const elapsed = this.progressedAt - this.unconfirmed[0].queuedAt
+    this.sampledThrough = this.sent
+    if (elapsed < FAST_DELIVERY_MS) this.uploadWindow = Math.min(MAX_UNCONFIRMED_BYTES, this.uploadWindow * 2)
+    if (elapsed > SLOW_DELIVERY_MS) this.uploadWindow = Math.max(MIN_UPLOAD_WINDOW, this.uploadWindow / 2)
+  }
+
   private confirm(path: Duplex, position: number): void {
     // The peer holds what was never sent here: it belongs to a host that opened again, and cannot resume.
     if (position > this.sent) return this.close()
@@ -227,6 +250,7 @@ export class MultipathLink {
     if (!state) return
     if (position > this.confirmed) {
       this.progressedAt = Date.now()
+      this.adjustUploadWindow(position)
       const outstanding = this.sent - this.confirmed
       if (outstanding >= BULK_BYTES && position === this.sent && this.progressedAt >= this.raceUntil && !state.isTunnel) {
         const elapsed = this.progressedAt - this.unconfirmed[0].queuedAt
@@ -237,7 +261,7 @@ export class MultipathLink {
     while (this.unconfirmed.length > 0 && this.unconfirmed[0].position + this.unconfirmed[0].bytes.length <= this.confirmed) {
       this.unconfirmed.shift()
     }
-    if (this.sent - this.confirmed <= MAX_UNCONFIRMED_BYTES && this.local.isPaused()) this.local.resume()
+    if (this.local.isPaused() && this.sent - this.confirmed < this.windowLimit()) this.local.resume()
     state.next ??= position
     this.pump(path, state)
   }

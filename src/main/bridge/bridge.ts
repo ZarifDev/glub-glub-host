@@ -173,11 +173,15 @@ export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_POR
       if (finished.has(id)) return void path.end(CLOSED_NOTICE)
       let link = linkById.get(id)
       if (!link) {
-        const created = new MultipathLink(dial(minecraft, sourceAddressFor(peer)), () => {
-          finished.add(id)
-          links.delete(created)
-          linkById.delete(id)
-        })
+        const created = new MultipathLink(
+          dial(minecraft, sourceAddressFor(peer)),
+          () => {
+            finished.add(id)
+            links.delete(created)
+            linkById.delete(id)
+          },
+          () => links.size > 1
+        )
         links.add(created)
         linkById.set(id, created)
         link = created
