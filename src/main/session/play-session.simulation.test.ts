@@ -367,7 +367,7 @@ function startGame(pc: Pc) {
     setSingleplayerProfile: (next: GameProfile) => (profile = next),
     setUsesAuthentication: () => undefined,
     getPlayerList: () => ({ op: () => undefined }),
-    getPlayer: () => undefined,
+    getPlayer: () => ({ getGameProfile: () => profile, kick: () => undefined, tell: () => undefined }),
     getAllLevels: () => [],
     saveEverything: save,
     halt: () => {
@@ -381,7 +381,12 @@ function startGame(pc: Pc) {
     JsonIO: {
       read: (path: string) => (existsSync(join(pc.gameDir, path)) ? JSON.parse(readFileSync(join(pc.gameDir, path), 'utf8')) : null)
     },
-    Java: { loadClass: (name: string) => (name.endsWith('UUIDUtil') ? { createOfflinePlayerUUID: offlineUuid } : GameProfile) },
+    Java: {
+      loadClass: (name: string) => {
+        if (name.endsWith('UUIDUtil')) return { createOfflinePlayerUUID: offlineUuid }
+        return name.endsWith('Minecraft') ? { getInstance: () => ({ player: {} }) } : GameProfile
+      }
+    },
     ServerEvents: { loaded: (run: never) => (handlers.loaded = run), tick: (run: never) => (handlers.tick = run) },
     PlayerEvents: { loggedIn: (run: never) => (handlers.loggedIn = run) }
   })
@@ -390,7 +395,6 @@ function startGame(pc: Pc) {
   inventory = addItem(pc.worldDir, profile.id, pc.name)
   appendFileSync(join(pc.worldDir, 'history.txt'), `${pc.name}\n`)
   log('[MinecraftServer/]: Conta joined the game')
-  handlers.loggedIn({ server: fakeServer, player: { getGameProfile: () => profile, kick: () => undefined, tell: () => undefined } })
   timer = setInterval(() => handlers.tick({ server: fakeServer }), 10)
   return {
     uuid: () => profile.id,

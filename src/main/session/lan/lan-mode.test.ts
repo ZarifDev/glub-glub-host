@@ -31,7 +31,7 @@ describe('saving', () => {
     const on = (name: string) => (handler: (event: unknown) => void) => (handlers[name] = handler)
     const config = { levelName: 'Amigos', commands: [{ id: 1, at: Infinity, line: 'save-off' }] }
     const level = { noSave: false }
-    const server = { getWorldData: () => ({ getLevelName: () => 'Amigos' }), getAllLevels: () => [level] }
+    const server = { getWorldData: () => ({ getLevelName: () => 'Amigos' }), isPublished: () => true, getAllLevels: () => [level] }
     let now = 0
     new Script(LAN_SCRIPT).runInNewContext({
       console,
@@ -75,6 +75,7 @@ describe('host identity', () => {
       }
     }
     let profile = makeProfile(ACCOUNT)
+    let isOnScreen = false
     const done: string[] = []
     const server = {
       getWorldData: () => ({ getLevelName: () => 'Amigos' }),
@@ -83,28 +84,42 @@ describe('host identity', () => {
         if (isRenaming) profile = next
       },
       isPublished: () => false,
-      setUsesAuthentication: () => {},
+      setUsesAuthentication: (isAsked: boolean) => done.push(`contas ${isAsked}`),
+      getPlayer: () => ({ getGameProfile: () => profile, kick: () => done.push('kick'), tell: () => {} }),
       getPlayerList: () => ({ op: () => {} }),
       publishServer: () => done.push('open') > 0
     }
     new Script(LAN_SCRIPT).runInNewContext({
       console: { info: () => {}, error: () => {} },
       JsonIO: { read: () => ({ levelName: 'Amigos', isOnlineMode, commands: [] }) },
-      Java: { loadClass: (name: string) => (name.endsWith('UUIDUtil') ? { createOfflinePlayerUUID: offlineUuid } : GameProfile) },
+      Java: {
+        loadClass: (name: string) => {
+          if (name.endsWith('UUIDUtil')) return { createOfflinePlayerUUID: offlineUuid }
+          return name.endsWith('Minecraft') ? { getInstance: () => ({ player: isOnScreen ? {} : null }) } : GameProfile
+        }
+      },
       ServerEvents: { loaded: on('loaded'), tick: on('tick') },
       PlayerEvents: { loggedIn: on('loggedIn') }
     })
     handlers.loaded({ server })
-    handlers.loggedIn({ server, player: { getGameProfile: () => profile, kick: () => done.push('kick'), tell: () => {} } })
+    const tick = () => {
+      for (let count = 0; count < 10; count++) handlers.tick({ server })
+    }
+    tick()
+    // Nothing is shared while the host's character is not on screen.
+    expect(done).toEqual([])
+    isOnScreen = true
+    tick()
+    tick()
     return { id: profile.getId(), done }
   }
 
   it('plays as the nick the game uses, then shares the world', () => {
-    expect(play(false)).toEqual({ id: offlineUuid(NICK), done: ['open'] })
+    expect(play(false)).toEqual({ id: offlineUuid(NICK), done: ['contas false', 'open'] })
   })
 
   it('leaves the account alone where accounts identify players', () => {
-    expect(play(true)).toEqual({ id: ACCOUNT, done: ['open'] })
+    expect(play(true)).toEqual({ id: ACCOUNT, done: ['contas true', 'open'] })
   })
 
   it('takes the host out instead of letting them play an empty character', () => {

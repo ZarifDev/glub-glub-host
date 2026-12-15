@@ -7,10 +7,10 @@ const HEAD_BYTES = 64
 // A game's log has plenty that looks like a dedicated server's; only who comes and goes means the same.
 const PLAYER_EVENTS = new Set<ServerLogEvent['kind']>(['connected', 'joined', 'left'])
 // Only the script's own logger, so nothing typed in chat can pass for it.
-const SCRIPT_LINE = /^(?:(?!\]: ).)*\[KubeJS Server\/\]: .*\[glub-glub-lan\] (open|saved)$/
+const SCRIPT_LINE = /^(?:(?!\]: ).)*\[KubeJS Server\/\]: .*\[glub-glub-lan\] (open|saved|failed)$/
 
 // A handler that threw left the host unprepared or the world unshared.
-const SCRIPT_FAILED_LINE = /^(?:(?!\]: ).)*\[KubeJS Server\/\]: glub_glub_lan\.js#\d+: Error in '(ServerEvents\.loaded|PlayerEvents\.loggedIn)'/
+const SCRIPT_FAILED_LINE = /^(?:(?!\]: ).)*\[KubeJS Server\/\]: glub_glub_lan\.js#\d+: Error in 'ServerEvents\.loaded'/
 
 export interface LanLogEvent {
   event: ServerLogEvent
@@ -19,7 +19,7 @@ export interface LanLogEvent {
 
 export function parseGameLine(line: string): ServerLogEvent | undefined {
   const word = SCRIPT_LINE.exec(line.trimEnd())?.[1]
-  if (word) return { kind: word === 'open' ? 'ready' : 'saved' }
+  if (word) return { kind: word === 'open' ? 'ready' : word === 'saved' ? 'saved' : 'script-failed' }
   if (SCRIPT_FAILED_LINE.test(line)) return { kind: 'script-failed' }
   const event = parseServerLine(line.trimEnd())
   return event && PLAYER_EVENTS.has(event.kind) ? event : undefined
