@@ -272,7 +272,7 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
   await mkdir(serverDir, { recursive: true })
   await mkdir(join(gameDir, 'mods'), { recursive: true })
   await mkdir(join(gameDir, 'logs'), { recursive: true })
-  await writeFile(join(gameDir, 'mods', 'kubejs-forge-1.jar'), '')
+  await writeFile(join(gameDir, 'mods', 'kubejs-forge-2001.6.5.jar'), '')
   await writeFile(join(gameDir, 'logs', 'latest.log'), '')
   if (hasWorld) {
     await mkdir(worldDir, { recursive: true })
@@ -348,7 +348,7 @@ function startGame(pc: Pc) {
     getName = () => this.name
     getProperties = () => ({ putAll: () => undefined })
   }
-  let profile = new GameProfile(account, 'Conta')
+  let profile = new GameProfile(account, pc.name)
   let inventory: Buffer
   let timer: NodeJS.Timeout
   const save = () => {
@@ -360,7 +360,6 @@ function startGame(pc: Pc) {
     world.open.delete(pc.worldDir)
   }
   const fakeServer = {
-    isDedicatedServer: () => false,
     isPublished: () => false,
     publishServer: () => true,
     getWorldData: () => ({ getLevelName: () => LEVEL_NAME }),
@@ -382,7 +381,7 @@ function startGame(pc: Pc) {
     JsonIO: {
       read: (path: string) => (existsSync(join(pc.gameDir, path)) ? JSON.parse(readFileSync(join(pc.gameDir, path), 'utf8')) : null)
     },
-    Java: { loadClass: (name: string) => (name.endsWith('UUID') ? { fromString: (value: string) => value } : GameProfile) },
+    Java: { loadClass: (name: string) => (name.endsWith('UUIDUtil') ? { createOfflinePlayerUUID: offlineUuid } : GameProfile) },
     ServerEvents: { loaded: (run: never) => (handlers.loaded = run), tick: (run: never) => (handlers.tick = run) },
     PlayerEvents: { loggedIn: (run: never) => (handlers.loggedIn = run) }
   })
@@ -391,7 +390,7 @@ function startGame(pc: Pc) {
   inventory = addItem(pc.worldDir, profile.id, pc.name)
   appendFileSync(join(pc.worldDir, 'history.txt'), `${pc.name}\n`)
   log('[MinecraftServer/]: Conta joined the game')
-  handlers.loggedIn({ server: fakeServer, player: { getGameProfile: () => profile, tell: () => undefined } })
+  handlers.loggedIn({ server: fakeServer, player: { getGameProfile: () => profile, kick: () => undefined, tell: () => undefined } })
   timer = setInterval(() => handlers.tick({ server: fakeServer }), 10)
   return {
     uuid: () => profile.id,

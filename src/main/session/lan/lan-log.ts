@@ -9,6 +9,9 @@ const PLAYER_EVENTS = new Set<ServerLogEvent['kind']>(['connected', 'joined', 'l
 // Only the script's own logger, so nothing typed in chat can pass for it.
 const SCRIPT_LINE = /^(?:(?!\]: ).)*\[KubeJS Server\/\]: .*\[glub-glub-lan\] (open|saved)$/
 
+// A handler that threw left the host unprepared or the world unshared.
+const SCRIPT_FAILED_LINE = /^(?:(?!\]: ).)*\[KubeJS Server\/\]: glub_glub_lan\.js#\d+: Error in '(ServerEvents\.loaded|PlayerEvents\.loggedIn)'/
+
 export interface LanLogEvent {
   event: ServerLogEvent
   gameDir: string
@@ -17,6 +20,7 @@ export interface LanLogEvent {
 export function parseGameLine(line: string): ServerLogEvent | undefined {
   const word = SCRIPT_LINE.exec(line.trimEnd())?.[1]
   if (word) return { kind: word === 'open' ? 'ready' : 'saved' }
+  if (SCRIPT_FAILED_LINE.test(line)) return { kind: 'script-failed' }
   const event = parseServerLine(line.trimEnd())
   return event && PLAYER_EVENTS.has(event.kind) ? event : undefined
 }

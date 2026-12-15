@@ -8,21 +8,20 @@ export interface LanConfig {
   levelName: string
   port: number
   isOnlineMode: boolean
-  /** The UUID the server gives the host's nick; absent when accounts are what identify players. */
-  hostUuid?: string
   options?: ServerOptions
   commands: { id: number; at: number; line: string }[]
 }
 
 /**
  * Runs inside the game through KubeJS: opens the group's world to LAN and obeys the commands the app would
- * type into a server, most of which the integrated server does not have. The names are KubeJS's.
+ * type into a server, most of which the integrated server does not have. The names are KubeJS's, which renames
+ * some of Minecraft's: isDedicatedServer, for one, does not exist under that name.
  */
 export const LAN_SCRIPT = `const CONFIG_FILE = '${LAN_CONFIG_PATH.join('/')}'
 const COMMAND_CHECK_TICKS = 10
 const GameProfile = Java.loadClass('com.mojang.authlib.GameProfile')
-const UUID = Java.loadClass('java.util.UUID')
-const WRONG_IDENTITY = 'Glub Glub: saia do mundo e use Abrir servidor'
+const UUIDUtil = Java.loadClass('net.minecraft.core.UUIDUtil')
+const WRONG_IDENTITY = 'Glub Glub: a LAN falhou, use Abrir servidor'
 const WRONG_WORLD = 'Glub Glub: essa é uma cópia, abra o mundo do grupo'
 const NOT_SHARED = 'Glub Glub: a rede não abriu, reinicie o jogo'
 // A command written before the world was loaded belongs to an earlier one.
@@ -67,14 +66,17 @@ const run = (server, line) => {
   }
 }
 
+// The id a server without accounts gives the name the game uses.
+const nickUuid = name => UUIDUtil.createOfflinePlayerUUID(name)
+
 // The host plays as their nick, as on the server, so whatever any mod keeps per player is the same there.
 ServerEvents.loaded(event => {
   let server = event.server
   let config = readConfig()
-  if (server.isDedicatedServer() || !isGroupWorld(server, config) || !config.hostUuid) return
+  if (!isGroupWorld(server, config) || config.isOnlineMode) return
   attempt(() => {
     let account = server.getSingleplayerProfile()
-    let identity = new GameProfile(UUID.fromString(config.hostUuid), account.getName())
+    let identity = new GameProfile(nickUuid(account.getName()), account.getName())
     attempt(() => identity.getProperties().putAll(account.getProperties()))
     server.setSingleplayerProfile(identity)
   })
@@ -83,13 +85,14 @@ ServerEvents.loaded(event => {
 PlayerEvents.loggedIn(event => {
   let server = event.server
   let config = readConfig()
-  if (server.isDedicatedServer() || server.isPublished() || !isGroupWorld(server, config)) return
-  // Under the account's identity the host would start empty, so the world is not shared.
-  if (config.hostUuid && String(event.player.getGameProfile().getId()) !== config.hostUuid) return event.player.tell(WRONG_IDENTITY)
+  if (server.isPublished() || !isGroupWorld(server, config)) return
+  // Under the account's identity the host would play, and save, an empty character.
+  let profile = event.player.getGameProfile()
+  if (!config.isOnlineMode && String(profile.getId()) !== String(nickUuid(profile.getName()))) return event.player.kick(WRONG_IDENTITY)
   attempt(() => server.setUsesAuthentication(config.isOnlineMode))
-  attempt(() => server.getPlayerList().op(event.player.getGameProfile()))
+  attempt(() => server.getPlayerList().op(profile))
   if (config.options) {
-    attempt(() => server.setDifficulty(config.options.difficulty, true))
+    attempt(() => server.runCommandSilent('difficulty ' + config.options.difficulty))
     attempt(() => server.setPvpAllowed(config.options.isPvpAllowed))
   }
   if (server.publishServer(null, false, config.port)) say('open')
@@ -101,7 +104,7 @@ ServerEvents.tick(event => {
   let server = event.server
   if (savesOffAt && Date.now() - savesOffAt > SAVES_OFF_LIMIT_MS) run(server, 'save-on')
   let config = readConfig()
-  if (server.isDedicatedServer() || !isGroupWorld(server, config)) return
+  if (!isGroupWorld(server, config)) return
   config.commands.forEach(command => {
     if (command.id <= lastCommandId || command.at < loadedAt) return
     lastCommandId = command.id

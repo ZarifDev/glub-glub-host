@@ -4,7 +4,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { ServerOptions } from '../../../shared/contract'
 import { writeFileAtomic, writeJsonAtomic } from '../../storage/stored-file'
 import type { HoldSaves } from '../../sync/world-sync'
-import { offlineUuid } from '../../world/carry-player-data'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
@@ -34,7 +33,6 @@ const NO_ANSWER_MESSAGE = 'O jogo não respondeu'
 export interface LanLaunch {
   worldDir: string
   gameDirs: string[]
-  playerName: string
   isOnlineMode: boolean
   options?: ServerOptions
   /** The games running now that may open the world. */
@@ -83,15 +81,14 @@ export class LanWorld implements HostedServer {
   }
 
   static async prepare(launch: LanLaunch, onEvent: EventListener): Promise<LanWorld> {
-    const { worldDir, playerName, isOnlineMode, options } = launch
+    const { worldDir, isOnlineMode, options } = launch
     // Every game was left out for holding the mods it had before this run.
     if (launch.gameDirs.length === 0) throw new Error(OUTDATED_GAME_MESSAGE)
     const gameDirs = await findScriptableGames(launch.gameDirs)
     if (gameDirs.length === 0) throw new Error(UNSUPPORTED_MESSAGE)
     const levelName = await levelNameOf(worldDir)
     if (!levelName) throw new Error(MISSING_WORLD_MESSAGE)
-    const hostUuid = isOnlineMode ? undefined : offlineUuid(playerName)
-    const config: LanConfig = { levelName, port: MINECRAFT_PORT, isOnlineMode, hostUuid, options, commands: [] }
+    const config: LanConfig = { levelName, port: MINECRAFT_PORT, isOnlineMode, options, commands: [] }
     const world = new LanWorld(worldDir, gameDirs, config, onEvent, launch.findOpenGames)
     try {
       await world.install()

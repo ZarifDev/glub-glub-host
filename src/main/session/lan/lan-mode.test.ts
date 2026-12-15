@@ -10,7 +10,7 @@ import { offlineUuid } from '../../world/carry-player-data'
 import { parseGameLine } from './lan-log'
 import { LAN_CONFIG_PATH, LAN_SCRIPT } from './lan-script'
 import { LanWorld } from './lan-world'
-import { bringWorldHome, bringWorldTo, findLastPlayedGame, removeWorldLinks } from './lan-world-place'
+import { bringWorldHome, bringWorldTo, findLastPlayedGame, findScriptableGames, removeWorldLinks } from './lan-world-place'
 
 const NICK = 'Tetrizs'
 const ACCOUNT = 'affc3b7e-4bf8-404a-bcc5-3c180e995833'
@@ -31,7 +31,7 @@ describe('saving', () => {
     const on = (name: string) => (handler: (event: unknown) => void) => (handlers[name] = handler)
     const config = { levelName: 'Amigos', commands: [{ id: 1, at: Infinity, line: 'save-off' }] }
     const level = { noSave: false }
-    const server = { isDedicatedServer: () => false, getWorldData: () => ({ getLevelName: () => 'Amigos' }), getAllLevels: () => [level] }
+    const server = { getWorldData: () => ({ getLevelName: () => 'Amigos' }), getAllLevels: () => [level] }
     let now = 0
     new Script(LAN_SCRIPT).runInNewContext({
       console,
@@ -56,6 +56,8 @@ describe('saving', () => {
 describe('parseGameLine', () => {
   it('reads the script, the players and nothing typed in chat', () => {
     expect(parseGameLine('[01:19:17] [Server thread/INFO] [KubeJS Server/]: glub_glub_lan.js#9: [glub-glub-lan] open\r')).toEqual({ kind: 'ready' })
+    const failed = "[01:19:17] [Server thread/ERROR] [KubeJS Server/]: glub_glub_lan.js#54: Error in 'ServerEvents.loaded': TypeError"
+    expect(parseGameLine(failed)).toEqual({ kind: 'script-failed' })
     expect(parseGameLine('[01:19:17] [Server thread/INFO] [MinecraftServer/]: Ana joined the game')).toEqual({ kind: 'joined', playerName: 'Ana' })
     expect(parseGameLine('[01:19:17] [Render thread/INFO] [ChatComponent/]: [System] [CHAT] <Ana> [KubeJS Server/]: x [glub-glub-lan] open')).toBeUndefined()
     expect(parseGameLine('[01:19:17] [Server thread/INFO] [SomeMod/]: Done (1.0s)! loading')).toBeUndefined()
@@ -63,31 +65,50 @@ describe('parseGameLine', () => {
 })
 
 describe('host identity', () => {
-  it('has the game open the world as the nick, before anyone joins', () => {
+  const play = (isOnlineMode: boolean, isRenaming = true) => {
     const handlers: Record<string, (event: unknown) => void> = {}
     const on = (name: string) => (handler: (event: unknown) => void) => (handlers[name] = handler)
-    let profile = { name: 'Conta', uuid: ACCOUNT, getName: () => 'Conta', getProperties: () => ({ putAll: () => {} }) }
+    const makeProfile = (id: string) => ({ getId: () => id, getName: () => NICK, getProperties: () => ({ putAll: () => {} }) })
     class GameProfile {
-      constructor(readonly uuid: string, readonly name: string) {}
-      getName = () => this.name
-      getProperties = () => ({ putAll: () => {} })
+      constructor(id: string) {
+        return makeProfile(id)
+      }
     }
-    const config = { levelName: 'Amigos', hostUuid: offlineUuid(NICK), commands: [] }
+    let profile = makeProfile(ACCOUNT)
+    const done: string[] = []
     const server = {
-      isDedicatedServer: () => false,
       getWorldData: () => ({ getLevelName: () => 'Amigos' }),
       getSingleplayerProfile: () => profile,
-      setSingleplayerProfile: (next: typeof profile) => (profile = next)
+      setSingleplayerProfile: (next: typeof profile) => {
+        if (isRenaming) profile = next
+      },
+      isPublished: () => false,
+      setUsesAuthentication: () => {},
+      getPlayerList: () => ({ op: () => {} }),
+      publishServer: () => done.push('open') > 0
     }
     new Script(LAN_SCRIPT).runInNewContext({
-      console,
-      JsonIO: { read: () => config },
-      Java: { loadClass: (name: string) => (name.endsWith('UUID') ? { fromString: (value: string) => value } : GameProfile) },
+      console: { info: () => {}, error: () => {} },
+      JsonIO: { read: () => ({ levelName: 'Amigos', isOnlineMode, commands: [] }) },
+      Java: { loadClass: (name: string) => (name.endsWith('UUIDUtil') ? { createOfflinePlayerUUID: offlineUuid } : GameProfile) },
       ServerEvents: { loaded: on('loaded'), tick: on('tick') },
       PlayerEvents: { loggedIn: on('loggedIn') }
     })
     handlers.loaded({ server })
-    expect([profile.uuid, profile.getName()]).toEqual([offlineUuid(NICK), 'Conta'])
+    handlers.loggedIn({ server, player: { getGameProfile: () => profile, kick: () => done.push('kick'), tell: () => {} } })
+    return { id: profile.getId(), done }
+  }
+
+  it('plays as the nick the game uses, then shares the world', () => {
+    expect(play(false)).toEqual({ id: offlineUuid(NICK), done: ['open'] })
+  })
+
+  it('leaves the account alone where accounts identify players', () => {
+    expect(play(true)).toEqual({ id: ACCOUNT, done: ['open'] })
+  })
+
+  it('takes the host out instead of letting them play an empty character', () => {
+    expect(play(false, false).done).toEqual(['kick'])
   })
 })
 
@@ -196,6 +217,15 @@ describe('lending the world to a game', () => {
     expect(await readFile(join(world, 'region', 'r.0.0.mca'), 'utf8')).toBe('chunks')
   })
 
+  it('leaves out a game whose Minecraft the script was not checked on', async () => {
+    const old = join(root, 'old')
+    for (const [dir, jar] of [[game, 'kubejs-forge-2001.6.5-build.26.jar'], [old, 'kubejs-forge-1902.6.2-build.1.jar']]) {
+      await mkdir(join(dir, 'mods'), { recursive: true })
+      await writeFile(join(dir, 'mods', jar), '')
+    }
+    expect(await findScriptableGames([game, old])).toEqual([game])
+  })
+
   it('picks the game played last', async () => {
     const second = join(root, 'second')
     await mkdir(join(second, 'logs'), { recursive: true })
@@ -218,10 +248,10 @@ describe('LanWorld', () => {
     await mkdir(join(game, 'mods'), { recursive: true })
     await mkdir(join(game, 'logs'), { recursive: true })
     await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
-    await writeFile(join(game, 'mods', 'kubejs-forge-1.jar'), '')
+    await writeFile(join(game, 'mods', 'kubejs-forge-2001.6.5.jar'), '')
     await writeFile(join(game, 'logs', 'latest.log'), '')
     const events: string[] = []
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [game], playerName: 'Ana', isOnlineMode: true }, (event) => events.push(event.kind))
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [game], isOnlineMode: true }, (event) => events.push(event.kind))
     // Nothing holds the group world's lock, so the one that opened is another folder.
     await writeFile(join(game, 'logs', 'latest.log'), '[01:19:17] [Server thread/INFO] [KubeJS Server/]: glub_glub_lan.js#9: [glub-glub-lan] open\n')
     await expect.poll(async () => readFile(join(game, ...LAN_CONFIG_PATH), 'utf8'), { timeout: 5_000 }).toContain('wrong-world')
@@ -236,10 +266,10 @@ describe('LanWorld', () => {
     await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
     for (const game of [first, later]) {
       await mkdir(join(game, 'mods'), { recursive: true })
-      await writeFile(join(game, 'mods', 'kubejs-forge-1.jar'), '')
+      await writeFile(join(game, 'mods', 'kubejs-forge-2001.6.5.jar'), '')
     }
     let running: string[] = []
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], playerName: 'Ana', isOnlineMode: true, findOpenGames: async () => running }, () => {})
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, findOpenGames: async () => running }, () => {})
     expect(await readdir(join(first, 'saves'))).toEqual(['Amigos'])
     running = [later]
     await expect.poll(async () => readdir(join(later, 'saves')).catch(() => []), { timeout: 10_000 }).toEqual(['Amigos'])

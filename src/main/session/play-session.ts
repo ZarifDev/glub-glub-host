@@ -54,6 +54,7 @@ const STOP_REQUESTED = new Error('Parado')
 const BOOTING_MESSAGE = 'Pode demorar um pouco'
 // Only the profile the app made is sure to show the world; another installation may not be recognized.
 const openWorldMessage = (profile: string): string => `Abra o mundo no perfil ${profile}`
+const LAN_FAILED_MESSAGE = 'A LAN falhou, use Abrir servidor'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
 
@@ -354,7 +355,6 @@ export class PlaySession {
         worldDir,
         gameDirs: this.deps.readGameDirs(),
         findOpenGames: this.deps.findOpenGames,
-        playerName: this.deps.playerName,
         isOnlineMode,
         options: settings.serverOptions
       },
@@ -450,6 +450,7 @@ export class PlaySession {
     // Whoever came through the bridge is told apart by the address they came from, not by localhost.
     const event = logged.kind === 'connected' ? { ...logged, address: peerAddressOf(logged.address) } : logged
     if (event.kind === 'connected') this.addressByPlayer.set(event.playerName, event.address)
+    if (event.kind === 'script-failed') this.publish('starting', { message: LAN_FAILED_MESSAGE })
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.

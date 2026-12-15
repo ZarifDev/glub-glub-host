@@ -7,7 +7,9 @@ import { SAVES_FOLDER } from '../../world/saves-dir'
 import { LEVEL_FILE } from '../../world/world-files'
 import { isWorldOpen } from '../../world/world-lock'
 
-const SCRIPT_MOD = /^kubejs-(forge|fabric).*\.jar$/i
+// KubeJS for Minecraft 1.20.1, the only one the script's calls were checked against: on another, the host
+// could play an empty character.
+const SCRIPT_MOD = /^kubejs-(forge|fabric)-2001\..*\.jar$/i
 
 /** Of the games that have the group's mods, those able to open a world to LAN by themselves. */
 export async function findScriptableGames(gameDirs: string[]): Promise<string[]> {
