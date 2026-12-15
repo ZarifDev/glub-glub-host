@@ -205,6 +205,7 @@ describe('LanWorld', () => {
     [undefined, DEFAULT_SERVER_OPTIONS.viewDistance, DEFAULT_SERVER_OPTIONS.simulationDistance],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4, isLanSimulationAdaptive: true }, 7, 4],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 9, simulationDistance: 7, isLanSimulationAdaptive: true }, 9, 7, 'adaptive-simulation 4 7'],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, isLanTerrainPrefetchEnabled: true }, 7, DEFAULT_SERVER_OPTIONS.simulationDistance, 'prefetch-terrain 7'],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 99, simulationDistance: 8 }, DEFAULT_SERVER_OPTIONS.viewDistance, 8]
   ] as const)('sends validated distances only after the group world opens (%j)', async (options, view, simulation, ...adaptive) => {
     const worldDir = join(root, 'home', 'saves', 'Amigos')

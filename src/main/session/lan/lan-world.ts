@@ -172,6 +172,7 @@ export class LanWorld implements HostedServer {
       if (this.options?.isLanSimulationAdaptive === true && simulationDistance > MIN_CHUNK_DISTANCE) {
         this.sendCommand(`adaptive-simulation ${MIN_CHUNK_DISTANCE} ${simulationDistance}`)
       }
+      if (this.options?.isLanTerrainPrefetchEnabled === true) this.sendCommand(`prefetch-terrain ${viewDistance}`)
     }
     for (const listener of [...this.listeners]) listener(event, gameDir)
   }

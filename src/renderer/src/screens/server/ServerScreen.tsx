@@ -72,6 +72,12 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
           isDisabled={isDisabled}
           onChange={(isLanSimulationAdaptive) => void change({ isLanSimulationAdaptive })}
         />
+        <ToggleRow
+          label="Antecipar terreno na LAN"
+          isOn={options?.isLanTerrainPrefetchEnabled === true}
+          isDisabled={isDisabled}
+          onChange={(isLanTerrainPrefetchEnabled) => void change({ isLanTerrainPrefetchEnabled })}
+        />
       </ListGroup>
       <ListGroup title="Conexão" hasFields>
         <ToggleRow

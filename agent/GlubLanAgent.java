@@ -51,6 +51,7 @@ public class GlubLanAgent {
   private Class<?> minecraftClass;
   private volatile Object server;
   private volatile LanSimulation simulation;
+  private volatile LanTerrain terrain;
   private Executor client;
   // Owned by the game thread, including when the app reconnects to the same game.
   private static Action restoreView;
@@ -159,6 +160,14 @@ public class GlubLanAgent {
       Object world = server;
       ((Executor) world).execute(() -> attempt(() -> updateSimulation(world, active, false)));
     }
+    LanTerrain ahead = terrain;
+    if (ahead != null && ahead.requestSample()) {
+      Object world = server;
+      attempt(() -> ((Executor) world).execute(() -> attempt(() -> {
+        if (world != server || terrain != ahead || current != socket || isClosed) return;
+        ahead.sample(world, savesOffAt != 0);
+      })));
+    }
   }
 
   private void updateSimulation(Object world, LanSimulation active, boolean restoring) throws Exception {
@@ -188,6 +197,7 @@ public class GlubLanAgent {
     boolean isNextGroup = next != null && config[1].equals(call(call(next, "m_129910_"), "m_5462_"));
     releaseView();
     simulation = null;
+    terrain = null;
     server = next;
     isGroupWorld = isNextGroup;
     hasTriedToShare = false;
@@ -298,6 +308,13 @@ public class GlubLanAgent {
 
   private void run(String[] command) throws Exception {
     switch (command[0]) {
+      case "prefetch-terrain": {
+        int capacity = LanTerrain.capacity(Runtime.getRuntime().availableProcessors());
+        if ((Boolean) call(server, "m_6992_") && capacity > 0) {
+          terrain = new LanTerrain(new ForgeTerrain(server.getClass().getClassLoader()), Integer.parseInt(command[1]), capacity);
+        }
+        break;
+      }
       case "adaptive-simulation":
         if ((Boolean) call(server, "m_6992_")) simulation = new LanSimulation(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
         break;
@@ -319,6 +336,7 @@ public class GlubLanAgent {
         if (isFlush) out.println("saved");
         break;
       case "stop":
+        terrain = null;
         call(server, "m_7570_", false);
         break;
       case "wrong-world": {
@@ -438,7 +456,7 @@ public class GlubLanAgent {
   }
 
   /** Java 9+: Forge keeps the game in a named module, which has to open the package to this agent. */
-  private static void open(Class<?> owner) throws Exception {
+  static void open(Class<?> owner) throws Exception {
     Method getModule;
     try {
       getModule = Class.class.getMethod("getModule");

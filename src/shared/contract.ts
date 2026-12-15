@@ -98,6 +98,7 @@ export interface ServerOptions {
   viewDistance: number
   simulationDistance: number
   isLanSimulationAdaptive?: boolean
+  isLanTerrainPrefetchEnabled?: boolean
   /** Spare ways to the host, switched to without anyone noticing. Off, friends come by Radmin only. */
   isAutoSwitchEnabled: boolean
 }
