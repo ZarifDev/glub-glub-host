@@ -18,6 +18,7 @@ const ACTIVITY_LABEL: Record<ServerActivity, string> = {
 
 interface ServerItemProps {
   server: Group
+  accountLogin: string
   isActive: boolean
   activity?: ServerActivity
   loginsInGame: string[]
@@ -27,10 +28,10 @@ interface ServerItemProps {
   onSelect: () => void
 }
 
-export function ServerItem({ server, isActive, activity, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
+export function ServerItem({ server, accountLogin, isActive, activity, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
   const groupActivity = useGroupActivity(server, activity === undefined)
   const shownActivity = activity ?? groupActivity
-  const { info, members } = useServerSummary(server, pictureKey, isActive)
+  const { info, members } = useServerSummary(server, accountLogin, pictureKey, isActive)
   const hasMods = info ? info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
   return (

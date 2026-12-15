@@ -64,6 +64,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
           <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />
         </header>
         <ServerList
+          accountLogin={accountLogin}
           pictureKey={JSON.stringify(picture)}
           servers={servers}
           selectedServer={activeServer}

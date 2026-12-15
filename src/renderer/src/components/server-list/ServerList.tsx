@@ -12,6 +12,7 @@ const NO_GROUP_ACTIVITY: GroupActivity[] = []
 
 interface ServerListProps {
   servers: Group[]
+  accountLogin: string
   selectedServer: WorldRepo
   selectedActivity: ServerActivity
   isLocalSession: boolean
@@ -21,7 +22,7 @@ interface ServerListProps {
   onSelect: (server: WorldRepo) => void
 }
 
-export function ServerList({ servers, selectedServer, selectedActivity, isLocalSession, loginsInGame, pictureKey, isDisabled, onSelect }: ServerListProps) {
+export function ServerList({ servers, accountLogin, selectedServer, selectedActivity, isLocalSession, loginsInGame, pictureKey, isDisabled, onSelect }: ServerListProps) {
   const groups = useSubscription(hostApi.onGroupActivity, NO_GROUP_ACTIVITY)
   const selectedIndex = servers.findIndex((server) => isSameRepo(server, selectedServer))
   return (
@@ -38,6 +39,7 @@ export function ServerList({ servers, selectedServer, selectedActivity, isLocalS
           <ServerItem
             key={`${server.owner}/${server.name}`}
             server={server}
+            accountLogin={accountLogin}
             isActive={isActive}
             activity={activity}
             loginsInGame={isLocal ? loginsInGame : observed?.loginsInGame ?? (isActive ? loginsInGame : NO_LOGINS)}

@@ -51,7 +51,7 @@ export function MainScreen(props: MainScreenProps) {
   const { settings } = profile
   const status = useSessionStatus(group)
   const sync = useSyncStatus(group)
-  const groupInfo = useGroupInfo()
+  const groupInfo = useGroupInfo(group, account.login)
   const { isBusy, errorMessage, run } = useAsyncAction()
 
   useEffect(onRefreshChecks, [status.phase, onRefreshChecks])
