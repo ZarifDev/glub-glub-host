@@ -1,6 +1,6 @@
 import { faBoxArchive, faHardDrive } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
-import type { BackupEntry } from '../../../../shared/contract'
+import type { BackupEntry, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { InfoRow } from '../../components/info-row/InfoRow'
@@ -19,14 +19,14 @@ const loadBackups = () => hostApi.listBackups()
 const backupLabel = (backup: BackupEntry): string => (backup.createdAt ? formatMoment(backup.createdAt) : backup.name)
 const backupSize = (backup: BackupEntry): string => `${formatMegabytes(backup.bytes)} MB`
 
-export function BackupsScreen({ onBack }: { onBack: () => void }) {
+export function BackupsScreen({ group, onBack }: { group: WorldRepo; onBack: () => void }) {
   const { value, errorMessage } = useLoadedValue(loadBackups)
   const [deletedNames, setDeletedNames] = useState<string[]>([])
   const deletion = useAsyncAction()
 
   const remove = (name: string) =>
     deletion.run(async () => {
-      await hostApi.deleteLocalBackup(name)
+      await hostApi.deleteLocalBackup(group, name)
       setDeletedNames((deleted) => [...deleted, name])
     })
 

@@ -35,7 +35,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
   const { isBusy, errorMessage, run } = useAsyncAction()
   const status = useSessionStatus()
   const sync = useSyncStatus()
-  const isLocked = isActivePhase(status.phase) || isBusy
+  const isLocked = isActivePhase(status.phase) || isBusy || Boolean(pendingServer)
 
   useEffect(() => {
     if (pendingServer && isSameRepo(pendingServer, activeServer)) setPendingServer(undefined)
@@ -66,7 +66,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
         <ServerList
           pictureKey={JSON.stringify(picture)}
           servers={servers}
-          selectedServer={pendingServer ?? activeServer}
+          selectedServer={activeServer}
           selectedActivity={describeServerActivity(status.phase, sync.phase)}
           loginsInGame={status.loginsInGame}
           isDisabled={isLocked}
@@ -81,7 +81,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
           />
         </footer>
       </aside>
-      <main className="server-stage">{children}</main>
+      <main className="server-stage" inert={Boolean(pendingServer)}>{children}</main>
     </div>
   )
 }

@@ -1,7 +1,7 @@
-import type { GitHubAccount, Group, HostingMode, LocalProfile, SessionStatus, SyncStatus } from '../../shared/contract'
+import type { GitHubAccount, Group, HostingMode, HostLock, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS, LOOKING_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase } from '../../shared/session-phases'
-import { findActiveGroup } from '../../shared/world-repo'
+import { findActiveGroup, isSameRepo } from '../../shared/world-repo'
 import type { GitHubCredentials } from '../github/client'
 import type { PlaySession } from './play-session'
 
@@ -40,6 +40,7 @@ const THROUGH_APP_PREFIX = 'localhost'
 export class SessionController {
   private session?: PlaySession
   private sessionKey?: string
+  private sessionRepo?: WorldRepo
   private status: SessionStatus = IDLE_SESSION_STATUS
 
   constructor(private readonly deps: SessionControllerDeps) {}
@@ -51,6 +52,10 @@ export class SessionController {
 
   get isActive(): boolean {
     return isActivePhase(this.status.phase) || Boolean(this.session?.isBusy)
+  }
+
+  get isRemoteHostPresent(): boolean {
+    return this.status.phase === 'remote-host'
   }
 
   /** The game reaches the host through this app, so closing it would cut the way in. */
@@ -69,6 +74,7 @@ export class SessionController {
     this.session?.close()
     this.session = undefined
     this.sessionKey = key
+    this.sessionRepo = membership?.group
     this.publish(membership ? LOOKING_SESSION_STATUS : IDLE_SESSION_STATUS)
     this.deps.publishSyncStatus(CHECKING_SYNC_STATUS)
     if (!membership) return
@@ -95,17 +101,21 @@ export class SessionController {
   }
 
   /** Progress and failures arrive through the published status, so the call returns at once. */
-  play(mode?: HostingMode): void {
-    if (!this.session) throw new Error(NO_GROUP_MESSAGE)
-    void this.session.play(mode)
+  play(repo: WorldRepo, mode?: HostingMode): void {
+    void this.sessionOf(repo).play(mode)
   }
 
-  async stop(): Promise<void> {
-    await this.session?.stop()
+  async stop(repo: WorldRepo): Promise<void> {
+    await this.sessionOf(repo).stop()
   }
 
-  async closeRemoteServer(): Promise<void> {
-    await this.session?.closeRemoteServer()
+  private sessionOf(repo: WorldRepo): PlaySession {
+    if (!this.session || !this.sessionRepo || !isSameRepo(this.sessionRepo, repo)) throw new Error(NO_GROUP_MESSAGE)
+    return this.session
+  }
+
+  async closeRemoteServer(repo: WorldRepo, host: Pick<HostLock, 'login' | 'startedAt'>): Promise<void> {
+    await this.sessionOf(repo).closeRemoteServer(repo, host)
   }
 
   async shutdown(): Promise<void> {

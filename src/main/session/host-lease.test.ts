@@ -31,6 +31,20 @@ describe('isLockHeld', () => {
 })
 
 describe('HostLease', () => {
+  it('never sends a close request to a later session of the same player', async () => {
+    const lock = { ...lockAt(githubNow), acceptsClose: true, startedAt: githubNow.toISOString() }
+    const content = Buffer.from(JSON.stringify(lock)).toString('base64')
+    const request = vi.fn(async () => new Response(JSON.stringify({ sha: 'abc', content })))
+    vi.stubGlobal('fetch', request)
+    const lease = new HostLease({
+      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      login: 'bia',
+      isServing: async () => false
+    })
+    await expect(lease.requestClose({ login: lock.login, startedAt: ago(LOCK_STALE_AFTER_MS).toISOString() })).rejects.toThrow('Pedido')
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
   it('judges staleness by the GitHub clock, not the local one', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(githubNow.getTime() + 60 * 60_000))

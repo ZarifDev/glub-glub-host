@@ -360,11 +360,11 @@ export interface GlubGlubHostApi {
   cancelJoin(): Promise<void>
   answerJoinRequest(login: string, isAccepted: boolean): Promise<void>
   switchGroup(repo: WorldRepo): Promise<void>
-  leaveGroup(): Promise<void>
-  renameGroup(name: string): Promise<void>
-  removeMember(login: string): Promise<void>
-  replaceWorld(folder: string): Promise<void>
-  deleteWorld(): Promise<void>
+  leaveGroup(repo: WorldRepo): Promise<void>
+  renameGroup(repo: WorldRepo, name: string): Promise<void>
+  removeMember(repo: WorldRepo, login: string): Promise<void>
+  replaceWorld(repo: WorldRepo, folder: string): Promise<void>
+  deleteWorld(repo: WorldRepo): Promise<void>
   publishMods(folder: string): Promise<void>
   /** Undefined when the group already has what its source offers. */
   checkModsUpdate(): Promise<ModsUpdate | undefined>
@@ -386,16 +386,16 @@ export interface GlubGlubHostApi {
   listMembers(repo?: WorldRepo): Promise<GroupMember[]>
   getGroupInfo(repo?: WorldRepo): Promise<GroupInfo>
   joinRadmin(): Promise<void>
-  updateRadmin(network: string, password: string): Promise<void>
+  updateRadmin(repo: WorldRepo, network: string, password: string): Promise<void>
   addMember(login: string): Promise<void>
   listInvites(): Promise<PendingInvite[]>
   reinvite(login: string): Promise<void>
-  setOperator(login: string, isOperator: boolean): Promise<void>
+  setOperator(repo: WorldRepo, login: string, isOperator: boolean): Promise<void>
   setMinecraftVersion(version: string): Promise<void>
   setOnlineMode(isOnlineMode: boolean): Promise<void>
   setServerOptions(options: ServerOptions): Promise<void>
   listBackups(): Promise<BackupEntry[]>
-  deleteLocalBackup(name: string): Promise<void>
+  deleteLocalBackup(repo: WorldRepo, name: string): Promise<void>
   cancelTransfer(): Promise<void>
   setAutoSync(isEnabled: boolean): Promise<void>
   setOpensAtLogin(opensAtLogin: boolean): Promise<void>
@@ -404,10 +404,10 @@ export interface GlubGlubHostApi {
   checkForUpdate(): Promise<boolean>
   openLogsFolder(): Promise<void>
   runChecks(): Promise<CheckItem[]>
-  play(mode?: HostingMode): Promise<void>
-  stop(): Promise<void>
+  play(repo: WorldRepo, mode?: HostingMode): Promise<void>
+  stop(repo: WorldRepo): Promise<void>
   /** Asks whoever hosts to close the server; only the owner and operators are obeyed. */
-  closeRemoteServer(): Promise<void>
+  closeRemoteServer(repo: WorldRepo, host: Pick<HostLock, 'login' | 'startedAt'>): Promise<void>
   installUpdate(): Promise<void>
   openRadmin(): Promise<void>
   installRadmin(): Promise<void>

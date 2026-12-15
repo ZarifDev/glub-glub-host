@@ -1,8 +1,8 @@
 import { faEarthAmericas, faPuzzlePiece, faServer, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useState } from 'react'
-import type { CheckItem, GitHubAccount, Group, HostingMode, JoinRequest, LocalProfile } from '../../../../shared/contract'
+import type { CheckItem, GitHubAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile } from '../../../../shared/contract'
 import { isActivePhase } from '../../../../shared/session-phases'
-import { canManage, isOwnedBy, repoUrl } from '../../../../shared/world-repo'
+import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
@@ -59,10 +59,11 @@ export function MainScreen(props: MainScreenProps) {
   const isOwner = isOwnedBy(group, account.login)
   const isManager = canManage(group, account.login)
   const isSessionActive = isActivePhase(status.phase)
+  const isRemovalBlocked = isBusy || isSessionActive || status.phase === 'remote-host'
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
-  const play = (mode?: HostingMode) => run(() => hostApi.play(mode))
-  const stop = () => run(() => hostApi.stop())
+  const play = (mode?: HostingMode) => run(() => hostApi.play(group, mode))
+  const stop = () => run(() => hostApi.stop(group))
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
   const goHome = () => setView('home')
@@ -71,22 +72,24 @@ export function MainScreen(props: MainScreenProps) {
     if (isManager) hostApi.listPcMods().catch((error: unknown) => console.warn('Mods do PC não lidos', error))
   }, [isManager])
   const [isDeleting, setIsDeleting] = useState(false)
-  const [isClosing, setIsClosing] = useState(false)
+  const [closingHost, setClosingHost] = useState<HostLock>()
+  useEffect(() => {
+    if (closingHost && (status.host?.login !== closingHost.login || status.host.startedAt !== closingHost.startedAt)) setClosingHost(undefined)
+  }, [closingHost, status.host])
   const closeRemoteServer = () => {
-    setIsClosing(false)
-    void run(() => hostApi.closeRemoteServer())
+    if (!closingHost) return
+    setClosingHost(undefined)
+    void run(() => hostApi.closeRemoteServer(group, closingHost))
   }
   const rename = (name: string) =>
     run(async () => {
-      await hostApi.renameGroup(name)
+      await hostApi.renameGroup(group, name)
       onProfileChanged()
     })
-  // The app token cannot delete repositories, so the owner finishes on GitHub's settings page.
-  const deleteGroup = () => {
+  const removeLocalGroup = () => {
     setIsDeleting(false)
     void run(async () => {
-      await hostApi.leaveGroup()
-      await hostApi.openExternal(`${repoUrl(group)}/settings`)
+      await hostApi.leaveGroup({ owner: group.owner, name: group.name })
       onProfileChanged()
     })
   }
@@ -97,11 +100,11 @@ export function MainScreen(props: MainScreenProps) {
     case 'mods':
       return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
     case 'world':
-      return <WorldScreen group={group} groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onOpenBackups={() => setView('backups')} onBack={goHome} />
+      return <WorldScreen group={group} groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} onOpenBackups={() => setView('backups')} onBack={goHome} />
     case 'backups':
-      return <BackupsScreen onBack={() => setView('world')} />
+      return <BackupsScreen group={group} onBack={() => setView('world')} />
     case 'members':
-      return <MembersScreen isOwner={isOwner} isSessionActive={isSessionActive} onLeftGroup={onProfileChanged} onBack={goHome} />
+      return <MembersScreen group={group} isOwner={isOwner} isSessionActive={isRemovalBlocked} onLeftGroup={onProfileChanged} onBack={goHome} />
     case 'settings':
       return (
         <SettingsScreen account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
@@ -111,41 +114,41 @@ export function MainScreen(props: MainScreenProps) {
   }
   return (
     <Screen
-      title={<GroupTitle name={group.name} isEditable={isOwner && !isSessionActive} isBusy={isBusy} onRename={rename} />}
+      title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy} onRename={rename} />}
       subtitle={<ServerStatusTitle status={status} />}
-      headerAction={isOwner && !isSessionActive && <IconButton icon={faTrashCan} label="Excluir grupo" isDestructive onClick={() => setIsDeleting(true)} />}
+      headerAction={isOwner && !isRemovalBlocked && <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive onClick={() => setIsDeleting(true)} />}
       footer={
         <>
           {isOwner && <InviteButton />}
         </>
       }
     >
-      {isDeleting && (
+      {isDeleting && !isRemovalBlocked && (
         <ConfirmDialog
-          title="Excluir grupo"
-          warning="O grupo e a rede do Radmin somem para todos. Termine no GitHub."
-          confirmLabel="Excluir grupo"
-          onConfirm={deleteGroup}
+          title="Remover deste PC?"
+          warning={`${group.owner}/${group.name} sai da lista. O mundo e a rede ficam intactos.`}
+          confirmLabel="Remover"
+          onConfirm={removeLocalGroup}
           onCancel={() => setIsDeleting(false)}
         />
       )}
-      {isClosing && (
+      {closingHost && (
         <ConfirmDialog
           title="Fechar servidor"
-          warning={`Todos saem do jogo. ${status.host?.playerName ?? 'Quem hospeda'} salva e envia o mundo.`}
+          warning={`Todos saem do jogo. ${closingHost.playerName} salva e envia o mundo.`}
           confirmLabel="Fechar servidor"
           onConfirm={closeRemoteServer}
-          onCancel={() => setIsClosing(false)}
+          onCancel={() => setClosingHost(undefined)}
         />
       )}
       <ServerStatus status={status} sync={sync}>
-        <NetworkFields group={group} isEditable={isOwner && !isSessionActive} onSaved={onProfileChanged} />
+        <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} onSaved={onProfileChanged} />
         <div className="server-status-pair">
           <SyncSelect settings={settings} status={sync} />
           <VersionSelect groupInfo={groupInfo} isEditable={isManager && !isSessionActive} />
         </div>
       </ServerStatus>
-      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={(mode) => void play(mode)} onStop={() => void stop()} canClose={isManager} onClose={() => setIsClosing(true)} />
+      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={(mode) => void play(mode)} onStop={() => void stop()} canClose={isManager} onClose={() => setClosingHost(status.host)} />
       <ListGroup>
         <ActionRow label="Servidor" hint="Dificuldade, PvP, distâncias e quem pode entrar" icon={faServer} onClick={() => setView('server')} />
         <ActionRow label="Mundo" hint="Pasta, backups e troca do mundo" icon={faEarthAmericas} onClick={() => setView('world')} />

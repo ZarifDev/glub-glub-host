@@ -41,7 +41,7 @@ export function NetworkFields({ group, isEditable, onSaved }: NetworkFieldsProps
     if (next.network === group.radminNetwork && next.password === group.radminPassword) return cancel()
     if (draft.trim() === '') return
     void run(async () => {
-      await hostApi.updateRadmin(next.network, next.password)
+      await hostApi.updateRadmin(group, next.network, next.password)
       cancel()
       onSaved()
     })

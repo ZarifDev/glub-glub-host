@@ -205,7 +205,8 @@ function startApp(): void {
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
     pendingModsPathOf: (repo) => syncPathsFor(getServerDir(repo)).pendingMods,
     installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),
-    isSessionActive: () => sessions.isActive,
+    isSessionActive: () => sessions.isActive || sessions.isCarryingGame,
+    isGroupInUse: () => sessions.isActive || sessions.isRemoteHostPresent || sessions.isCarryingGame,
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
     backupsDirsOf: async (repo) => [...new Set([backupsDirFor(repo, await readSettings()), defaultBackupsDir(repo)])],
@@ -244,10 +245,11 @@ function startApp(): void {
     }
     knownGroups = profile.groups
     if (!isWindowStarted) return
-    events.send(IpcChannel.profile, profile)
     const credentials = await loginFlow.loadCredentials()
+    if (profile !== await profiles.load()) return
     groups.applyProfile(profile, credentials)
     sessions.attach(membershipOf(profile, credentials))
+    events.send(IpcChannel.profile, profile)
   }
 
   const isAnsweringScreen = registerIpc({

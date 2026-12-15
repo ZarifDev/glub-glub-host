@@ -20,7 +20,7 @@ import type {
 } from '../../shared/contract'
 import { DEFAULT_SERVER_OPTIONS } from '../../shared/initial-states'
 import { describeError } from '../../shared/describe-error'
-import { isHostActive } from '../session/host-lease'
+import { isHostActive, readLock } from '../session/host-lease'
 import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
 import { findActiveGroup, canManage, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
@@ -55,7 +55,9 @@ const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
 const NO_GROUP_MESSAGE = 'Sem grupo'
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
 const MANUAL_JOIN_MESSAGE = 'Entre na rede pelo Radmin'
-const MANUAL_LEAVE_MESSAGE = 'Não saí da rede do Radmin. Tente de novo para excluir assim mesmo'
+const GROUP_CHANGED_MESSAGE = 'O grupo mudou. Confira a seleção.'
+const GROUP_IN_USE_MESSAGE = 'Grupo em uso'
+const REPO_REFERENCE = /^([a-z\d-]+)\/([a-z\d_-][a-z\d_.-]*)$/i
 const MANUAL_PASSWORD_MESSAGE = 'Não mudei a senha no Radmin'
 const UNKNOWN_GROUP_MESSAGE = 'Grupo não encontrado'
 const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
@@ -92,6 +94,7 @@ export interface GroupServiceDeps {
   /** Undefined once the upload is over. */
   publishModsProgress(progress: TransferProgress | undefined): void
   isSessionActive(): boolean
+  isGroupInUse(): boolean
   resetSyncState(repo: WorldRepo): Promise<void>
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
   /** The folder in use first, then any other that still holds backups. */
@@ -178,8 +181,28 @@ export class GroupService {
   }
 
   requestJoinWithCode(inviteCode: string): Promise<void> {
+    const reference = REPO_REFERENCE.exec(inviteCode)
+    if (reference) return this.restoreGroup({ owner: reference[1], name: reference[2] })
     const group = decodeInvite(inviteCode)
     return this.startJoin({ owner: group.owner, name: group.name }, group)
+  }
+
+  private async restoreGroup(repo: WorldRepo): Promise<void> {
+    this.assertGroupUnused()
+    const { credentials, profile } = await this.requireSignedIn()
+    const client = GitHubClient.forRepo(repo, credentials)
+    const summary = await fetchRepoSummary(client)
+    if (!summary?.isPrivate || !summary.canPush || !isSameRepo(summary, repo)) throw new Error(UNKNOWN_GROUP_MESSAGE)
+    const { radminNetwork, radminPassword, operators, mods } = await requireGroupSettings(client)
+    if (typeof radminNetwork !== 'string' || typeof radminPassword !== 'string') throw new Error(UNKNOWN_GROUP_MESSAGE)
+    const restored = { owner: summary.owner, name: summary.name, radminNetwork, radminPassword, operators, hasMods: Boolean(mods) }
+    await this.deps.profiles.update((current) => {
+      this.assertGroupUnused()
+      if (current.account?.login !== profile.account.login || current.activeGroup !== profile.activeGroup) throw new Error(GROUP_CHANGED_MESSAGE)
+      const groups = current.groups.some((known) => isSameRepo(known, repo)) ? current.groups : [...current.groups, restored]
+      return { ...current, groups, activeGroup: { owner: summary.owner, name: summary.name } }
+    })
+    this.deps.publishJoinState({ phase: 'accepted', repo })
   }
 
   cancelJoin(): void {
@@ -207,9 +230,11 @@ export class GroupService {
     if (!isReady) throw new Error(MANUAL_JOIN_MESSAGE)
   }
 
-  async updateRadmin(radminNetwork: string, radminPassword: string): Promise<void> {
+  async updateRadmin(repo: WorldRepo, radminNetwork: string, radminPassword: string): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, group } = await this.requireOwnedGroup(OWNER_ONLY_MESSAGE)
+    const { credentials, group } = await this.requireOwnedGroup(OWNER_ONLY_MESSAGE, repo)
+    this.assertGroupUnused()
+    if (await readLock(GitHubClient.forRepo(group, credentials))) throw new Error(GROUP_IN_USE_MESSAGE)
     const next = { radminNetwork, radminPassword }
     const isRenamed = radminNetwork !== group.radminNetwork
     // Radmin goes first, so a failure there leaves the group pointing at a network that still works.
@@ -219,9 +244,7 @@ export class GroupService {
       throw new Error(MANUAL_PASSWORD_MESSAGE)
     }
     await updateGroupSettings(group, next, credentials)
-    await this.saveGroup({ ...group, ...next })
-    if (!isRenamed || (await this.isNetworkShared(group))) return
-    if (!(await this.deps.radmin.leave(group, true))) console.warn('Rede antiga não excluída no Radmin', group.radminNetwork)
+    await this.updateSavedGroup(group, next)
   }
 
   /** Members learn about a network or name the owner changed the next time the app opens. */
@@ -235,7 +258,12 @@ export class GroupService {
     if (settings) {
       const { radminNetwork, radminPassword, operators = [] } = settings
       const isSame = radminNetwork === group.radminNetwork && radminPassword === group.radminPassword && String(operators) === String(group.operators ?? [])
-      if (!isSame) await this.saveGroup({ ...group, radminNetwork, radminPassword, operators })
+      if (!isSame) {
+        await this.deps.profiles.update((profile) => ({
+          ...profile,
+          groups: profile.groups.map((known) => known === group ? { ...known, radminNetwork, radminPassword, operators } : known)
+        }))
+      }
     }
     const summary = await fetchRepoSummary(client)
     if (summary && !this.deps.isSessionActive()) await this.applyRename(group, summary)
@@ -243,61 +271,58 @@ export class GroupService {
 
   async switchGroup(repo: WorldRepo): Promise<void> {
     this.assertNoActiveSession()
+    if (this.isPublishingMods) throw new Error(MODS_BUSY_MESSAGE)
     const { groups } = await this.deps.profiles.load()
     if (!groups.some((group) => isSameRepo(group, repo))) throw new Error(UNKNOWN_GROUP_MESSAGE)
     await this.deps.profiles.update((profile) => ({ ...profile, activeGroup: { owner: repo.owner, name: repo.name } }))
   }
 
-  /** The network Radmin last failed to leave. */
-  private refusedLeave?: string
-
-  async leaveGroup(): Promise<void> {
-    this.assertNoActiveSession()
-    const profile = await this.deps.profiles.load()
-    const active = findActiveGroup(profile)
-    if (active) await this.assertNoUnsentWorld(active)
-    if (active && !(await this.isNetworkShared(active))) {
-      const isOwner = profile.account ? isOwnedBy(active, profile.account.login) : false
-      // Radmin may not be drivable, or the network already gone: asking again removes the group anyway.
-      if (!(await this.deps.radmin.leave(active, isOwner)) && this.refusedLeave !== active.radminNetwork) {
-        this.refusedLeave = active.radminNetwork
-        throw new Error(MANUAL_LEAVE_MESSAGE)
-      }
-    }
-    await this.deps.profiles.update((profile) => {
-      const active = findActiveGroup(profile)
-      const groups = active ? profile.groups.filter((group) => !isSameRepo(group, active)) : profile.groups
-      return { ...profile, groups, activeGroup: groups[0] && { owner: groups[0].owner, name: groups[0].name } }
+  async leaveGroup(repo: WorldRepo): Promise<void> {
+    const { group, credentials, profile } = await this.requireSignedIn()
+    if (!repo || !group || !isSameRepo(group, repo)) throw new Error(GROUP_CHANGED_MESSAGE)
+    this.assertGroupUnused()
+    await this.assertNoUnsentWorld(group)
+    // Even a stale heartbeat can belong to a host that lost GitHub while still playing.
+    if (await readLock(GitHubClient.forRepo(group, credentials))) throw new Error(GROUP_IN_USE_MESSAGE)
+    await this.deps.profiles.update((current) => {
+      this.assertGroupUnused()
+      if (current.account?.login !== profile.account.login || findActiveGroup(current) !== group) throw new Error(GROUP_CHANGED_MESSAGE)
+      const groups = current.groups.filter((known) => !isSameRepo(known, group))
+      return { ...current, groups, activeGroup: groups[0] && { owner: groups[0].owner, name: groups[0].name } }
     })
   }
 
-  async renameGroup(name: string): Promise<void> {
+  private assertGroupUnused(): void {
+    if (this.deps.isGroupInUse() || this.isPublishingMods || this.isJoining) throw new Error(GROUP_IN_USE_MESSAGE)
+  }
+
+  async renameGroup(repo: WorldRepo, name: string): Promise<void> {
     this.assertNoActiveSession()
     const trimmed = name.trim()
     if (trimmed === '') throw new Error(NAME_REQUIRED_MESSAGE)
-    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
     await this.applyRename(group, await renameRepo(group, trimmed, credentials))
   }
 
-  async removeMember(login: string): Promise<void> {
-    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+  async removeMember(repo: WorldRepo, login: string): Promise<void> {
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
     if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
     const { operators = [] } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
-    if (operators.includes(login.toLowerCase())) await this.setOperator(login, false)
+    if (operators.includes(login.toLowerCase())) await this.setOperator(group, login, false)
     await removeMember(group, credentials, login)
   }
 
-  async replaceWorld(folder: string): Promise<void> {
+  async replaceWorld(repo: WorldRepo, folder: string): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, profile, group } = await this.requireManagedGroup()
+    const { credentials, profile, group } = await this.requireManagedGroup(repo)
     await this.assertNoUnsentWorld(group)
     await replaceWorld(group, folder, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
   }
 
-  async deleteWorld(): Promise<void> {
+  async deleteWorld(repo: WorldRepo): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, profile, group } = await this.requireManagedGroup()
+    const { credentials, profile, group } = await this.requireManagedGroup(repo)
     await this.assertNoUnsentWorld(group)
     await deleteWorld(group, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
@@ -344,14 +369,14 @@ export class GroupService {
     await reinvite(group, credentials, login)
   }
 
-  async setOperator(login: string, isOperator: boolean): Promise<void> {
-    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
+  async setOperator(repo: WorldRepo, login: string, isOperator: boolean): Promise<void> {
+    const { credentials, group } = await this.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
     if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
     const { operators = [] } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
     const others = operators.filter((operator) => operator !== login.toLowerCase())
     const next = isOperator ? [...others, login.toLowerCase()] : others
     await updateGroupSettings(group, { operators: next }, credentials)
-    await this.saveGroup({ ...group, operators: next })
+    await this.updateSavedGroup(group, { operators: next })
   }
 
   /** Mods are built for one game version, so it only changes without them. */
@@ -359,11 +384,12 @@ export class GroupService {
     const { credentials, group } = await this.requireActiveGroup()
     const { mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
     if (mods) throw new Error(MODS_PIN_VERSION_MESSAGE)
-    return this.changeGroupSettings({ minecraftVersion })
+    return this.changeGroupSettings({ minecraftVersion }, group)
   }
 
-  publishMods(folder: string): Promise<void> {
+  publishMods(folder: string, expected?: WorldRepo): Promise<void> {
     return this.publishPack(async ({ group, credentials, minecraftVersion, onProgress }) => {
+      if (expected && !isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const loader = await detectPackLoader(await findGameFolder(folder))
       const signature = await readModsSignature(folder)
       const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress })
@@ -371,8 +397,9 @@ export class GroupService {
     })
   }
 
-  private followPack(slug: string): Promise<void> {
+  private followPack(expected: WorldRepo, slug: string): Promise<void> {
     return this.publishPack(async ({ group, credentials, minecraftVersion }) => {
+      if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const { pack, release } = await publishCurseForgePack({
         repo: group,
         credentials,
@@ -390,8 +417,8 @@ export class GroupService {
       const { mods, source } = await build({ group, credentials, minecraftVersion, onProgress })
       const added = current ? addedFiles(current) : []
       const composed = await composePack({ repo: group, credentials, minecraftVersion, installedModsDir }, mods, added)
-      await this.changeGroupSettings({ mods: composed })
-      await this.saveGroup({ ...group, modsSource: source })
+      await this.changeGroupSettings({ mods: composed }, group)
+      await this.updateSavedGroup(group, { modsSource: source })
     })
   }
 
@@ -420,7 +447,7 @@ export class GroupService {
   async addMods(paths: string[]): Promise<void> {
     const { group, credentials } = await this.requireManagedGroup()
     if (await this.isServerOpen(group, credentials)) return queueMods(this.deps.pendingModsPathOf(group), paths)
-    await this.sendMods(paths)
+    await this.sendMods(group, paths)
   }
 
   async listPendingMods(): Promise<PendingMod[]> {
@@ -442,7 +469,7 @@ export class GroupService {
     for (const { path } of await readPendingMods(list)) {
       if (await this.isServerOpen(group, credentials)) break
       try {
-        await this.sendMods([path])
+        await this.sendMods(group, [path])
         await dropPendingMod(list, path)
         hasSent = true
       } catch (error) {
@@ -459,20 +486,22 @@ export class GroupService {
   }
 
   /** A zip is a whole pack and goes first, so the jars picked with it land on top. */
-  private async sendMods(paths: string[]): Promise<void> {
+  private async sendMods(expected: WorldRepo, paths: string[]): Promise<void> {
     const archives = paths.filter((path) => path.toLowerCase().endsWith('.zip'))
     const jars = paths.filter((path) => !archives.includes(path))
-    for (const archive of archives) await this.addPackArchive(archive)
+    for (const archive of archives) await this.addPackArchive(expected, archive)
     if (jars.length === 0) return
     await this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods }) => {
+      if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const pack = mods ?? (await emptyPack(jars[0], minecraftVersion))
       const next = await addJarsToPack({ repo: group, credentials, minecraftVersion, installedModsDir }, pack, jars)
-      await this.changeGroupSettings({ mods: next })
+      await this.changeGroupSettings({ mods: next }, group)
     })
   }
 
-  private addPackArchive(path: string): Promise<void> {
+  private addPackArchive(expected: WorldRepo, path: string): Promise<void> {
     return this.publishPack(async ({ group, credentials, minecraftVersion }) => {
+      if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const request = { repo: group, credentials, minecraftVersion, digestCachePath: this.deps.modDigestCachePath, signal: new AbortController().signal }
       return { mods: await publishPackArchive(path, request) }
     })
@@ -500,7 +529,7 @@ export class GroupService {
   private changeAddedMods(compose: (target: ModGroup, pack: ModPack) => Promise<ModPack | undefined>): Promise<void> {
     return this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods }) => {
       if (!mods) throw new Error(NO_PACK_MESSAGE)
-      await this.changeGroupSettings({ mods: await compose({ repo: group, credentials, minecraftVersion, installedModsDir }, mods) })
+      await this.changeGroupSettings({ mods: await compose({ repo: group, credentials, minecraftVersion, installedModsDir }, mods) }, group)
     })
   }
 
@@ -512,14 +541,13 @@ export class GroupService {
 
   /** The mods added one by one stay; without any, the group goes back to vanilla. */
   async removePack(): Promise<void> {
-    await this.changeMods(async ({ mods }) => {
+    await this.changeMods(async ({ mods, group }) => {
       if (!mods) return
       const added = addedFiles(mods)
       const kept = { loader: mods.loader, loaderVersion: mods.loaderVersion, files: added }
-      await this.changeGroupSettings({ mods: added.length === 0 ? undefined : kept })
+      await this.changeGroupSettings({ mods: added.length === 0 ? undefined : kept }, group)
+      await this.updateSavedGroup(group, { modsSource: undefined })
     })
-    const { group } = await this.requireActiveGroup()
-    await this.saveGroup({ ...group, modsSource: undefined })
   }
 
   /** Only tells: the owner decides when the group changes. */
@@ -547,12 +575,12 @@ export class GroupService {
         : { slug: source.slug, release: await findLatestRelease(source.slug) }
     if (newer && !(source.kind === 'curseforge' && source.fileId === newer.release.fileId)) {
       const version = newer.release.fileName.replace(/\.zip$/i, '')
-      return { update: { version }, apply: () => this.followPack(newer.slug) }
+      return { update: { version }, apply: () => this.followPack(group, newer.slug) }
     }
     if (source.kind === 'folder' && !isComparableSignature(source.signature)) {
       await this.rememberPackFolder(group, source.folder, source.loader)
     } else if (source.kind === 'folder' && (await readModsSignature(source.folder)) !== source.signature) {
-      return { update: { version: 'Pasta alterada' }, apply: () => this.publishMods(source.folder) }
+      return { update: { version: 'Pasta alterada' }, apply: () => this.publishMods(source.folder, group) }
     }
     return undefined
   }
@@ -563,7 +591,10 @@ export class GroupService {
     const updates = mods ? await findAddedUpdates(mods, minecraftVersion) : []
     if (updates.length === 0) return undefined
     const version = updates.length === 1 ? updates[0].file.name.replace(/\.jar$/i, '') : `${updates.length} mods`
-    return { update: { version }, apply: () => this.changeAddedMods((target, pack) => applyAddedUpdates(target, pack, updates)) }
+    return { update: { version }, apply: () => this.changeAddedMods((target, pack) => {
+      if (!isSameRepo(target.repo, group)) throw new Error(GROUP_CHANGED_MESSAGE)
+      return applyAddedUpdates(target, pack, updates)
+    }) }
   }
 
   setOnlineMode(isOnlineMode: boolean): Promise<void> {
@@ -584,9 +615,9 @@ export class GroupService {
     return [...local, ...remote].sort((first, second) => (second.createdAt ?? '').localeCompare(first.createdAt ?? ''))
   }
 
-  async deleteLocalBackup(name: string): Promise<void> {
+  async deleteLocalBackup(repo: WorldRepo, name: string): Promise<void> {
     const group = findActiveGroup(await this.deps.profiles.load())
-    if (!group) throw new Error(NO_GROUP_MESSAGE)
+    if (!group || !isSameRepo(group, repo)) throw new Error(GROUP_CHANGED_MESSAGE)
     await deleteLocalBackup(await this.deps.backupsDirsOf(group), name)
   }
 
@@ -644,9 +675,9 @@ export class GroupService {
     await this.deps.logout()
   }
 
-  private async changeGroupSettings(change: Partial<GroupSettings>): Promise<void> {
+  private async changeGroupSettings(change: Partial<GroupSettings>, expected?: WorldRepo): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, group } = await this.requireManagedGroup()
+    const { credentials, group } = await this.requireManagedGroup(expected)
     await updateGroupSettings(group, change, credentials)
   }
 
@@ -675,9 +706,10 @@ export class GroupService {
     return { credentials, profile: { ...profile, account: profile.account }, group: findActiveGroup(profile) }
   }
 
-  private async requireActiveGroup(): Promise<SignedIn & { group: Group }> {
+  private async requireActiveGroup(expected?: WorldRepo): Promise<SignedIn & { group: Group }> {
     const signedIn = await this.requireSignedIn()
     if (!signedIn.group) throw new Error(NO_GROUP_MESSAGE)
+    if (expected && !isSameRepo(signedIn.group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
     return { ...signedIn, group: signedIn.group }
   }
 
@@ -689,15 +721,15 @@ export class GroupService {
     return { ...signedIn, group, isActive: signedIn.group !== undefined && isSameRepo(signedIn.group, group) }
   }
 
-  private async requireOwnedGroup(notOwnerMessage: string): Promise<SignedIn & { group: Group }> {
-    const signedIn = await this.requireActiveGroup()
+  private async requireOwnedGroup(notOwnerMessage: string, expected?: WorldRepo): Promise<SignedIn & { group: Group }> {
+    const signedIn = await this.requireActiveGroup(expected)
     if (!isOwnedBy(signedIn.group, signedIn.profile.account.login)) throw new Error(notOwnerMessage)
     return signedIn
   }
 
   /** Operators are read from GitHub each time, so a role taken back stops working at once. */
-  private async requireManagedGroup(): Promise<SignedIn & { group: Group }> {
-    const signedIn = await this.requireActiveGroup()
+  private async requireManagedGroup(expected?: WorldRepo): Promise<SignedIn & { group: Group }> {
+    const signedIn = await this.requireActiveGroup(expected)
     const { credentials, profile, group } = signedIn
     if (isOwnedBy(group, profile.account.login)) return signedIn
     const { operators } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
@@ -729,10 +761,11 @@ export class GroupService {
     }))
   }
 
-  /** A network another group here also uses is not this group's to delete or leave. */
-  private async isNetworkShared(group: Group): Promise<boolean> {
-    const { groups } = await this.deps.profiles.load()
-    return groups.some((other) => !isSameRepo(other, group) && other.radminNetwork === group.radminNetwork)
+  private async updateSavedGroup(repo: WorldRepo, change: Partial<Group>): Promise<void> {
+    await this.deps.profiles.update((profile) => ({
+      ...profile,
+      groups: profile.groups.map((known) => isSameRepo(known, repo) ? { ...known, ...change } : known)
+    }))
   }
 
   private async saveGroup(group: Group): Promise<void> {

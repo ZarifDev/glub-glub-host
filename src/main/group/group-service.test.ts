@@ -2,15 +2,22 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Group, LocalProfile } from '../../shared/contract'
 import { DEFAULT_SETTINGS, EMPTY_PROFILE } from '../../shared/initial-states'
 import { listMembers } from './collaborators'
+import { readLock } from '../session/host-lease'
+import { fetchRepoSummary } from '../github/repo-summary'
+import { readGroupSettings, requireGroupSettings } from './group-settings'
 import { GroupService, type GroupServiceDeps } from './group-service'
 
 vi.mock('./collaborators', () => ({ listMembers: vi.fn() }))
+vi.mock('../session/host-lease', () => ({ readLock: vi.fn() }))
+vi.mock('../github/repo-summary', () => ({ fetchRepoSummary: vi.fn() }))
+vi.mock('./group-settings', () => ({ readGroupSettings: vi.fn(async () => undefined), requireGroupSettings: vi.fn() }))
+vi.mock('./player-profiles', () => ({ readPlayerProfile: vi.fn(async () => undefined) }))
 
 const group = (name: string, radminNetwork: string): Group => ({ owner: 'dono', name, radminNetwork, radminPassword: 'senha' })
 
 const EXISTING_MEMBER = { login: 'amigo', isOwner: false, isOperator: false } as const
 
-function setUp(groups: Group[], hasLeft: boolean) {
+function setUp(groups: Group[]) {
   let profile: LocalProfile = {
     ...EMPTY_PROFILE,
     settings: DEFAULT_SETTINGS,
@@ -18,7 +25,9 @@ function setUp(groups: Group[], hasLeft: boolean) {
     groups,
     activeGroup: groups[0]
   }
-  const leave = vi.fn(async () => hasLeft)
+  const leave = vi.fn()
+  const isGroupInUse = vi.fn(() => false)
+  const hasUnsentWorld = vi.fn(async () => false)
   const service = new GroupService({
     profiles: {
       load: async () => profile,
@@ -28,37 +37,84 @@ function setUp(groups: Group[], hasLeft: boolean) {
     beacon: { onlinePlayerNames: () => new Map([['amigo', 'Amigo']]) },
     loadCredentials: async () => ({ token: 'token' }),
     isSessionActive: () => false,
-    hasUnsentWorld: async () => false
+    isGroupInUse,
+    hasUnsentWorld,
+    publishJoinState: vi.fn()
   } as unknown as GroupServiceDeps)
-  return { service, leave, groupNames: () => profile.groups.map((known) => known.name) }
+  return { service, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name) }
 }
 
 describe('leaving a group', () => {
-  it('deletes the network the owner no longer uses', async () => {
-    const { service, leave, groupNames } = setUp([group('mundo', 'rede')], true)
-    await service.leaveGroup()
-    expect(leave).toHaveBeenCalledWith(expect.objectContaining({ radminNetwork: 'rede' }), true)
-    expect(groupNames()).toEqual([])
+  const target = group('offline', '')
+  const other = group('modpack', 'rede')
+  it('rejects destructive actions from a screen that no longer owns the selection', async () => {
+    const { service, groupNames } = setUp([target, other])
+    await expect(service.deleteWorld(other)).rejects.toThrow('mudou')
+    await expect(service.replaceWorld(other, 'folder')).rejects.toThrow('mudou')
+    await expect(service.deleteLocalBackup(other, 'old')).rejects.toThrow('mudou')
+    await expect(service.removeMember(other, 'amigo')).rejects.toThrow('mudou')
+    await expect(service.setOperator(other, 'amigo', false)).rejects.toThrow('mudou')
+    await expect(service.updateRadmin(other, 'other', '')).rejects.toThrow('mudou')
+    await expect(service.renameGroup(other, 'new')).rejects.toThrow('mudou')
+    expect(groupNames()).toEqual(['offline', 'modpack'])
   })
 
-  it('keeps a network another group uses', async () => {
-    const { service, leave, groupNames } = setUp([group('mundo', 'rede'), group('outro', 'rede')], true)
-    await service.leaveGroup()
+  it('only removes the confirmed group from this PC', async () => {
+    const { service, leave, groupNames } = setUp([target, other])
+    await service.leaveGroup(target)
     expect(leave).not.toHaveBeenCalled()
-    expect(groupNames()).toEqual(['outro'])
+    expect(groupNames()).toEqual(['modpack'])
   })
 
-  it('keeps the group when Radmin could not be left', async () => {
-    const { service, groupNames } = setUp([group('mundo', 'rede')], false)
-    await expect(service.leaveGroup()).rejects.toThrow('Radmin')
-    expect(groupNames()).toEqual(['mundo'])
+  it('cancels a stale confirmation even if the name matches another owner', async () => {
+    const { service, groupNames } = setUp([target, other])
+    await expect(service.leaveGroup({ ...target, owner: 'outro' })).rejects.toThrow('mudou')
+    await expect(service.leaveGroup(other)).rejects.toThrow('mudou')
+    expect(groupNames()).toEqual(['offline', 'modpack'])
   })
 
-  it('removes it anyway when asked again', async () => {
-    const { service, groupNames } = setUp([group('mundo', 'rede')], false)
-    await expect(service.leaveGroup()).rejects.toThrow('Radmin')
-    await service.leaveGroup()
-    expect(groupNames()).toEqual([])
+  it('never follows a selection change while checking the host', async () => {
+    const { service, groupNames, leave } = setUp([target, other])
+    vi.mocked(readLock).mockImplementationOnce(async () => {
+      await service.switchGroup(other)
+      return undefined
+    })
+    await expect(service.leaveGroup(target)).rejects.toThrow('mudou')
+    expect(groupNames()).toEqual(['offline', 'modpack'])
+    expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('blocks local play, pending saves, unreadable locks and network failures', async () => {
+    const { service, groupNames, leave, isGroupInUse, hasUnsentWorld } = setUp([other])
+    isGroupInUse.mockReturnValueOnce(true)
+    await expect(service.leaveGroup(other)).rejects.toThrow('em uso')
+    hasUnsentWorld.mockResolvedValueOnce(true)
+    await expect(service.leaveGroup(other)).rejects.toThrow('pendente')
+    vi.mocked(readLock).mockResolvedValueOnce({ sha: 'lock' }).mockRejectedValueOnce(new Error('offline'))
+    await expect(service.leaveGroup(other)).rejects.toThrow('em uso')
+    await expect(service.leaveGroup(other)).rejects.toThrow('offline')
+    expect(groupNames()).toEqual(['modpack'])
+    expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('does not switch back on a delayed refresh', async () => {
+    const { service, active } = setUp([target, other])
+    vi.mocked(readGroupSettings).mockImplementationOnce(async () => {
+      await service.switchGroup(other)
+      return { ...target, minecraftVersion: '1.20.1', radminNetwork: 'new' }
+    })
+    await service.refreshGroupSettings()
+    expect(active()?.name).toBe(other.name)
+  })
+
+  it('restores an existing private group from its settings without leaving a network', async () => {
+    const { service, active, leave, groupNames } = setUp([target])
+    vi.mocked(fetchRepoSummary).mockResolvedValueOnce({ ...other, isPrivate: true, canPush: true, isAdmin: true, isOrganization: false })
+    vi.mocked(requireGroupSettings).mockResolvedValueOnce({ ...other, minecraftVersion: '1.20.1' })
+    await service.requestJoinWithCode('dono/modpack')
+    expect(active()?.name).toBe(other.name)
+    expect(groupNames()).toEqual(['offline', 'modpack'])
+    expect(leave).not.toHaveBeenCalled()
   })
 })
 
@@ -68,18 +124,18 @@ describe('listing members', () => {
 
   it('counts the account as online in the active group', async () => {
     vi.mocked(listMembers).mockResolvedValue(members)
-    const { service } = setUp([group('mundo', 'rede'), group('outro', 'rede')], true)
+    const { service } = setUp([group('mundo', 'rede'), group('outro', 'rede')])
     expect(onlineLogins(await service.listMembers())).toEqual(['dono', 'amigo'])
   })
 
   it('does not count the account as online in another saved group', async () => {
     vi.mocked(listMembers).mockResolvedValue(members)
-    const { service } = setUp([group('mundo', 'rede'), group('outro', 'rede')], true)
+    const { service } = setUp([group('mundo', 'rede'), group('outro', 'rede')])
     expect(onlineLogins(await service.listMembers({ owner: 'dono', name: 'outro' }))).toEqual(['amigo'])
   })
 
   it('refuses a repo that is not saved', async () => {
-    const { service } = setUp([group('mundo', 'rede')], true)
+    const { service } = setUp([group('mundo', 'rede')])
     await expect(service.listMembers({ owner: 'dono', name: 'desconhecido' })).rejects.toThrow('Grupo')
   })
 })

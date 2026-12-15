@@ -2,10 +2,10 @@ import { totalmem } from 'node:os'
 import { isIP } from 'node:net'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { GroupSettings, HostingMode, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
+import type { GroupSettings, HostingMode, HostLock, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { isUploadLock } from '../../shared/host-lock'
-import { canManage } from '../../shared/world-repo'
+import { canManage, isSameRepo } from '../../shared/world-repo'
 import { isAutoSwitchOn, MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
 import { openGuestBridge, openHostBridge, type Bridge } from '../bridge/bridge'
 import { openPublicTunnel } from '../bridge/public-tunnel'
@@ -273,9 +273,11 @@ export class PlaySession {
     await sending.attempt
   }
 
-  async closeRemoteServer(): Promise<void> {
-    await this.lease.requestClose()
-    this.closeAsked = this.remote?.lock.startedAt
+  async closeRemoteServer(repo: WorldRepo, host: Pick<HostLock, 'login' | 'startedAt'>): Promise<void> {
+    if (!isSameRepo(repo, this.deps.repo) || this.phase !== 'remote-host' || !host.startedAt ||
+        this.remote?.lock.login !== host.login || this.remote.lock.startedAt !== host.startedAt) throw new Error('A sessão mudou')
+    await this.lease.requestClose(host)
+    this.closeAsked = host.startedAt
     // Shown as closing at once, without waiting for the next look.
     if (this.phase === 'remote-host' && this.remote) this.enterRemote(this.remote)
   }

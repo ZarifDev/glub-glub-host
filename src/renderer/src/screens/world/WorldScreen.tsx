@@ -33,14 +33,14 @@ export function WorldScreen({ group, groupInfo, canEdit, isSessionActive, onOpen
       </ListGroup>
       {canEdit && (
         <ListGroup title="Alterar mundo">
-          <ReplaceWorldRow isDisabled={isDisabled} onReplace={(folder) => void run(() => hostApi.replaceWorld(folder))} />
+          <ReplaceWorldRow isDisabled={isDisabled} onReplace={(folder) => void run(() => hostApi.replaceWorld(group, folder))} />
           <ConfirmAction
             label="Gerar mundo novo"
             icon={faSeedling}
             warning="O atual some para o grupo e fica nos backups. O novo nasce ao abrir o servidor."
             confirmLabel="Gerar mundo novo"
             isDisabled={isDisabled}
-            onConfirm={() => void run(() => hostApi.deleteWorld())}
+            onConfirm={() => void run(() => hostApi.deleteWorld(group))}
           />
         </ListGroup>
       )}

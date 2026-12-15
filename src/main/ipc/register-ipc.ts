@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, HostingMode, LocalProfile, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, LocalProfile, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
@@ -133,12 +133,12 @@ export function registerIpc(deps: IpcDeps): () => boolean {
     groups.answerJoinRequest(login, isAccepted)
   )
   handle(IpcChannel.switchGroup, (_event, repo: WorldRepo) => groups.switchGroup(repo))
-  handle(IpcChannel.leaveGroup, () => groups.leaveGroup())
+  handle(IpcChannel.leaveGroup, (_event, repo: WorldRepo) => groups.leaveGroup(repo))
   handle(IpcChannel.readInviteCode, () => groups.readInviteCode())
-  handle(IpcChannel.renameGroup, (_event, name: string) => groups.renameGroup(name))
-  handle(IpcChannel.removeMember, (_event, login: string) => groups.removeMember(login))
-  handle(IpcChannel.replaceWorld, (_event, folder: string) => groups.replaceWorld(folder))
-  handle(IpcChannel.deleteWorld, () => groups.deleteWorld())
+  handle(IpcChannel.renameGroup, (_event, repo: WorldRepo, name: string) => groups.renameGroup(repo, name))
+  handle(IpcChannel.removeMember, (_event, repo: WorldRepo, login: string) => groups.removeMember(repo, login))
+  handle(IpcChannel.replaceWorld, (_event, repo: WorldRepo, folder: string) => groups.replaceWorld(repo, folder))
+  handle(IpcChannel.deleteWorld, (_event, repo: WorldRepo) => groups.deleteWorld(repo))
   handle(IpcChannel.publishMods, async (_event, folder: string) => {
     await groups.publishMods(folder)
     sessions.wakeSync()
@@ -172,24 +172,24 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.listMembers, (_event, repo?: WorldRepo) => groups.listMembers(repo))
   handle(IpcChannel.getGroupInfo, (_event, repo?: WorldRepo) => groups.getGroupInfo(repo))
   handle(IpcChannel.joinRadmin, () => groups.joinRadmin())
-  handle(IpcChannel.updateRadmin, (_event, network: string, password: string) =>
-    groups.updateRadmin(network, password)
+  handle(IpcChannel.updateRadmin, (_event, repo: WorldRepo, network: string, password: string) =>
+    groups.updateRadmin(repo, network, password)
   )
 
   handle(IpcChannel.addMember, (_event, login: string) => groups.addMember(login))
   handle(IpcChannel.listInvites, () => groups.listInvites())
   handle(IpcChannel.reinvite, (_event, login: string) => groups.reinvite(login))
-  handle(IpcChannel.setOperator, (_event, login: string, isOperator: boolean) => groups.setOperator(login, isOperator))
+  handle(IpcChannel.setOperator, (_event, repo: WorldRepo, login: string, isOperator: boolean) => groups.setOperator(repo, login, isOperator))
   handle(IpcChannel.setMinecraftVersion, (_event, version: string) => groups.setMinecraftVersion(version))
   handle(IpcChannel.setOnlineMode, (_event, isOnlineMode: boolean) => groups.setOnlineMode(isOnlineMode))
   handle(IpcChannel.setServerOptions, (_event, options: ServerOptions) => groups.setServerOptions(options))
   handle(IpcChannel.listBackups, () => groups.listBackups())
-  handle(IpcChannel.deleteLocalBackup, (_event, name: string) => groups.deleteLocalBackup(name))
+  handle(IpcChannel.deleteLocalBackup, (_event, repo: WorldRepo, name: string) => groups.deleteLocalBackup(repo, name))
 
   handle(IpcChannel.runChecks, () => runChecks(() => deps.worldLocation.findSavesDir()))
-  handle(IpcChannel.play, (_event, mode?: HostingMode) => sessions.play(mode === 'lan' ? 'lan' : mode && 'server'))
-  handle(IpcChannel.stop, () => sessions.stop())
-  handle(IpcChannel.closeRemoteServer, () => sessions.closeRemoteServer())
+  handle(IpcChannel.play, (_event, repo: WorldRepo, mode?: HostingMode) => sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server'))
+  handle(IpcChannel.stop, (_event, repo: WorldRepo) => sessions.stop(repo))
+  handle(IpcChannel.closeRemoteServer, (_event, repo: WorldRepo, host: Pick<HostLock, 'login' | 'startedAt'>) => sessions.closeRemoteServer(repo, host))
   handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())
   handle(IpcChannel.installUpdate, () => autoUpdate.install())
   handle(IpcChannel.checkForUpdate, () => autoUpdate.checkNow())

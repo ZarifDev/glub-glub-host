@@ -1,6 +1,6 @@
 import { faRightFromBracket, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useCallback, useState } from 'react'
-import type { GroupMember } from '../../../../shared/contract'
+import type { GroupMember, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { Avatar } from '../../components/avatar/Avatar'
@@ -20,13 +20,14 @@ const memberStatus = ({ isOwner, isOperator, isOnline }: GroupMember): string =>
   [isOwner ? 'Dono' : isOperator ? 'Operador' : undefined, isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')
 
 interface MembersScreenProps {
+  group: WorldRepo
   isOwner: boolean
   isSessionActive: boolean
   onLeftGroup: () => void
   onBack: () => void
 }
 
-export function MembersScreen({ isOwner, isSessionActive, onLeftGroup, onBack }: MembersScreenProps) {
+export function MembersScreen({ group, isOwner, isSessionActive, onLeftGroup, onBack }: MembersScreenProps) {
   const [reloadCount, setReloadCount] = useState(0)
   // reloadCount changes the loader identity, which makes the hook load again.
   const loadMembers = useCallback(() => hostApi.listMembers(), [reloadCount])
@@ -38,6 +39,7 @@ export function MembersScreen({ isOwner, isSessionActive, onLeftGroup, onBack }:
   if (selected) {
     return (
       <MemberDetailScreen
+        group={group}
         member={selected}
         isRemoveBlocked={isSessionActive}
         onChanged={() => setReloadCount((count) => count + 1)}
@@ -47,7 +49,7 @@ export function MembersScreen({ isOwner, isSessionActive, onLeftGroup, onBack }:
   }
   const leave = () =>
     leaving.run(async () => {
-      await hostApi.leaveGroup()
+      await hostApi.leaveGroup({ owner: group.owner, name: group.name })
       onLeftGroup()
     })
 
@@ -86,10 +88,10 @@ export function MembersScreen({ isOwner, isSessionActive, onLeftGroup, onBack }:
       {!isOwner && (
         <ListGroup>
           <ConfirmAction
-            label="Sair do grupo"
+            label="Remover deste PC"
             icon={faRightFromBracket}
-            warning="Você sai do grupo e da rede do Radmin. Para voltar, só com convite."
-            confirmLabel="Sair do grupo"
+            warning={`${group.owner}/${group.name} sai da lista. O mundo e a rede ficam intactos.`}
+            confirmLabel="Remover"
             isDisabled={isSessionActive || leaving.isBusy}
             onConfirm={() => void leave()}
           />

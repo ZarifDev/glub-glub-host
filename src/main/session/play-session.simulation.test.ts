@@ -651,7 +651,7 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
     else await hostServer(ana)
     await seenByBia(bia)
 
-    await bia.session.closeRemoteServer()
+    await bia.session.closeRemoteServer({ owner: 'amigos', name: 'mundo' }, bia.status().host!)
 
     await ana.until('idle')
     expect(ana.status().message).toBe('Fechado por bia')
@@ -674,7 +674,7 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
     await vi.waitFor(() => expect(github.lock()).toBeDefined())
     await seenByBia(bia)
 
-    await bia.session.closeRemoteServer()
+    await bia.session.closeRemoteServer({ owner: 'amigos', name: 'mundo' }, bia.status().host!)
 
     await ana.until('idle')
     expect(ana.status().message).toBe('Fechado por bia')
@@ -688,7 +688,7 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
     await hostServer(ana)
     await seenByBia(bia)
 
-    await bia.session.closeRemoteServer()
+    await bia.session.closeRemoteServer({ owner: 'amigos', name: 'mundo' }, bia.status().host!)
     await new Promise((resolve) => setTimeout(resolve, 300))
 
     expect(ana.status().phase).toBe('hosting')
@@ -708,7 +708,7 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
       await stopping()
     }
 
-    await bia.session.closeRemoteServer()
+    await bia.session.closeRemoteServer({ owner: 'amigos', name: 'mundo' }, bia.status().host!)
     await ana.until('saving')
     await new Promise((resolve) => setTimeout(resolve, 200))
     github.isDown = false

@@ -138,13 +138,15 @@ export class HostLease {
   }
 
   /** Asks the other PC that holds the lock to close its server. */
-  requestClose(): Promise<void> {
+  requestClose(host: Pick<HostLock, 'login' | 'startedAt'>): Promise<void> {
     return this.queue.run(async () => {
       for (let attempt = 1; attempt <= LOCK_WRITE_ATTEMPTS; attempt++) {
         const current = await readLock(this.deps.client)
         const lock = current?.lock
-        // Already closed, ours, or from a version that would not listen.
-        if (!current || !lock?.acceptsClose || isOwnLock(lock, this.deps.login)) return
+        if (!current || !lock?.acceptsClose || isOwnLock(lock, this.deps.login) ||
+            !host.startedAt || lock.login !== host.login || lock.startedAt !== host.startedAt) {
+          throw new Error(CLOSE_NOT_SENT_MESSAGE)
+        }
         // Against the heartbeat of the host, the read is simply made again.
         if (await this.writeLock({ ...lock, closeRequestedBy: this.deps.login }, current.sha)) return
       }
