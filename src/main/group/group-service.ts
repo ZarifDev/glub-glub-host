@@ -55,7 +55,7 @@ const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
 const NO_GROUP_MESSAGE = 'Sem grupo'
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
 const MANUAL_JOIN_MESSAGE = 'Entre na rede pelo Radmin'
-const MANUAL_LEAVE_MESSAGE = 'Saia da rede pelo Radmin antes'
+const MANUAL_LEAVE_MESSAGE = 'Não saí da rede do Radmin. Tente de novo para excluir assim mesmo'
 const MANUAL_PASSWORD_MESSAGE = 'Não mudei a senha no Radmin'
 const UNKNOWN_GROUP_MESSAGE = 'Grupo não encontrado'
 const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
@@ -248,6 +248,9 @@ export class GroupService {
     await this.deps.profiles.update((profile) => ({ ...profile, activeGroup: { owner: repo.owner, name: repo.name } }))
   }
 
+  /** The network Radmin last failed to leave. */
+  private refusedLeave?: string
+
   async leaveGroup(): Promise<void> {
     this.assertNoActiveSession()
     const profile = await this.deps.profiles.load()
@@ -255,7 +258,11 @@ export class GroupService {
     if (active) await this.assertNoUnsentWorld(active)
     if (active && !(await this.isNetworkShared(active))) {
       const isOwner = profile.account ? isOwnedBy(active, profile.account.login) : false
-      if (!(await this.deps.radmin.leave(active, isOwner))) throw new Error(MANUAL_LEAVE_MESSAGE)
+      // Radmin may not be drivable, or the network already gone: asking again removes the group anyway.
+      if (!(await this.deps.radmin.leave(active, isOwner)) && this.refusedLeave !== active.radminNetwork) {
+        this.refusedLeave = active.radminNetwork
+        throw new Error(MANUAL_LEAVE_MESSAGE)
+      }
     }
     await this.deps.profiles.update((profile) => {
       const active = findActiveGroup(profile)

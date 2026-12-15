@@ -53,6 +53,13 @@ describe('leaving a group', () => {
     await expect(service.leaveGroup()).rejects.toThrow('Radmin')
     expect(groupNames()).toEqual(['mundo'])
   })
+
+  it('removes it anyway when asked again', async () => {
+    const { service, groupNames } = setUp([group('mundo', 'rede')], false)
+    await expect(service.leaveGroup()).rejects.toThrow('Radmin')
+    await service.leaveGroup()
+    expect(groupNames()).toEqual([])
+  })
 })
 
 describe('listing members', () => {
