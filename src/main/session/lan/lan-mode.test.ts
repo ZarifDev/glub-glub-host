@@ -291,7 +291,10 @@ describe('LanWorld', () => {
       reached = dirs
       return running
     }
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, startAgent: fakeAgent(() => connected).start, findOpenGames }, () => {})
+    const onWorldListed = vi.fn()
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, startAgent: fakeAgent(() => connected).start, findOpenGames, onWorldListed }, () => {})
+    expect(world.isListed).toBe(false)
+    expect(onWorldListed).not.toHaveBeenCalled()
     // Without the agent in a game, opening the world would give the host another character.
     expect(await readdir(join(first, 'saves')).catch(() => [])).toEqual([])
     connected = [first]
@@ -302,6 +305,8 @@ describe('LanWorld', () => {
     expect(await readdir(join(first, 'saves'))).toEqual([])
     // A launcher may not tell the game's folder: the app hears it from the agent.
     expect(reached).toContain(gameKey(later))
+    expect(onWorldListed).toHaveBeenCalledWith('Amigos')
+    expect(world.isListed).toBe(true)
     await world.stop()
     expect(await readdir(join(later, 'saves'))).toEqual([])
   }, 20_000)

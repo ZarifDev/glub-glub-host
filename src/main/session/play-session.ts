@@ -53,8 +53,8 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const STOP_REQUESTED = new Error('Parado')
 
 const BOOTING_MESSAGE = 'Pode demorar um pouco'
-// Only the profile the app made is sure to show the world; another installation may not be recognized.
-const openWorldMessage = (profile: string): string => `Abra o mundo no perfil ${profile}`
+const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do grupo'
+const openWorldMessage = (levelName: string): string => `Reabra Um jogador e escolha “${levelName}”`
 // The only game the LAN agent knows the insides of.
 const LAN_MINECRAFT_VERSION = '1.20.1'
 const LAN_UNSUPPORTED_MESSAGE = 'A LAN só abre em Forge 1.20.1'
@@ -81,6 +81,7 @@ export interface PlaySessionDeps {
   waitForRadminIp(signal: AbortSignal): Promise<string>
   joinRadminNetwork(signal: AbortSignal): Promise<void>
   prepareMods(run: ModsRun): Promise<void>
+  closeMods?(): void
   findMissingMods(playerName: string, runDir: string): Promise<string[]>
   /** The game names published by the group's members. */
   readMemberNicks(): Promise<string[]>
@@ -228,6 +229,7 @@ export class PlaySession {
   }
 
   close(): void {
+    this.deps.closeMods?.()
     this.deps.shareLoginsInGame(() => [])
     this.watch.dispose()
     this.autoSync.stop()
@@ -373,6 +375,9 @@ export class PlaySession {
         gameDirs: this.deps.readGameDirs(),
         findOpenGames: this.deps.findOpenGames,
         startAgent: this.deps.startLanAgent,
+        onWorldListed: (levelName) => {
+          if (this.phase === 'starting') this.publish('starting', { message: openWorldMessage(levelName) })
+        },
         isOnlineMode,
         options: settings.serverOptions
       },
@@ -382,7 +387,7 @@ export class PlaySession {
     signal.throwIfAborted()
     await this.worldSync.markServerStarted()
     this.runHosted(server)
-    this.publish('starting', { message: openWorldMessage(this.deps.repo.name) })
+    this.publish('starting', { message: server.isListed ? openWorldMessage(server.levelName) : WAITING_GAME_MESSAGE })
   }
 
   /** Same rules as the background sync, then singleplayer's player moves to playerdata so the server loads it. */
@@ -689,8 +694,13 @@ export class PlaySession {
     if (this.isWorking) return
     const isFirstLook = !this.hasLooked
     this.hasLooked = true
-    if (view) this.enterRemote(view)
-    else if (this.phase === 'remote-host') this.toIdle()
+    if (view) {
+      const previous = this.remote
+      const changedHost = previous?.lock.login !== view.lock.login || previous.lock.startedAt !== view.lock.startedAt
+      const joined = (players: string[]) => players.some((name) => name.toLowerCase() === this.deps.playerName.toLowerCase())
+      this.enterRemote(view)
+      if (!isFirstLook && (changedHost || (!joined(previous?.players ?? []) && joined(view.players)))) this.autoSync.wake()
+    } else if (this.phase === 'remote-host') this.toIdle()
     else if (isFirstLook && this.phase === 'idle') this.publish('idle')
   }
 
@@ -701,7 +711,7 @@ export class PlaySession {
     const lock = isAsked ? { ...view.lock, closeRequestedBy: this.deps.login } : view.lock
     this.remote = { ...view, lock }
     this.publish('remote-host', { message: isUploadLock(lock) ? waitingForUploadMessage(lock.playerName) : undefined })
-    this.watchInBackground()
+    this.watch.start()
   }
 
   private toIdle(): void {

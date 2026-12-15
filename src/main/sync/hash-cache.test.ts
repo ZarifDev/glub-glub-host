@@ -12,6 +12,17 @@ const fileWith = (text: string, mtimeMs: number): LocalFile => {
 }
 
 describe('HashCache', () => {
+  it('does not treat bytes from an interrupted transfer as synchronized', async () => {
+    const cache = new HashCache()
+    const path = 'world/level.dat'
+    const original = fileWith('before', 1)
+    const changed = fileWith('after', 2)
+    await cache.resolve(path, original)
+    await cache.fork().resolve(path, changed)
+    expect(await cache.isUnchanged(new Map([[path, changed]]))).toBe(false)
+    expect(await cache.isUnchanged(new Map([[path, original]]))).toBe(true)
+  })
+
   it('tells a singleplayer edit from a touch that kept the content', async () => {
     const cache = new HashCache()
     cache.remember('world/level.dat', fileWith('mundo', 1), gitBlobSha(Buffer.from('mundo')))

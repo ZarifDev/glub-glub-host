@@ -18,6 +18,26 @@ async function gameFolder(root: string, name: string, options: string, playedAt?
 const optionsOf = (folder: string) => readFile(join(folder, 'options.txt'), 'utf8')
 
 describe('sharePlayerSettings', () => {
+  it('prefers a played world over a newer launcher menu and pauses when the game opens', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'settings-'))
+    try {
+      const prism = await gameFolder(root, 'prism', 'custom', new Date())
+      const curse = await gameFolder(root, 'curse', 'preset', new Date())
+      await writeFile(join(prism, 'logs', 'latest.log'), 'Loaded 1195 advancements')
+      await writeFile(join(curse, 'logs', 'latest.log'), 'DiscordRpc: Connecting to service')
+      await mkdir(join(prism, 'shaderpacks'))
+      await writeFile(join(prism, 'shaderpacks', 'pack.zip.txt'), 'low')
+      await writeFile(join(prism, 'shaderpacks', 'pack.zip'), 'binary')
+      expect(await sharePlayerSettings([curse, prism], async () => true)).toBe(false)
+      expect(await optionsOf(curse)).toBe('preset')
+      await sharePlayerSettings([curse, prism])
+      expect(await optionsOf(curse)).toBe('custom')
+      expect(await readdir(join(curse, 'shaderpacks'))).toEqual(['pack.zip.txt'])
+    } finally {
+      await rm(root, { recursive: true })
+    }
+  })
+
   it('copies from the folder played last and keeps what it replaced', async () => {
     const root = await mkdtemp(join(tmpdir(), 'settings-'))
     const old = await gameFolder(root, 'old', 'old keys', new Date('2026-01-01'))

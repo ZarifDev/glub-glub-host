@@ -32,6 +32,7 @@ import { prismInstanceId, savePrismInstance } from './prism-instance'
 
 // Nobody is in a match while the app waits for the host to open the world, so looking is cheap enough.
 const WAITING_LOOKUP_INTERVAL_MS = 10_000
+const SETTINGS_RETRY_MS = 30_000
 const FORGE_PROFILE_TIMEOUT_MS = 120_000
 // In the app's data folder and in the names of the instances it makes.
 export const APP_FOLDER_MARK = 'glub-glub-'
@@ -58,6 +59,8 @@ export interface ModsRun {
 
 /** Leaves this PC ready to play the group: game folder, mods, loader, launcher profile and Prism instance. */
 export class GroupMods {
+  private settingsRetry?: NodeJS.Timeout
+  private isClosed = false
   private hasOpenedInstaller = false
   private isSharingJars = false
   private preparedPack?: ModPack
@@ -65,6 +68,17 @@ export class GroupMods {
   private ownGameDirs: string[] = []
 
   constructor(private readonly deps: GroupModsDeps) {}
+
+  close(): void {
+    this.isClosed = true
+    clearTimeout(this.settingsRetry)
+  }
+
+  private retrySettings(gameDirs: string[]): void {
+    if (this.isClosed) return
+    clearTimeout(this.settingsRetry)
+    this.settingsRetry = setTimeout(() => void this.shareSettings(gameDirs), SETTINGS_RETRY_MS).unref()
+  }
 
   /** The games that may open the group's world: one lacking a mod would erase its blocks. */
   get gameDirs(): string[] {
@@ -124,11 +138,14 @@ export class GroupMods {
 
   /** Keybinds and the like follow the player from one launcher to another. */
   private async shareSettings(gameDirs: string[]): Promise<void> {
+    clearTimeout(this.settingsRetry)
+    if (this.isClosed) return
     try {
-      if (await isAnyGameRunning()) return
+      if (await isAnyGameRunning()) return this.retrySettings(gameDirs)
       // Before the copy between launchers, so what is copied is already whole.
       await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => console.warn('Mapas e itens salvos não juntados', error))
-      await sharePlayerSettings(gameDirs)
+      const shouldPause = async () => this.isClosed || isAnyGameRunning()
+      if (!(await sharePlayerSettings(gameDirs, shouldPause)) || (await shouldPause())) return this.retrySettings(gameDirs)
       // Both names the world may have in a game's saves.
       const world = basename(await this.deps.worldLocation.resolveWorldDir(this.deps.repo))
       await shareMarks(gameDirs, [world, `${world} (Glub Glub)`], listedNameOf(this.deps.repo))
@@ -171,6 +188,7 @@ export class GroupMods {
   }
 
   async prepare({ isRequested, onProgress, signal }: ModsRun): Promise<void> {
+    clearTimeout(this.settingsRetry)
     const { repo, credentials, serverDir, minecraftDir, prismDir, curseForgeDir, worldLocation } = this.deps
     const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials))
     const pack = settings?.mods

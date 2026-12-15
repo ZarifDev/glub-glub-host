@@ -33,6 +33,7 @@ export interface LanLaunch {
   isOnlineMode: boolean
   options?: ServerOptions
   startAgent: StartLanAgent
+  onWorldListed?(levelName: string): void
   /** The games running now that may open the world. */
   findOpenGames?(reachedDirs?: string[]): Promise<string[]>
 }
@@ -76,6 +77,8 @@ export class LanWorld implements HostedServer {
 
   private constructor(
     private readonly worldDir: string,
+    readonly levelName: string,
+    private readonly onWorldListed: LanLaunch['onWorldListed'],
     private readonly gameDirs: string[],
     onEvent: EventListener,
     private readonly options: ServerOptions | undefined,
@@ -92,7 +95,7 @@ export class LanWorld implements HostedServer {
     const levelName = await levelNameOf(worldDir)
     if (!levelName) throw new Error(MISSING_WORLD_MESSAGE)
     const config = ['config', levelName, isOnlineMode, options?.difficulty ?? '', options?.isPvpAllowed ?? '', MINECRAFT_PORT].join('\t')
-    const world = new LanWorld(worldDir, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
+    const world = new LanWorld(worldDir, levelName, launch.onWorldListed, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
     try {
       world.agent = await launch.startAgent(config, (line, game) => world.hear(line, game))
       await world.install()
@@ -106,6 +109,10 @@ export class LanWorld implements HostedServer {
 
   get hasReachedWorld(): boolean {
     return this.isOpened
+  }
+
+  get isListed(): boolean {
+    return this.holder !== undefined
   }
 
   sendCommand(line: string): void {
@@ -201,8 +208,9 @@ export class LanWorld implements HostedServer {
     const isHolderThere = candidates.some((dir) => dir.toLowerCase() === this.holder?.toLowerCase())
     const target = (await findLastPlayedGame(arrived)) ?? (isHolderThere ? this.holder : await findLastPlayedGame(candidates))
     if (target && target !== this.holder) {
-      await bringWorldTo(this.worldDir, target)
+      if (!(await bringWorldTo(this.worldDir, target))) return
       this.holder = target
+      this.onWorldListed?.(this.levelName)
       console.log('Mundo em LAN na lista de', target)
     }
     // Only after the move, so one that failed is tried again.

@@ -20,6 +20,11 @@ export interface ResolvedFile {
 export class HashCache {
   constructor(private readonly entries = new Map<string, CachedHash>()) {}
 
+  // Transfers learn hashes before GitHub confirms the commit.
+  fork(): HashCache {
+    return new HashCache(new Map(this.entries))
+  }
+
   static async load(path: string): Promise<HashCache> {
     try {
       const stored = await readJsonIfExists<Record<string, CachedHash>>(path)

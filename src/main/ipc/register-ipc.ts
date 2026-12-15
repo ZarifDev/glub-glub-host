@@ -137,7 +137,10 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.readInviteCode, () => groups.readInviteCode())
   handle(IpcChannel.renameGroup, (_event, repo: WorldRepo, name: string) => groups.renameGroup(repo, name))
   handle(IpcChannel.removeMember, (_event, repo: WorldRepo, login: string) => groups.removeMember(repo, login))
-  handle(IpcChannel.replaceWorld, (_event, repo: WorldRepo, folder: string) => groups.replaceWorld(repo, folder))
+  handle(IpcChannel.replaceWorld, async (_event, repo: WorldRepo, folder: string) => {
+    await groups.replaceWorld(repo, folder)
+    sessions.wakeSync()
+  })
   handle(IpcChannel.deleteWorld, (_event, repo: WorldRepo) => groups.deleteWorld(repo))
   handle(IpcChannel.publishMods, async (_event, folder: string) => {
     await groups.publishMods(folder)

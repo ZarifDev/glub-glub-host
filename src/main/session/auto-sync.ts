@@ -42,6 +42,7 @@ export class AutoSync {
   private conflictCopy?: string
   private details: Pick<SyncStatus, 'worldBytes' | 'lastUpload'> = {}
   private pausedUntil = 0
+  private pendingWake = false
 
   constructor(private readonly deps: AutoSyncDeps) {}
 
@@ -62,7 +63,9 @@ export class AutoSync {
 
   /** Checks now, unless a pass is already running or the session holds the world. */
   wake(): void {
-    if (this.isStarted && !this.isSuspended && !this.running) this.schedule(0)
+    if (!this.isStarted || this.isSuspended) return
+    if (this.running) this.pendingWake = true
+    else this.schedule(0)
   }
 
   /** Stops any pass and waits until it let go of the world and the lock. */
@@ -105,6 +108,7 @@ export class AutoSync {
 
   private startPass(): void {
     if (this.running || this.isSuspended || !this.isStarted) return
+    this.pendingWake = false
     const abort = new AbortController()
     const running: RunningPass = { abort, done: Promise.resolve() }
     running.done = this.runPass(abort.signal).finally(() => {
@@ -115,14 +119,17 @@ export class AutoSync {
 
   private async runPass(signal: AbortSignal): Promise<void> {
     const delayMs = await this.passAndPickDelay(signal)
-    if (this.isStarted && !this.isSuspended) this.schedule(delayMs)
+    if (!this.isStarted || this.isSuspended) return
+    if (this.pendingWake && !this.failures) this.schedule(0)
+    else if (delayMs !== undefined) this.schedule(delayMs)
   }
 
-  private async passAndPickDelay(signal: AbortSignal): Promise<number> {
+  private async passAndPickDelay(signal: AbortSignal): Promise<number | undefined> {
     try {
-      const outcome = await this.passIfEnabled(signal)
+      const outcome = await this.pass(signal)
       this.failures = 0
-      if (outcome) this.showOutcome(outcome)
+      this.showOutcome(outcome)
+      if (!(await this.deps.isEnabled()) && outcome.kind !== 'waiting-world-closed' && !(await this.deps.worldSync.hasUnsentChanges())) return
       return await this.deps.readCheckIntervalMs()
     } catch (error) {
       if (signal.reason === SUSPENDED || signal.reason === CANCELED) return 0
@@ -133,19 +140,14 @@ export class AutoSync {
     }
   }
 
-  /** Switched off, it still sends a world owed from hosting: until then the group waits on this PC. */
-  private async passIfEnabled(signal: AbortSignal): Promise<SyncPassOutcome | undefined> {
+  private async pass(signal: AbortSignal): Promise<SyncPassOutcome> {
+    if (await this.deps.isWorldOpen()) return { kind: 'waiting-world-closed' }
     try {
       await this.deps.prepare(signal)
     } catch (error) {
       // Mods that cannot update must not keep an owed world on this PC.
       if (signal.aborted || !(await this.deps.worldSync.hasUnsentChanges())) throw error
       console.warn('Mods não atualizados antes do envio', error)
-    }
-    const isEnabled = await this.deps.isEnabled()
-    if (!isEnabled && !(await this.deps.worldSync.hasUnsentChanges())) {
-      this.publish({ phase: 'disabled' })
-      return undefined
     }
     return runSyncPass({ ...this.deps, onAction: (action) => this.publish({ phase: ACTION_PHASES[action] }) }, signal)
   }

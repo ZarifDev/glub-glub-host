@@ -111,18 +111,19 @@ async function freePlace(gameDir: string, worldDir: string): Promise<string> {
  * Moves the world into a game's saves: Minecraft refuses to load a world through a junction, so the game gets
  * the real folder and the app keeps reaching it through a junction left in its place.
  */
-export async function bringWorldTo(worldDir: string, gameDir: string): Promise<void> {
+export async function bringWorldTo(worldDir: string, gameDir: string): Promise<boolean> {
   await bringWorldHome(worldDir)
   // Still away, so a game has it open.
-  if (!(await isRealFolder(worldDir)) || (await isWorldOpen(worldDir))) return
+  if (!(await isRealFolder(worldDir)) || (await isWorldOpen(worldDir))) return false
   const saves = join(gameDir, SAVES_FOLDER)
-  if (await isSameFolder(saves, dirname(worldDir))) return
+  if (await isSameFolder(saves, dirname(worldDir))) return true
   await mkdir(saves, { recursive: true })
   const place = await freePlace(gameDir, worldDir)
   await writeJsonAtomic(worldDir + AWAY_NOTE_SUFFIX, place)
   try {
     await transfer(worldDir, place)
     await symlink(place, worldDir, 'junction')
+    return true
   } catch (error) {
     await bringWorldHome(worldDir)
     throw error

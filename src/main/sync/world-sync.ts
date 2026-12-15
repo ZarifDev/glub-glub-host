@@ -147,6 +147,10 @@ type PathScope = (repoPath: string) => boolean
 const EVERY_PATH: PathScope = () => true
 const SERVER_FILES_ONLY: PathScope = (repoPath) => !isWorldPath(repoPath)
 
+async function assertClosed(worldDir: string): Promise<void> {
+  if (await isWorldOpen(worldDir)) throw new WorldStillOpenError()
+}
+
 /** The world files differ from the last synced state; settings commits only touch files outside it. */
 function isWorldChanged(remote: Map<string, RemoteBlob>, synced: Map<string, { sha: string }>): boolean {
   const worldOf = <File>(files: Map<string, File>): Map<string, File> =>
@@ -178,6 +182,8 @@ async function pullFiles(
   isInScope: PathScope = EVERY_PATH
 ): Promise<string | undefined> {
   const remote = await readRemoteWorld(client, signal)
+  // A different host may have sent a world since the settings-only inspection.
+  if (isInScope === SERVER_FILES_ONLY && isWorldChanged(remote.blobs, cache.syncedShas())) throw new WorldChangedError()
   const remoteBlobs = new Map([...remote.blobs].filter(([path]) => !isIgnoredPath(path) && isInScope(path)))
   const local = new Map([...(await listLayoutFiles(layout))].filter(([path]) => isInScope(path)))
   const localShas = new Map<string, { sha: string }>()
@@ -197,6 +203,8 @@ async function pullFiles(
         const blob = remoteBlobs.get(path)!
         const target = localPathOf(layout, path)
         const content = (await snapshot?.read(path, blob.sha)) ?? (await downloadBlob(client, blob.sha, taskSignal))
+        taskSignal.throwIfAborted()
+        if (isWorldPath(path)) await assertClosed(layout.worldDir)
         await writeFileAtomic(target, content)
         cache.remember(path, await stat(target), blob.sha)
         addDone(blob.size)
@@ -206,7 +214,12 @@ async function pullFiles(
   } finally {
     await snapshot?.dispose()
   }
-  await Promise.all(findRemoved(remoteBlobs, local).map((path) => rm(localPathOf(layout, path), { force: true })))
+  signal.throwIfAborted()
+  await assertClosed(layout.worldDir)
+  await runConcurrently(findRemoved(remoteBlobs, local), async (path) => {
+    if (isWorldPath(path)) await assertClosed(layout.worldDir)
+    await rm(localPathOf(layout, path), { force: true })
+  }, signal)
   cache.retainWhere((path) => remoteBlobs.has(path) || !isInScope(path))
   return remote.head
 }
@@ -247,6 +260,7 @@ export class WorldSync {
     const { client } = this.deps
     // A world lent to a game by a session cut short comes home before anything reads or replaces it.
     await bringWorldHome(await this.deps.resolveWorldDir())
+    await this.assertWorldClosed()
     await this.repairDamaged(signal)
     const state = await this.readState()
     const head = await readBranchHead(client, WORLD_BRANCH, signal)
@@ -271,6 +285,7 @@ export class WorldSync {
    * as a copy when both did. Returns the copy's folder name in that case.
    */
   async reconcile(facts: SyncFacts, signal: AbortSignal): Promise<string | undefined> {
+    await this.assertWorldClosed()
     const action = decideSync(facts)
     if (action === 'download') await this.pull(signal)
     if (action === 'keep-copy') return this.keepLocalCopyThenPull(signal)
@@ -279,11 +294,13 @@ export class WorldSync {
   }
 
   async pull(signal: AbortSignal): Promise<void> {
+    await this.assertWorldClosed()
     if (await this.hasLocalChanges()) await this.backup()
-    const cache = await this.loadCache()
+    const cache = (await this.loadCache()).fork()
     const head = await pullFiles(this.deps.client, await this.layout(), cache, this.deps.listener, signal)
     await cache.save(this.paths.hashCache)
     await this.saveState({ baseCommit: head, hasUnsentChanges: false })
+    this.cache = cache
   }
 
   /** An emptied file is never sent: it would replace the good one for the whole group. */
@@ -291,7 +308,7 @@ export class WorldSync {
     const layout = await this.layout()
     const unrepaired = await repairFromPrevious(await listLayoutFiles(layout), (path) => localPathOf(layout, path))
     if (unrepaired.size === 0) return
-    const cache = await this.loadCache()
+    const cache = (await this.loadCache()).fork()
     await pullFiles(this.deps.client, layout, cache, this.deps.listener, signal, (path) => unrepaired.has(path))
   }
 
@@ -345,7 +362,7 @@ export class WorldSync {
   }
 
   private async assertWorldClosed(): Promise<void> {
-    if (await isWorldOpen(await this.deps.resolveWorldDir())) throw new WorldStillOpenError()
+    await assertClosed(await this.deps.resolveWorldDir())
   }
 
   async backup(): Promise<void> {
@@ -391,10 +408,11 @@ export class WorldSync {
 
   private async pullServerFiles(signal: AbortSignal): Promise<void> {
     const state = await this.readState()
-    const cache = await this.loadCache()
+    const cache = (await this.loadCache()).fork()
     const head = await pullFiles(this.deps.client, await this.layout(), cache, this.deps.listener, signal, SERVER_FILES_ONLY)
     await cache.save(this.paths.hashCache)
     await this.saveState({ ...state, baseCommit: head })
+    this.cache = cache
   }
 
   private async describeUpload(head: string | undefined, signal: AbortSignal): Promise<LastUpload | undefined> {
@@ -412,12 +430,13 @@ export class WorldSync {
       await this.saveState({ ...state, hasUnsentChanges: false })
       throw new WorldMissingError()
     }
-    const cache = await this.loadCache()
+    const cache = (await this.loadCache()).fork()
     const { client, listener, playerName } = this.deps
     const message = `${title} por ${playerName}`
     const commit = await pushFiles({ client, files, cache, baseCommit: state.baseCommit, message, listener, signal })
     cache.retainWhere((path) => files.has(path))
     await cache.save(this.paths.hashCache)
+    this.cache = cache
     return commit
   }
 

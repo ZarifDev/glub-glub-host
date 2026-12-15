@@ -40,6 +40,12 @@ O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Mem
 
 **Terminou de hospedar?** Clique em **Parar** e espere o envio do mundo antes de fechar o app.
 
+## Sincronização
+
+**Por evento** confere o grupo ao abrir o app, trocar de grupo, hospedar ou detectar uma mudança de anfitrião. Enquanto outra pessoa hospeda, você joga no servidor dela. A cópia local é atualizada depois que o anfitrião termina o envio. Escolha um intervalo se quiser verificações periódicas adicionais.
+
+Na LAN, aguarde o app mostrar o nome do mundo. Reabra **Um jogador** para atualizar a lista. O nome do mundo pode ser diferente do nome do grupo.
+
 ## Desempenho
 
 Grupos novos começam com **7 chunks de visão e 4 de simulação**. Em um grupo antigo, use **Servidor > Desempenho > Perfil leve > Aplicar**. A mudança vale na próxima abertura do servidor ou da LAN. A simulação menor pode pausar plantações e fornalhas distantes. Ajuste os dois valores separadamente se precisar.

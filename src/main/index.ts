@@ -142,6 +142,7 @@ function startApp(): void {
       })
       return new PlaySession({
         prepareMods: (run) => mods.prepare(run),
+        closeMods: () => mods.close(),
         findMissingMods: (playerName, runDir) => findMissingMods(getServerDir(group), playerName, runDir),
         readGameDirs: () => mods.gameDirs,
         findOpenGames: (reachedDirs) => mods.findOpenGames(reachedDirs),
