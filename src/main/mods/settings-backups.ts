@@ -1,5 +1,5 @@
-import { lstat, readdir, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { hashFile } from '../setup/download-file'
 import { PARTIAL_FILE_SUFFIX } from '../storage/stored-file'
 
@@ -14,6 +14,44 @@ const LEFTOVER_AGE_MS = 24 * 60 * 60_000
 const VERSIONED = /^(.+)\.(\d{12,14})$/
 // What one put together moved aside whole, often the only copy of it: never pruned.
 const UNIFIED_FOLDER = /^unified-/
+const UNSAFE_BACKUP_FOLDER = 'Pasta de backup inválida'
+
+async function ensureBackupFolder(gameDir: string, file: string): Promise<string> {
+  if (isAbsolute(file) || file.split(/[\\/]/).includes('..')) throw new Error(UNSAFE_BACKUP_FOLDER)
+  let folder = gameDir
+  for (const part of dirname(join(SETTINGS_BACKUP_FOLDER, file)).split(sep)) {
+    folder = join(folder, part)
+    await mkdir(folder, { recursive: true })
+    if (!(await lstat(folder)).isDirectory()) throw new Error(UNSAFE_BACKUP_FOLDER)
+  }
+  return folder
+}
+
+export async function backupSettings(source: string, gameDir: string, file: string): Promise<void> {
+  const folder = await ensureBackupFolder(gameDir, file)
+  const target = join(folder, basename(file))
+  const entries = await readdir(folder, { withFileTypes: true })
+  const name = basename(target)
+  const content = await readFile(source)
+  for (const entry of entries) {
+    if (!entry.isFile() || (entry.name !== name && VERSIONED.exec(entry.name)?.[1] !== name)) continue
+    const previous = join(folder, entry.name)
+    const saved = await lstat(previous)
+    if (saved.isFile() && saved.nlink === 1 && saved.size === content.length && content.equals(await readFile(previous))) return
+  }
+  // A collision must never overwrite a different version, even within the same millisecond.
+  let destination = target
+  let timestamp = Date.now()
+  for (;;) {
+    try {
+      await writeFile(destination, content, { flag: 'wx', flush: true })
+      return
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      destination = `${target}.${timestamp++}`
+    }
+  }
+}
 
 const ageOf = async (path: string, now: number): Promise<number> => {
   const { birthtimeMs, mtimeMs } = await stat(path)

@@ -5,10 +5,10 @@
  */
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { copyFileAtomic, pathExists, readFileIfExists, readOwnJson, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
+import { pathExists, readFileIfExists, readOwnJson, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
+import { backupSettings } from './settings-backups'
 
 const STATE_FILE = 'glub-glub-marks.json'
-const BACKUP_FOLDER = 'glub-glub-backup'
 const ADDRESS = 'localhost'
 const XAERO_ROOTS = [join('xaero', 'minimap'), 'XaeroWaypoints']
 const XAERO_DIMENSION = /^dim%/
@@ -157,7 +157,7 @@ async function syncGroup(gameDir: string, { format, singleplayer, server }: Grou
     const held = read[index] ?? []
     if (texts[index] === undefined ? wanted.length === 0 : wanted.length === held.length && wanted.every((item) => held.includes(item))) continue
     const target = join(gameDir, path)
-    if (texts[index] !== undefined) await copyFileAtomic(target, join(gameDir, BACKUP_FOLDER, 'marks', `${path}.${Date.now()}`))
+    if (texts[index] !== undefined) await backupSettings(target, gameDir, join('marks', path))
     await writeFileAtomic(target, Buffer.from(format.write(wanted, texts[index])))
   }
 }

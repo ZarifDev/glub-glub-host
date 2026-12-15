@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { KEPT_AGE_MS, KEPT_COPIES, pruneSettingsBackups } from './settings-backups'
+import { backupSettings, KEPT_AGE_MS, KEPT_COPIES, pruneSettingsBackups } from './settings-backups'
 
 let game: string
 const backup = (...parts: string[]) => join(game, 'glub-glub-backup', ...parts)
@@ -18,6 +18,38 @@ beforeEach(async () => {
 })
 
 afterEach(() => rm(game, { recursive: true, force: true }))
+
+it('refuses a backup folder redirected to the live settings', async () => {
+  await make(join(game, 'config', 'keys'))
+  await mkdir(backup())
+  await symlink(join(game, 'config'), backup('config'), 'junction')
+  await expect(backupSettings(join(game, 'config', 'keys'), game, join('config', 'keys'))).rejects.toThrow()
+  expect(await readdir(join(game, 'config'))).toEqual(['keys'])
+})
+
+it('keeps distinct settings even with equal sizes and reuses earlier copies', async () => {
+  const file = 'options.txt'
+  const source = join(game, file)
+  for (const value of ['abc', 'def', 'abc', 'def', 'ghi']) {
+    await writeFile(source, value)
+    await backupSettings(source, game, file)
+  }
+  const copies = await readdir(backup())
+  expect(await readFile(backup(file), 'utf8')).toBe('abc')
+  expect((await Promise.all(copies.map(name => readFile(backup(name), 'utf8')))).sort()).toEqual(['abc', 'def', 'ghi'])
+})
+
+it('recognizes existing waypoint backups without crossing folders', async () => {
+  const file = 'waypoints.txt'
+  const source = join(game, file)
+  await make(source)
+  const saved = file + '.' + times[0]
+  await make(backup('marks', saved))
+  await backupSettings(source, game, join('marks', file))
+  await backupSettings(source, game, join('other', file))
+  expect(await readdir(backup('marks'))).toEqual([saved])
+  expect(await readdir(backup('other'))).toEqual([file])
+})
 
 it('keeps the first copy and the newest of each file, and drops the rest', async () => {
   await make(backup('options.txt'))
