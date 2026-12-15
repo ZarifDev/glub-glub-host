@@ -66,6 +66,12 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
           isDisabled={isDisabled}
           onChange={(chunks) => void change({ simulationDistance: Number(chunks) })}
         />
+        <ToggleRow
+          label="Simulação adaptativa na LAN"
+          isOn={options?.isLanSimulationAdaptive === true}
+          isDisabled={isDisabled}
+          onChange={(isLanSimulationAdaptive) => void change({ isLanSimulationAdaptive })}
+        />
       </ListGroup>
       <ListGroup title="Conexão" hasFields>
         <ToggleRow

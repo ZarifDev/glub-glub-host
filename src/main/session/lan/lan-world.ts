@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ServerOptions } from '../../../shared/contract'
+import { MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
 import type { HoldSaves } from '../../sync/world-sync'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
@@ -76,7 +77,7 @@ export class LanWorld implements HostedServer {
     private readonly worldDir: string,
     private readonly gameDirs: string[],
     onEvent: EventListener,
-    private readonly distances: ReturnType<typeof chunkDistances>,
+    private readonly options: ServerOptions | undefined,
     private readonly findOpenGames?: (reachedDirs?: string[]) => Promise<string[]>
   ) {
     this.listeners.add(onEvent)
@@ -90,7 +91,7 @@ export class LanWorld implements HostedServer {
     const levelName = await levelNameOf(worldDir)
     if (!levelName) throw new Error(MISSING_WORLD_MESSAGE)
     const config = ['config', levelName, isOnlineMode, options?.difficulty ?? '', options?.isPvpAllowed ?? '', MINECRAFT_PORT].join('\t')
-    const world = new LanWorld(worldDir, [...launch.gameDirs], onEvent, chunkDistances(options), launch.findOpenGames)
+    const world = new LanWorld(worldDir, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
     try {
       world.agent = await launch.startAgent(config, (line) => world.hear(line))
       await world.install()
@@ -166,7 +167,11 @@ export class LanWorld implements HostedServer {
     // Closing the world right after counts as leaving it, even before a poll saw it open.
     if (event.kind === 'ready' && !this.isEnded) {
       this.isOpened = true
-      this.sendCommand(`distances ${this.distances.viewDistance} ${this.distances.simulationDistance}`)
+      const { viewDistance, simulationDistance } = chunkDistances(this.options)
+      this.sendCommand(`distances ${viewDistance} ${simulationDistance}`)
+      if (this.options?.isLanSimulationAdaptive === true && simulationDistance > MIN_CHUNK_DISTANCE) {
+        this.sendCommand(`adaptive-simulation ${MIN_CHUNK_DISTANCE} ${simulationDistance}`)
+      }
     }
     for (const listener of [...this.listeners]) listener(event, gameDir)
   }

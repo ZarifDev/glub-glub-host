@@ -50,6 +50,7 @@ public class GlubLanAgent {
   private volatile String[] config;
   private Class<?> minecraftClass;
   private volatile Object server;
+  private volatile LanSimulation simulation;
   private Executor client;
   // Owned by the game thread, including when the app reconnects to the same game.
   private static Action restoreView;
@@ -120,6 +121,7 @@ public class GlubLanAgent {
     }
     // Nobody will ask for it back.
     if (savesOffAt != 0) attempt(() -> setSaving(true));
+    if (simulation != null) attempt(() -> onServerThread(() -> updateSimulation(server, simulation, true)));
     releaseView();
   }
 
@@ -152,6 +154,22 @@ public class GlubLanAgent {
       String[] command = words;
       attempt(() -> onServerThread(() -> run(command)));
     }
+    LanSimulation active = simulation;
+    if (active != null && active.requestSample()) {
+      Object world = server;
+      ((Executor) world).execute(() -> attempt(() -> updateSimulation(world, active, false)));
+    }
+  }
+
+  private void updateSimulation(Object world, LanSimulation active, boolean restoring) throws Exception {
+    if (world != server || simulation != active || current != socket || (isClosed && !restoring)) return;
+    // Stop adapting if a mod or the host changed the simulation distance.
+    Object players = call(world, "m_6846_");
+    int distance = (Integer) call(players, "m_184213_");
+    if (!active.ownsDistance(distance)) return;
+    int next = restoring ? active.configured : active.sample((Float) call(world, "m_129903_"), (Integer) call(players, "m_11309_"));
+    if (next != distance) call(players, "m_184211_", next);
+    active.sampled();
   }
 
   /** Minecraft runs an open world on a thread of this name. */
@@ -169,6 +187,7 @@ public class GlubLanAgent {
   private void enter(Object next) throws Exception {
     boolean isNextGroup = next != null && config[1].equals(call(call(next, "m_129910_"), "m_5462_"));
     releaseView();
+    simulation = null;
     server = next;
     isGroupWorld = isNextGroup;
     hasTriedToShare = false;
@@ -279,6 +298,9 @@ public class GlubLanAgent {
 
   private void run(String[] command) throws Exception {
     switch (command[0]) {
+      case "adaptive-simulation":
+        if ((Boolean) call(server, "m_6992_")) simulation = new LanSimulation(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
+        break;
       case "distances":
         applyDistances(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
         break;
@@ -427,6 +449,7 @@ public class GlubLanAgent {
     Class<?> moduleClass = Class.forName("java.lang.Module");
     if (!(Boolean) moduleClass.getMethod("isNamed").invoke(module) || owner.getPackage() == null) return;
     Object mine = getModule.invoke(GlubLanAgent.class);
+    if ((Boolean) moduleClass.getMethod("isOpen", String.class, moduleClass).invoke(module, owner.getPackage().getName(), mine)) return;
     Map<String, Set<Object>> opens = new HashMap<>();
     opens.put(owner.getPackage().getName(), Collections.singleton(mine));
     Method redefine = Instrumentation.class.getMethod("redefineModule", moduleClass, Set.class, Map.class, Map.class, Set.class, Map.class);

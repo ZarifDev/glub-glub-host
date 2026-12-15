@@ -113,6 +113,19 @@ const report = (name: string, friends: Friend[]) =>
   process.stdout.write(`MEDIDA ${name}: ${friends.map((friend) => `${felt(friend).typical}/${felt(friend).worst}`).join(' ')} ms (tipico/pior)\n`)
 
 describe('what the player feels', { timeout: 60_000 }, () => {
+  it.each([2400, 2000])('keeps up with continuous terrain on a shared upload of %i bytes/ms', async (sharedUploadBytesPerMs) => {
+    const friends = await evening(8, sharedUploadBytesPerMs)
+    await pause(900)
+    const terrainPerTick = 12 * 1024
+    await play(friends, 80, {}, terrainPerTick)
+    const sent = friends.reduce((total, friend) => total + friend.state.sent, 0)
+    const tunnel = friends.reduce((total, friend) => total + friend.tunnel.downloadBytes(), 0)
+    const worst = Math.max(...friends.map((friend) => felt(friend).worst))
+    process.stdout.write(`MEDIDA movimento contínuo: ${sent} bytes, ${tunnel} pelo túnel, pior ${worst} ms\n`)
+    friends.forEach((friend) => expect(friend.matches()).toBe(true))
+    expect(tunnel).toBeLessThan(sent / 4)
+  })
+
   it('shares upload during simultaneous bursts without replaying terrain that is still arriving', async () => {
     const sharedUploadBytesPerMs = 2400
     const friends = await evening(3, sharedUploadBytesPerMs)

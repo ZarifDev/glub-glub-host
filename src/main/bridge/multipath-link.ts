@@ -11,7 +11,7 @@ const MAX_UNCONFIRMED_BYTES = 4 * 1024 * 1024
 const HEARTBEAT_MS = 1_000
 // A receipt sent at once goes out just ahead of the reply, and a relay then holds the reply behind it.
 const RECEIPT_DELAY_MS = 200
-const BULK_BYTES = 16 * 1024
+const BULK_BYTES = 8 * 1024
 const INITIAL_RECEIPT_WAIT_MS = 260
 const MAX_RECEIPT_WAIT_MS = 400
 const RECEIPT_MARGIN_MS = 120

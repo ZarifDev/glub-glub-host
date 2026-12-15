@@ -15,9 +15,10 @@ const run = (name, args) => execFileSync(tool(name), args, { stdio: 'inherit' })
 rmSync(OUTPUT, { recursive: true, force: true })
 mkdirSync(CLASSES, { recursive: true })
 // The agent runs inside whatever Java the game has; the attacher inside one with jdk.attach.
-run('javac', ['--release', '8', '-encoding', 'UTF-8', '-Xlint:-options', '-d', CLASSES, 'agent/GlubLanAgent.java'])
-run('javac', ['--release', '17', '-encoding', 'UTF-8', '-cp', CLASSES, '-d', TEST_CLASSES, 'agent/LanViewTest.java'])
-run('java', ['-ea', '-cp', [CLASSES, TEST_CLASSES].join(delimiter), 'LanViewTest'])
+run('javac', ['--release', '8', '-encoding', 'UTF-8', '-Xlint:-options', '-d', CLASSES, 'agent/GlubLanAgent.java', 'agent/LanSimulation.java'])
+const tests = ['LanViewTest', 'LanSimulationTest']
+run('javac', ['--release', '17', '-encoding', 'UTF-8', '-cp', CLASSES, '-d', TEST_CLASSES, ...tests.map((test) => `agent/${test}.java`)])
+for (const test of tests) run('java', ['-ea', '-cp', [CLASSES, TEST_CLASSES].join(delimiter), test])
 run('javac', ['--release', '17', '-encoding', 'UTF-8', '--add-modules', 'jdk.attach', '-d', CLASSES, 'agent/Attach.java'])
 const manifest = join(OUTPUT, 'manifest.txt')
 writeFileSync(manifest, 'Agent-Class: GlubLanAgent\n')
