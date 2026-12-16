@@ -7,7 +7,7 @@ Leia antes de mexer. As regras de código, design, commits e testes estão no `R
 App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
-- Versão **0.1.75**. Falta testar com outra pessoa.
+- Versão **0.1.77**. Falta testar com outra pessoa.
 
 ## Como funciona
 
@@ -35,7 +35,7 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 | Mods | Lista em `glub-glub-host.json`. Download do Modrinth ou do CurseForge; o que não está lá vai para a release `mods` do repositório do grupo. Forge ou Fabric. Mods avulsos (`isAdded`) sobrevivem à troca do pack |
 | Pasta com mods | `servers\<dono>\<grupo>\.glub-glub-host\game`: mods, config e `saves` do grupo, usada por um perfil no launcher oficial. Com Prism no PC, há também uma instância `glub-glub-<dono>-<grupo>` com cópia dos mods; com o CurseForge e sem perfil do jogador que já tenha o pack, um perfil na pasta que ele estiver usando, sem mexer nos outros (Fabric só se o CurseForge já tiver outro perfil com o mesmo loader). Cópias do pack em outros launchers (80% ou mais dos mods, reconhecidos pelo nome ou pelo conteúdo) recebem só os mods, sem trocar o loader (`main/mods/launcher-copies.ts`) |
 | Sync | Automática, a cada 2 min por padrão, e antes do mundo atualiza os mods; só sobem arquivos alterados. Conflito vira "Nome (cópia data)" em `saves` |
-| Backups locais | Na pasta do grupo ou, se o jogador escolher em Ajustes, em `Glub Glub Backups/<dono>-<nome>`; os antigos ficam onde estavam. A cópia só ganha o nome final quando está completa |
+| Backups locais | Na pasta do grupo ou, se o jogador escolher em Ajustes, em `Glub Glub Backups/<dono>-<nome>`; os antigos ficam onde estavam. A cópia só ganha o nome final quando está completa. Após um novo backup, parciais marcados pelo app há pelo menos 24 h e sem trava são removidos |
 
 Dados locais em `%APPDATA%\glub-glub-host`: `profile.json`, `logs\main.log` (erros do app), `runtime\`, `servers\<dono>\<grupo>\`.
 
@@ -65,9 +65,9 @@ O app confere a versão e os arquivos de cliente que o instalador do Forge ident
 ## Limpeza automática
 
 - O app verifica a cada 30 minutos e espera seis horas entre limpezas. Se estiver em uso, tenta depois. Só remove temporários reconhecidos com pelo menos 24 horas. Se faltar informação de algum grupo, mantém as versões de Java e servidor.
-- A limpeza periódica deixa de fora mundos, playerdata, backups do mundo e a área de envio. A sincronização libera a cópia de trabalho depois de confirmar e registrar o envio. O próximo envio prepara outra cópia.
+- A limpeza periódica deixa de fora mundos, playerdata, backups do mundo e a área de envio. A sincronização libera a cópia de trabalho ao terminar a tentativa de envio, mesmo se falhar. O próximo envio prepara outra cópia.
 - Nos backups de ajustes e marcas, mantém a primeira cópia, as cinco versões mais recentes, a última semana e todo conteúdo distinto. Preserva as pastas de unificação.
-- Mods idênticos das instalações do grupo no mesmo disco podem compartilhar o arquivo por link físico. O app substitui por renomeação. Uma escrita externa direta pode atingir os outros nomes até a próxima verificação.
+- Mods idênticos do servidor e dos perfis gerenciados do grupo no mesmo disco podem compartilhar o arquivo por link físico. O app substitui por renomeação. Uma escrita externa direta pode atingir os outros nomes até a próxima verificação.
 
 ## Regras de toda solução
 

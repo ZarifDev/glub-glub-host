@@ -322,11 +322,14 @@ export class WorldSync {
     const state = await this.readState()
     const live = await listLayoutFiles(await this.layout())
     // Without level.dat nothing is sent, so there is nothing to copy either.
-    const staged = live.has(LEVEL_PATH) ? await this.stageChanged(live, state, signal) : []
-    await this.assertWorldClosed()
-    const commit = await this.push(new Map([...live, ...staged]), FINAL_COMMIT_TITLE, state, signal)
-    await this.saveState({ baseCommit: commit, hasUnsentChanges: false })
-    if (live.has(LEVEL_PATH)) await this.dropStaging()
+    try {
+      const staged = live.has(LEVEL_PATH) ? await this.stageChanged(live, state, signal) : []
+      await this.assertWorldClosed()
+      const commit = await this.push(new Map([...live, ...staged]), FINAL_COMMIT_TITLE, state, signal)
+      await this.saveState({ baseCommit: commit, hasUnsentChanges: false })
+    } finally {
+      if (live.has(LEVEL_PATH)) await this.dropStaging()
+    }
   }
 
   /** Copied aside before being checked again, so a world opened meanwhile never goes up half written. */

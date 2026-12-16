@@ -162,10 +162,10 @@ export class GroupMods {
   private shareJars(pack: ModPack, updatedDirs: string[]): void {
     if (this.isSharingJars) return
     this.isSharingJars = true
-    const own = updatedDirs
+    const own = [...updatedDirs, this.deps.serverDir]
     const run = async (): Promise<void> => {
       if (await isAnyGameRunning()) return
-      await shareJarStorage(pack.files, own, isAnyGameRunning).catch((error: unknown) => console.warn('Mods repetidos não juntados', error))
+      await shareJarStorage(pack.files, own, async () => this.isClosed || isAnyGameRunning()).catch((error: unknown) => console.warn('Mods repetidos não juntados', error))
     }
     void run().catch((error) => console.warn('Mods mantidos separados', error)).finally(() => (this.isSharingJars = false))
   }

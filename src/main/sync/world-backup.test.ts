@@ -3,8 +3,34 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { backupWorld } from './world-backup'
+import { MIN_AGE_MS, WORK_MARKER } from '../storage/work-folder'
 
 describe('a backup cut short', () => {
+  it('only removes old marked partial copies without a session lock', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'backup-'))
+    try {
+      const world = join(root, 'world')
+      const backups = join(root, 'backups')
+      await mkdir(world)
+      await writeFile(join(world, 'level.dat'), 'world')
+      const interrupted = '2026-01-01T00-00-00.partial'
+      const personal = '2026-01-02T00-00-00.partial'
+      const locked = '2026-01-03T00-00-00.partial'
+      for (const name of [interrupted, personal, locked]) {
+        const dir = join(backups, name)
+        await mkdir(join(dir, 'world'), { recursive: true })
+        if (name !== personal) await writeFile(join(dir, WORK_MARKER), '')
+        if (name === locked) await writeFile(join(dir, 'world', 'session.lock'), 'lock')
+      }
+      await backupWorld(world, backups, new Date(), 1)
+      expect(await readdir(backups)).toContain(interrupted)
+      await backupWorld(world, backups, new Date(Date.now() + 2 * MIN_AGE_MS), 1)
+      expect((await readdir(backups)).filter((name) => name.endsWith('.partial')).sort()).toEqual([personal, locked])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('neither counts as a backup nor pushes a whole one out', async () => {
     const root = await mkdtemp(join(tmpdir(), 'backup-'))
     const world = join(root, 'world')

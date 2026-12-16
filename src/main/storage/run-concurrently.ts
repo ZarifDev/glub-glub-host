@@ -2,6 +2,7 @@ const TRANSFER_CONCURRENCY = 6
 
 /** Every worker stops at the first failure instead of finishing its queue. */
 export async function runConcurrently<T>(items: T[], task: (item: T, signal: AbortSignal) => Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
   const stopAll = new AbortController()
   const forwardAbort = (): void => stopAll.abort(signal.reason)
   signal.addEventListener('abort', forwardAbort, { once: true })

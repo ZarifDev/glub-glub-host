@@ -1,4 +1,5 @@
-import { cp, lstat, mkdir, readdir, realpath, rename, rm, rmdir } from 'node:fs/promises'
+import { cp, lstat, mkdir, readdir, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { MIN_AGE_MS, WORK_MARKER } from '../storage/work-folder'
 import { basename, join, sep } from 'node:path'
 import { WORLD_FOLDER } from '../group/repo-layout'
 import { isMissingFileError, PARTIAL_FILE_SUFFIX, pathExists } from '../storage/stored-file'
@@ -29,14 +30,26 @@ async function isBackupFolder(path: string): Promise<boolean> {
   return (await hasLevel(world)) && !(await pathExists(join(world, SESSION_LOCK_FILE)))
 }
 
-async function pruneBackups(dir: string, current: string, limit: number): Promise<void> {
+async function discardInterruptedBackup(path: string, now: number): Promise<void> {
+  const entries = await readdir(path, { withFileTypes: true })
+  if (!entries.length) return rmdir(path)
+  if (!entries.some((entry) => entry.name === WORK_MARKER && entry.isFile())) return
+  if (entries.some((entry) => entry.name !== WORK_MARKER && (entry.name !== WORLD_FOLDER || !entry.isDirectory()))) return
+  const folder = await lstat(path)
+  if (!folder.isDirectory() || now - Math.max(folder.birthtimeMs, folder.mtimeMs) < MIN_AGE_MS) return
+  if (await pathExists(join(path, WORLD_FOLDER, SESSION_LOCK_FILE))) return
+  await rm(path, { recursive: true })
+}
+
+async function pruneBackups(dir: string, now: Date, limit: number): Promise<void> {
+  const current = backupName(now)
   const complete: string[] = []
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
     const { name } = entry
     const path = join(dir, name)
     if (name.endsWith(PARTIAL_FILE_SUFFIX) && backupDate(name.slice(0, -PARTIAL_FILE_SUFFIX.length))) {
-      if (!(await readdir(path)).length) await rmdir(path)
+      await discardInterruptedBackup(path, now.getTime()).catch((error) => console.warn('Backup parcial mantido', error))
     } else if (name <= current && backupDate(name) && (await isBackupFolder(path))) {
       complete.push(name)
     }
@@ -65,8 +78,11 @@ export async function backupWorld(worldDir: string, backupsDir: string, now: Dat
   const partial = target + PARTIAL_FILE_SUFFIX
   if (await pathExists(target)) throw new Error('Já existe uma cópia com esse horário')
   await mkdir(partial)
+  const marker = join(partial, WORK_MARKER)
   try {
+    await writeFile(marker, '', { flag: 'wx' })
     await copyWorld(source, join(partial, WORLD_FOLDER))
+    await rm(marker)
     if (!(await isBackupFolder(partial))) throw new Error('Cópia do mundo incompleta')
     await rename(partial, target)
   } catch (error) {
@@ -74,5 +90,5 @@ export async function backupWorld(worldDir: string, backupsDir: string, now: Dat
     throw error
   }
   // A cleanup failure must not trigger a second full copy in the fallback folder.
-  await pruneBackups(dir, current, limit).catch((error) => console.warn('Backups antigos mantidos', error))
+  await pruneBackups(dir, now, limit).catch((error) => console.warn('Backups antigos mantidos', error))
 }

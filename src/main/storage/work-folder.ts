@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const WORK_MARKER = '.glub-glub-work'
+export const MIN_AGE_MS = 24 * 60 * 60_000
 
 export async function makeWorkFolder(kind: string, root = tmpdir()): Promise<string> {
   const dir = await mkdtemp(join(root, 'glub-glub-' + kind + '-'))

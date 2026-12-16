@@ -1,7 +1,7 @@
 import type { Stats } from 'node:fs'
 import { lstat, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { WORK_MARKER } from '../storage/work-folder'
+import { MIN_AGE_MS, WORK_MARKER } from '../storage/work-folder'
 import { pruneSettingsBackups } from '../mods/settings-backups'
 import { isMissingFileError, readJsonIfExists } from '../storage/stored-file'
 import { hashFile } from '../setup/download-file'
@@ -36,8 +36,6 @@ export interface CleanupPlan {
   now?: number
 }
 
-// Nothing in progress is this old, and anything fetched or written for a group that just changed is younger.
-export const MIN_AGE_MS = 24 * 60 * 60_000
 const REMOVING_SUFFIX = '.removing'
 const JAVA_WORK_FOLDER = /^glub-glub-java-[a-zA-Z0-9]{6}(\.removing)?$/
 
@@ -140,7 +138,7 @@ const LEFTOVER_IN = {
   game: /^glub-glub-(mods\.json\.(partial|damaged)|extras\.zip(\.partial)?)$/,
   // Work folders of mod lists and packs, and the Radmin installer once run. Not the tunnel's key, nor a world
   // snapshot being brought down (`glub-snapshot-`).
-  temp: /^glub-glub-(add|remove|jar|curseforge|download|mods|radmin|snapshot)-[a-zA-Z0-9]{6}$/
+  temp: /^glub-glub-(add|remove|jar|curseforge|download|mods|radmin|snapshot)-[a-zA-Z0-9]{6}(\.removing)?$/
 }
 
 async function pickFolderLeftovers(plan: CleanupPlan): Promise<string[]> {

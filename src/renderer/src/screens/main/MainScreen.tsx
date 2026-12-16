@@ -91,8 +91,6 @@ export function MainScreen(props: MainScreenProps) {
 function MainContent(props: MainScreenProps & { revealHero: () => void }) {
   const { group, account, profile, update, minecraftVersions, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
-  const preview = useServerPreview(profile.playerName, view === 'home')
-  const demo = preview.snapshot
   const status = useSessionStatus(group)
   const sync = useSyncStatus(group)
   const groupInfo = useGroupInfo(group, account.login)
@@ -106,6 +104,9 @@ function MainContent(props: MainScreenProps & { revealHero: () => void }) {
   const isHostPending = isHostStatusPending(status)
   const isRemovalBlocked = isBusy || isSessionActive || status.phase === 'remote-host' ||
     (isHostPending && status.lastKnownAvailability !== 'closed')
+  const canPreview = view === 'home' && !isRemovalBlocked && !describeLocalTransfer(status, sync)
+  const preview = useServerPreview(profile.playerName, canPreview)
+  const demo = preview.snapshot
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const play = (mode?: HostingMode) => run(() => hostApi.play(group, mode))
@@ -238,7 +239,7 @@ function MainContent(props: MainScreenProps & { revealHero: () => void }) {
       <fieldset className="server-settings" disabled={Boolean(demo)}>
         <div className="host-settings">
           <ListGroup hasFields>
-            <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isSessionActive && !isHostPending} />
+            <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isRemovalBlocked && !isHostPending} />
             <BackupLimitSelect limit={settings.backupLimit} />
             <SyncSelect settings={settings} />
           </ListGroup>
@@ -253,7 +254,7 @@ function MainContent(props: MainScreenProps & { revealHero: () => void }) {
           </div>
         </details>
       </fieldset>
-      {!demo && <ActionRow label="Simular servidor" icon={faFlask} onClick={() => {
+      {canPreview && !demo && <ActionRow label="Simular servidor" icon={faFlask} onClick={() => {
         preview.enter()
         props.revealHero()
       }} />}

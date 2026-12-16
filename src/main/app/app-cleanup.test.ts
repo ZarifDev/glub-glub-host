@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { makeWorkFolder } from '../storage/work-folder'
-import { cleanApp, discardInstalledDuplicate, MIN_AGE_MS, pickRuntimeLeftovers, type CleanupPlan, type RuntimeNeeds } from './app-cleanup'
+import { makeWorkFolder, MIN_AGE_MS } from '../storage/work-folder'
+import { cleanApp, discardInstalledDuplicate, pickRuntimeLeftovers, type CleanupPlan, type RuntimeNeeds } from './app-cleanup'
 
 const AGENT = 'glub-lan-agent-854eae73.jar'
 const RELAY = 'e4mc-forge-6.2.3.jar'
@@ -107,6 +107,8 @@ describe('cleanApp', () => {
     await make(at('state', 'backups', '2026-12-15T03-52-00', 'level.dat'))
     for (const name of ['glub-glub-tunnel', 'glub-snapshot-x1y2z3', 'other-app']) await make(at('temp', name), true)
     await makeWorkFolder('jar', at('temp'))
+    const interrupted = await makeWorkFolder('download', at('temp'))
+    await rename(interrupted, interrupted + '.removing')
     await makeWorkFolder('snapshot', at('temp'))
     await makeWorkFolder('radmin', at('temp'))
     await make(at('temp', 'Radmin_VPN_1.4.4642.1.exe'))

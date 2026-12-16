@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GitHubClient } from '../github/client'
 import { gitBlobSha } from '../github/git-blob-sha'
 import { WorldSync } from './world-sync'
+import { syncPathsFor } from './sync-paths'
 
 type Tree = Map<string, string>
 
@@ -82,6 +83,29 @@ function setUpPc(name: string) {
 }
 
 describe('two hosts', () => {
+  it('discards staged files after a failed upload and retries from the local world', async () => {
+    const ana = setUpPc('ana')
+    const staging = syncPathsFor(join(root, 'ana', 'servidor')).staging
+    const github = fakeGitHub()
+    let rejected = false
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (!rejected && url.endsWith('/git/blobs')) {
+        rejected = true
+        return new Response('{}', { status: 422 })
+      }
+      return github(url, init)
+    })
+    await ana.write('level.dat', 'mundo')
+    await expect(ana.close()).rejects.toThrow()
+    expect(rejected).toBe(true)
+    await expect(readdir(staging)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await ana.read('level.dat')).toBe('mundo')
+    await ana.close()
+    const bia = setUpPc('bia')
+    await bia.open()
+    expect(await bia.read('level.dat')).toBe('mundo')
+  })
+
   it('pass the same world back and forth, new files included', async () => {
     const ana = setUpPc('ana')
     const bia = setUpPc('bia')
