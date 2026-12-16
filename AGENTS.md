@@ -42,7 +42,7 @@ Estas regras valem para todo o projeto: código, arquivos, UI, testes e document
 
 ## Design
 
-Linguagem visual da Apple (HIG): fonte do sistema, títulos grandes, listas agrupadas, cantos arredondados, materiais translúcidos. Estilo: minimalista, limpo, em "shapes". A separação vem de cor de fundo, espaço e hierarquia, não de linhas.
+Linguagem visual da Apple (HIG): títulos grandes, listas agrupadas, cantos arredondados e materiais translúcidos. Use Montserrat em todo texto da interface, incluindo campos e códigos. A separação vem de cor de fundo, espaço e hierarquia, não de linhas.
 
 - **Sem card à toa:** carregando, vazio e erro ficam direto na página, sem fundo, sombra nem caixa em volta. Card dentro de card é proibido.
 - **Confirmação é pop-up:** nada que o usuário abre para confirmar empurra o conteúdo da tela.

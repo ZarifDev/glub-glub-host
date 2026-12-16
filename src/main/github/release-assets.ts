@@ -18,31 +18,33 @@ export interface ReleaseStore {
   put(name: string, content: () => Promise<Buffer>): Promise<string>
 }
 
-async function findOrCreateRelease(client: GitHubClient, tag: string): Promise<Release> {
+async function findOrCreateRelease(client: GitHubClient, tag: string, signal?: AbortSignal): Promise<Release> {
   try {
-    return await client.requestJson<Release>('GET', `/releases/tags/${tag}`)
+    return await client.requestJson<Release>('GET', `/releases/tags/${tag}`, { signal })
   } catch (error) {
     if (!hasStatus(error, HttpStatus.notFound)) throw error
-    return client.requestJson<Release>('POST', '/releases', { body: { tag_name: tag, name: tag } })
+    return client.requestJson<Release>('POST', '/releases', { signal, body: { tag_name: tag, name: tag } })
   }
 }
 
 /** Release assets hold files too big or too many for the repository itself. */
-export async function openReleaseStore(repo: WorldRepo, credentials: GitHubCredentials, tag: string): Promise<ReleaseStore> {
+export async function openReleaseStore(repo: WorldRepo, credentials: GitHubCredentials, tag: string, signal?: AbortSignal): Promise<ReleaseStore> {
   const client = GitHubClient.forRepo(repo, credentials)
-  const release = await findOrCreateRelease(client, tag)
+  const release = await findOrCreateRelease(client, tag, signal)
   // A cut upload leaves an unusable asset that still takes its name.
   for (const broken of release.assets.filter((asset) => asset.state !== 'uploaded')) {
-    await client.requestJson('DELETE', `/releases/assets/${broken.id}`)
+    await client.requestJson('DELETE', `/releases/assets/${broken.id}`, { signal })
   }
   const uploaded = new Map(release.assets.filter((asset) => asset.state === 'uploaded').map((asset) => [asset.name, asset.url]))
   const uploadUrl = `${UPLOADS_ROOT}/repos/${repo.owner}/${repo.name}/releases/${release.id}/assets`
   return {
     async put(name, content) {
+      signal?.throwIfAborted()
       const existing = uploaded.get(name)
       if (existing) return existing
-      await delay(UPLOAD_INTERVAL_MS)
+      await delay(UPLOAD_INTERVAL_MS, undefined, { signal })
       const response = await fetch(`${uploadUrl}?name=${encodeURIComponent(name)}`, {
+        signal,
         method: 'POST',
         headers: { Authorization: `Bearer ${credentials.token}`, 'Content-Type': BINARY_MEDIA_TYPE },
         body: new Uint8Array(await content())

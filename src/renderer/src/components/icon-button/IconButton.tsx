@@ -8,13 +8,14 @@ interface IconButtonProps {
   label: string
   isDestructive?: boolean
   isDisabled?: boolean
+  variant?: 'prominent'
   onClick: () => void
 }
 
-export function IconButton({ icon, label, isDestructive, isDisabled, onClick }: IconButtonProps) {
+export function IconButton({ icon, label, isDestructive, isDisabled, variant, onClick }: IconButtonProps) {
   return (
-    <button className="icon-button" data-destructive={isDestructive || undefined} type="button" aria-label={label} title={label} disabled={isDisabled} onMouseDown={skipMouseFocus} onClick={onClick}>
-      <FontAwesomeIcon icon={icon} />
+    <button className="icon-button" data-variant={variant} data-destructive={isDestructive || undefined} type="button" aria-label={label} title={label} disabled={isDisabled} onMouseDown={skipMouseFocus} onClick={onClick}>
+      <span className="motion-reveal" key={icon.iconName} aria-hidden="true"><FontAwesomeIcon icon={icon} /></span>
     </button>
   )
 }

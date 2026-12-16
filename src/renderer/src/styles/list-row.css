@@ -1,0 +1,23 @@
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: var(--size-row);
+  padding-inline: var(--space-md);
+  background: var(--surface-info);
+  white-space: nowrap;
+}
+
+button.list-row {
+  background: var(--surface-raised);
+  font-weight: var(--font-weight-semibold);
+}
+
+button.list-row:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text-primary) 7%, var(--surface-raised));
+}
+
+button.list-row:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text-primary) 12%, var(--surface-raised));
+}

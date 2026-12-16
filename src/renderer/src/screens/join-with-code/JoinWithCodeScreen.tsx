@@ -39,7 +39,7 @@ export function JoinWithCodeScreen({ onBack }: { onBack: () => void }) {
       }
     >
       <ListGroup hasFields>
-        <TextFieldRow label="Código ou dono/grupo" value={inviteCode} isMonospaced onChange={setInviteCode} />
+        <TextFieldRow label="Código ou dono/grupo" value={inviteCode} onChange={setInviteCode} />
       </ListGroup>
     </Screen>
   )

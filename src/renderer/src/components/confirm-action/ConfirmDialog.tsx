@@ -18,10 +18,18 @@ export function ConfirmDialog({ title, warning, confirmLabel, isBusy, onConfirm,
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
-  // Esc and a click outside cancel, but never while the action is running.
+
+  const finish = async (action: () => void) => {
+    const element = dialog.current
+    if (!element?.open || isBusy) return
+    element.close()
+    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
+    if (dialog.current === element) action()
+  }
+
   const dismiss = (event: SyntheticEvent) => {
     event.preventDefault()
-    if (!isBusy) onCancel()
+    void finish(onCancel)
   }
   const dismissOutside = (event: MouseEvent) => {
     if (event.target === event.currentTarget) dismiss(event)
@@ -32,8 +40,8 @@ export function ConfirmDialog({ title, warning, confirmLabel, isBusy, onConfirm,
       <div className="confirm-dialog-body">
         <h3 className="confirm-dialog-title">{title}</h3>
         <p className="confirm-dialog-warning">{warning}</p>
-        <Button label={confirmLabel} variant="danger" isBusy={isBusy} onClick={onConfirm} />
-        <Button label="Cancelar" variant="danger-secondary" isDisabled={isBusy} onClick={onCancel} />
+        <Button label={confirmLabel} variant="danger" isBusy={isBusy} onClick={() => void finish(onConfirm)} />
+        <Button label="Cancelar" variant="danger-secondary" isDisabled={isBusy} onClick={() => void finish(onCancel)} />
       </div>
     </dialog>
   )

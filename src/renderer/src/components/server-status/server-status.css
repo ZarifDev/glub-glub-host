@@ -1,3 +1,33 @@
+@property --hero-backdrop {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --hero-light {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --hero-phase {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0turn;
+}
+
+@property --hero-ambient {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --hero-crest {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
 .server-notices {
   display: flex;
   flex: none;
@@ -11,66 +41,191 @@
   display: none;
 }
 
-.server-status-columns {
-  display: flex;
-  margin-bottom: calc(-1 * var(--space-sm));
-  gap: var(--space-md);
-}
-
-.server-status-state {
-  display: flex;
-  flex: 2;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-xs);
-  min-width: 0;
-  text-align: center;
-}
-
-.server-status-title {
-  font-size: var(--font-size-caption);
-}
-
-.server-status-fields {
-  --size-field: var(--size-field-compact);
-
-  display: flex;
-  flex: 3;
-  flex-direction: column;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.server-status-pair {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.server-status-pair > * {
-  flex: 1;
-  min-width: 0;
-}
-
-/* Always takes its height, so progress and messages never move what is below. */
-.server-status-activity {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--space-xs);
-  width: 100%;
-  height: var(--size-status-detail);
-}
-
-/* A second line spills into the gap below instead of pushing it. */
-.server-status-detail {
-  flex: none;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  text-align: center;
+.server-sync-notice {
   color: var(--text-muted);
   font-size: var(--font-size-caption);
-  user-select: text;
+}
+
+.server-hero {
+  --hero-swell: calc(var(--hero-amplitude, 0%) * sin(var(--hero-phase)));
+  --hero-tide: calc(var(--hero-amplitude, 0%) * cos(var(--hero-phase)));
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) var(--size-server-hero-status);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  column-gap: var(--space-md);
+  inline-size: 100%;
+  block-size: var(--size-server-hero);
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
+  overflow: clip;
+  background-color: var(--hero-ambient);
+  background-image:
+    radial-gradient(
+      ellipse calc(var(--server-mesh-shade-width) + var(--hero-tide))
+        calc(var(--server-mesh-shade-height) - var(--hero-swell)) at left bottom in oklab,
+      var(--hero-backdrop) var(--server-mesh-core), transparent
+    ),
+    radial-gradient(
+      ellipse calc(var(--server-mesh-light-width) + var(--hero-swell))
+        calc(var(--server-mesh-light-height) + var(--hero-tide)) at right top in oklab,
+      var(--hero-light) var(--server-mesh-core), var(--server-mesh-light-falloff), transparent
+    ),
+    radial-gradient(
+      ellipse calc(var(--server-mesh-crest-width) - var(--hero-tide))
+        calc(var(--server-mesh-crest-height) + var(--hero-swell)) at right center in oklab,
+      var(--hero-crest) var(--server-mesh-core), transparent
+    );
+  box-shadow: inset 0 0 0 var(--size-outline) var(--server-hero-outline, var(--surface-action-primary));
+  transition: --hero-backdrop var(--duration-base) var(--ease-standard),
+    --hero-light var(--duration-base) var(--ease-standard),
+    --hero-crest var(--duration-base) var(--ease-standard),
+    --hero-ambient var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .server-hero:not([data-appearance='neutral']) {
+    --hero-amplitude: var(--server-mesh-activity);
+    animation: server-mesh-flow var(--duration-server-activity) linear infinite;
+  }
+
+  .server-hero[data-appearance='open'] {
+    --hero-amplitude: var(--server-mesh-rest);
+    animation-duration: var(--duration-server-rest);
+  }
+
+  .server-hero[data-appearance='stopping'] {
+    animation-direction: reverse;
+  }
+
+  .server-hero[data-appearance='transfer'] {
+    animation-duration: var(--duration-server-transfer);
+  }
+}
+
+@keyframes server-mesh-flow {
+  to {
+    --hero-phase: 1turn;
+  }
+}
+
+.server-hero-asleep {
+  inline-size: var(--size-server-hero-icon);
+  block-size: var(--size-server-hero-icon);
+  background: var(--surface-action-primary);
+  mask: url('./server-asleep.svg') center / contain no-repeat;
+}
+
+.server-hero:not([data-appearance='neutral']) {
+  --server-hero-outline: transparent;
+  --progress-ring-fill: var(--text-on-accent);
+  --progress-ring-track: var(--surface-on-accent);
+  color: var(--text-on-accent);
+}
+
+.server-hero:is([data-appearance='transfer'], [data-appearance='starting']) {
+  --hero-backdrop: var(--server-transfer-backdrop);
+  --hero-crest: var(--server-transfer-crest);
+  --hero-light: var(--server-transfer-light);
+  --hero-ambient: var(--server-transfer-ambient);
+}
+
+.server-hero[data-appearance='stopping'] {
+  --hero-backdrop: var(--server-stopping-backdrop);
+  --hero-crest: var(--server-stopping-crest);
+  --hero-light: var(--server-stopping-light);
+  --hero-ambient: var(--server-stopping-ambient);
+}
+
+.server-hero[data-appearance='open'] {
+  --hero-backdrop: var(--server-open-backdrop);
+  --hero-crest: var(--server-open-crest);
+  --hero-light: var(--server-open-light);
+  --hero-ambient: var(--server-open-ambient);
+}
+
+.server-hero-heading {
+  min-width: 0;
+}
+
+.server-hero .screen-title {
+  block-size: var(--size-action-min);
+  line-height: var(--size-action-min);
+}
+
+.server-hero-status {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  grid-column: 2;
+  grid-row: 1 / -1;
+}
+
+.server-hero-status .icon-badge[data-size='state'] {
+  width: var(--size-server-hero-icon);
+  height: var(--size-server-hero-icon);
+  box-shadow: none;
+}
+
+.server-hero-status .icon-badge svg {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.server-hero-status .progress-ring {
+  --progress-ring-inset: calc(-1 * var(--space-sm));
+}
+
+.server-hero:not([data-appearance='neutral']) :is(.icon-badge[data-size='state'], .group-title-pencil) {
+  color: inherit;
+}
+
+.server-hero:not([data-appearance='neutral']) .group-title-pencil {
+  opacity: 1;
+}
+
+.server-hero-feedback {
+  margin-top: var(--space-xs);
+  overflow: hidden;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-message);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.server-hero[data-tone='danger'][data-appearance='neutral'] .server-hero-feedback {
+  color: var(--danger);
+}
+
+.server-hero-recovery {
+  display: flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block-start: var(--space-md);
+}
+
+.server-hero-metadata {
+  display: flex;
+  align-self: end;
+  gap: var(--space-md);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
+.server-hero-metadata > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.server-hero-feedback > span {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }

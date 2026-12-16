@@ -142,8 +142,9 @@ export function registerIpc(deps: IpcDeps): () => boolean {
     sessions.wakeSync()
   })
   handle(IpcChannel.deleteWorld, (_event, repo: WorldRepo) => groups.deleteWorld(repo))
+  handle(IpcChannel.cancelModUpload, (_event, id: string) => groups.cancelModUpload(id))
   handle(IpcChannel.publishMods, async (_event, folder: string) => {
-    await groups.publishMods(folder)
+    await groups.runModUpload((upload) => groups.publishMods(folder, undefined, upload))
     sessions.wakeSync()
   })
   handle(IpcChannel.checkModsUpdate, () => groups.checkModsUpdate())
@@ -153,7 +154,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   })
   handle(IpcChannel.pickModFiles, () => pickModFiles(getWindow()))
   handle(IpcChannel.addMods, async (_event, paths: string[]) => {
-    await groups.addMods(paths)
+    await groups.runModUpload((upload) => groups.addMods(paths, upload))
     sessions.wakeSync()
   })
   handle(IpcChannel.listPendingMods, () => groups.listPendingMods())

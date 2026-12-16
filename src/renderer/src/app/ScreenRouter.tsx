@@ -60,10 +60,11 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   if (!profile.playerName) return <NicknameScreen onSaved={onProfileChanged} />
   const isRadminNotInstalled = checks.some((check) => check.id === 'radmin' && check.recovery === 'install-radmin')
   const isMinecraftNotFound = checks.some((check) => check.id === 'minecraft' && check.state === 'missing')
-  if (isRadminNotInstalled && !isRadminSetupSkipped) {
+  const needsInitialSetup = !group && !groupStep
+  if (needsInitialSetup && isRadminNotInstalled && !isRadminSetupSkipped) {
     return <RadminSetupScreen onRecheck={onRefreshChecks} onSkip={() => setIsRadminSetupSkipped(true)} />
   }
-  if (isMinecraftNotFound && !isMinecraftSetupSkipped) {
+  if (needsInitialSetup && isMinecraftNotFound && !isMinecraftSetupSkipped) {
     return <MinecraftSetupScreen onChosen={onRefreshChecks} onSkip={() => setIsMinecraftSetupSkipped(true)} />
   }
   if (createdInviteCode) {
@@ -88,6 +89,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
           group={group}
           account={account}
           profile={profile}
+          update={update}
           minecraftVersions={minecraftVersions}
           view={view}
           onViewChange={setView}

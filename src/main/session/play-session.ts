@@ -52,7 +52,6 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 }
 const STOP_REQUESTED = new Error('Parado')
 
-const BOOTING_MESSAGE = 'Pode demorar um pouco'
 const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do grupo'
 const openWorldMessage = (levelName: string): string => `Reabra Um jogador e escolha “${levelName}”`
 // The only game the LAN agent knows the insides of.
@@ -105,7 +104,7 @@ export interface PlaySessionDeps {
   rejectCrashingMods(since: number): Promise<boolean>
 }
 
-type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery' | 'isHostStatusUnavailable'>
+type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery' | 'isHostStatusUnavailable' | 'isBackingUp'>
 
 interface PreparingRun {
   abort: AbortController
@@ -417,7 +416,7 @@ export class PlaySession {
       (event) => this.onServerEvent(event, this.deps.serverDir)
     )
     this.runHosted(server, runtime, isPortRetry, startedAt)
-    this.publish('starting', { message: BOOTING_MESSAGE })
+    this.publish('starting')
   }
 
   private runHosted(server: HostedServer, runtime?: RuntimePaths, isPortRetry = false, startedAt = Date.now()): void {
@@ -535,7 +534,7 @@ export class PlaySession {
     if (!run.isStopRequested && runtime && (await this.deps.rejectCrashingMods(run.startedAt))) return this.restartServer(runtime)
     if (!run.isStopRequested && runtime && !run.server.hasReachedWorld && (await this.deps.removeRelayMod())) return this.restartServer(runtime)
     const crash = run.isStopRequested || run.server.isClosedByPlayer ? undefined : new Error(failure ? FAILURE_MESSAGES[failure] : CRASH_MESSAGE)
-    this.publish('saving', { message: SAVING_MESSAGE })
+    this.publish('saving', { message: 'Criando backup local', isBackingUp: true })
     await this.worldSync.backup()
     this.startSending(crash, !run.server.hasReachedWorld)
     await this.sending?.attempt

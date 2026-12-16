@@ -1,0 +1,29 @@
+.server-actions {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
+  gap: var(--space-md);
+}
+
+.server-actions-launcher {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-field-compact);
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--surface-action-primary);
+}
+
+.server-actions-launcher .button,
+.server-actions-launcher > span {
+  background: transparent;
+  color: var(--text-primary);
+  opacity: var(--opacity-disabled);
+}
+
+.server-actions-launcher > span {
+  display: grid;
+  place-items: center;
+  box-shadow: inset var(--size-border) 0 var(--surface-track);
+  font-size: var(--size-icon-sm);
+}

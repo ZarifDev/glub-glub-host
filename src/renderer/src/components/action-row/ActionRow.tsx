@@ -25,7 +25,7 @@ export function ActionRow(props: ActionRowProps) {
   const { label, detail, hint, actionText, icon, tone = 'accent', leading, trailingIcon = faChevronRight } = props
   const { isBusy, isDisabled, onClick } = props
   return (
-    <button className="action-row" type="button" title={hint} disabled={isDisabled || isBusy} onMouseDown={skipMouseFocus} onClick={onClick}>
+    <button className="list-row action-row" type="button" title={hint} disabled={isDisabled || isBusy} onMouseDown={skipMouseFocus} onClick={onClick}>
       {leading ?? (icon && <IconBadge icon={icon} tone={tone} size="row" />)}
       <span className={`action-row-label${tone === 'danger' ? ' tone-danger' : ''}`}>{label}</span>
       {detail && <span className="action-row-detail">{detail}</span>}

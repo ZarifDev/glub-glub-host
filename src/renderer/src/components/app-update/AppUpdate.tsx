@@ -55,7 +55,7 @@ export function AppUpdate({ update, isBlocked }: AppUpdateProps) {
       </button>
       {/* A newer version that did not arrive by itself is as much news as none. */}
       {hasUpdate !== undefined && !isReady && !isDownloading && (
-        <span className="app-update-notice" role="status">
+        <span className="app-update-notice motion-reveal" role="status">
           {hasUpdate ? 'Não baixou' : 'Em dia'}
         </span>
       )}

@@ -1,18 +1,8 @@
-/* Floats over the screen so it never moves the content. ponytail: two errors at once overlap; stack them if that happens. */
 .error-message {
-  position: fixed;
-  top: var(--space-md);
-  left: 50%;
-  z-index: 10;
-  width: max-content;
-  max-width: calc(100% - var(--space-xl));
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  min-width: 0;
   color: var(--danger);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-message);
-  transform: translateX(-50%);
+  overflow-wrap: anywhere;
   user-select: text;
 }

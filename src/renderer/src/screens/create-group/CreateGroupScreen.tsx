@@ -80,7 +80,7 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
       </ListGroup>
       <ListGroup title="Radmin" hasFields>
         <TextFieldRow label="Rede" value={radminNetwork} onChange={setTypedNetwork} />
-        <TextFieldRow label="Senha" value={radminPassword} isMonospaced onChange={setRadminPassword} />
+        <TextFieldRow label="Senha" value={radminPassword} onChange={setRadminPassword} />
       </ListGroup>
       <p className="create-group-hint">
         O app cria a rede no <RadminLink />. Se o nome já existir, troque aqui.

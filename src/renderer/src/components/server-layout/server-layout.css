@@ -17,7 +17,7 @@
   display: flex;
   flex: none;
   align-items: flex-start;
-  height: var(--size-header);
+  height: var(--size-server-header);
   padding-top: var(--space-xl);
 }
 
@@ -27,27 +27,30 @@
   flex-direction: column;
   gap: var(--space-sm);
   padding-top: var(--space-md);
-  padding-right: var(--size-sidebar-gutter);
+  padding-right: var(--space-xl);
+}
+
+.server-sidebar-footer .button:disabled {
+  opacity: var(--opacity-hover);
 }
 
 .server-stage {
   position: relative;
   flex: 1;
   min-width: 0;
-  margin: var(--size-header) 0 0 calc(-1 * var(--size-seam));
+  margin: var(--size-server-header) 0 0 calc(-1 * var(--size-seam));
   overflow: hidden;
-  border-top-left-radius: var(--radius-xl);
+  border-top-left-radius: var(--size-server-curve);
   background: var(--surface-stage);
-  /* The panel fills the stage, so its margins stay the same at any window size. */
   --screen-width: none;
-  --screen-gutter: var(--space-stage);
+  --screen-gutter: var(--space-xl);
   --screen-top: var(--space-lg);
   --screen-body-top: var(--space-xl);
-  /* The footer ends where the sidebar actions end. */
   --screen-footer-bottom: var(--space-xl);
 }
 
 .server-profile {
+  --size-avatar: var(--size-sidebar-profile);
   /* Above the window drag strip, which would otherwise take the hover and the click. */
   position: relative;
   z-index: 1;

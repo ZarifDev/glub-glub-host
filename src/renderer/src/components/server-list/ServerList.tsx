@@ -33,7 +33,7 @@ export function ServerList({ servers, accountLogin, selectedServer, selectedActi
   const selectedIndex = servers.findIndex((server) => isSameRepo(server, selectedServer))
   return (
     <nav className="server-list" aria-label="Servidores">
-      <ServerHighlight activeIndex={selectedIndex} itemCount={servers.length} />
+      {selectedIndex >= 0 && <ServerHighlight activeIndex={selectedIndex} itemCount={servers.length} />}
       {servers.map((server, index) => {
         const isActive = index === selectedIndex
         const observed = groups.find(({ repo }) => isSameRepo(repo, server))

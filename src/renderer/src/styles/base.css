@@ -23,12 +23,20 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
   background: none;
   border: none;
   outline: none;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: inherit;
 }
 
 button {
@@ -50,8 +58,8 @@ input {
 }
 
 :focus-visible {
-  outline: var(--size-focus-ring) solid var(--accent);
-  outline-offset: calc(-1 * var(--size-focus-ring));
+  outline: var(--size-outline) solid var(--accent);
+  outline-offset: calc(-1 * var(--size-outline));
 }
 
 .tone-accent {
@@ -72,4 +80,10 @@ input {
 
 .tone-muted {
   color: var(--text-muted);
+}
+
+.screen-title {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--letter-spacing-title);
 }

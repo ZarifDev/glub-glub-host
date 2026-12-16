@@ -26,6 +26,8 @@ export const IpcChannel = {
   publishMods: 'group:publish-mods',
   checkModsUpdate: 'mods:check-update',
   updateMods: 'mods:update',
+  modUpload: 'mods:upload',
+  cancelModUpload: 'mods:cancel-upload',
   modsProgress: 'group:mods-progress',
   pickModFiles: 'mods:pick-files',
   addMods: 'mods:add',

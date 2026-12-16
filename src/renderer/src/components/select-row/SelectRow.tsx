@@ -1,4 +1,4 @@
-import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
+import { faCaretDown } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { FieldRow } from '../field-row/FieldRow'
 
@@ -33,7 +33,7 @@ export function SelectRow({ label, isLabelHidden, value, options, isDisabled, on
           </option>
         ))}
       </select>
-      <FontAwesomeIcon className="field-row-caret" icon={faChevronDown} />
+      <FontAwesomeIcon className="field-row-caret" icon={faCaretDown} aria-hidden="true" />
     </FieldRow>
   )
 }

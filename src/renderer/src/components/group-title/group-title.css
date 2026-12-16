@@ -3,7 +3,8 @@
   align-items: center;
   gap: var(--space-sm);
   max-width: 100%;
-  min-height: var(--size-row);
+  block-size: 100%;
+  padding: 0;
   font: inherit;
   letter-spacing: inherit;
 }
@@ -17,7 +18,7 @@
   flex: none;
   color: var(--text-muted);
   font-size: var(--size-icon-sm);
-  opacity: 0;
+  opacity: var(--opacity-hint);
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
@@ -28,6 +29,8 @@
 
 .group-title-input {
   width: 100%;
+  block-size: 100%;
+  padding: 0;
   border: none;
   background: transparent;
   color: inherit;

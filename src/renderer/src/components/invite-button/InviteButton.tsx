@@ -1,10 +1,9 @@
-import { faCheck, faUserPlus } from '@fortawesome/free-solid-svg-icons'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCheck, faShareNodes } from '@fortawesome/free-solid-svg-icons'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useCopy } from '../../hooks/use-copy'
-import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ErrorMessage } from '../error-message/ErrorMessage'
+import { IconButton } from '../icon-button/IconButton'
 import './invite-button.css'
 
 export function InviteButton() {
@@ -12,12 +11,9 @@ export function InviteButton() {
   const { isBusy, errorMessage, run } = useAsyncAction()
   const copyInvite = () => run(async () => copy(await hostApi.readInviteCode()))
   return (
-    <>
+    <div className="invite-action">
       <ErrorMessage message={errorMessage ?? copyError} />
-      <button className="invite-button" type="button" title="Copiar o código de convite" disabled={isBusy} onMouseDown={skipMouseFocus} onClick={() => void copyInvite()}>
-        <FontAwesomeIcon icon={isCopied ? faCheck : faUserPlus} />
-        {isCopied ? 'Copiado' : 'Convidar'}
-      </button>
-    </>
+      <IconButton variant="prominent" icon={isCopied ? faCheck : faShareNodes} label={isCopied ? 'Código copiado' : 'Copiar o código de convite'} isDisabled={isBusy} onClick={() => void copyInvite()} />
+    </div>
   )
 }

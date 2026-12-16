@@ -217,6 +217,7 @@ export interface SessionStatus {
   phase: SessionPhase
   message?: string
   progress?: TransferProgress
+  isBackingUp?: boolean
   host?: HostLock
   players: string[]
   /** Members by login who are in the game now, matched by connection address because game names differ from logins. */
@@ -315,6 +316,7 @@ export interface PendingInvite {
 }
 
 export interface GroupInfo {
+  loader?: ModLoader
   minecraftVersion: string
   isOnlineMode: boolean
   serverOptions: ServerOptions
@@ -461,6 +463,8 @@ export interface GlubGlubHostApi {
   onJoinState(listener: (state: JoinState) => void): () => void
   onJoinRequests(listener: (requests: JoinRequest[]) => void): () => void
   onUpdate(listener: (state: UpdateState) => void): () => void
+  cancelModUpload(id: string): Promise<void>
+  onModUpload(listener: (id: string | undefined) => void): () => void
   onModsProgress(listener: (progress: TransferProgress | undefined) => void): () => void
   onWindowState(listener: (state: WindowState) => void): () => void
   /** The window was closed while the app stays in the tray. */

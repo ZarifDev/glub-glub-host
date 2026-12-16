@@ -1,9 +1,16 @@
+@property --ring-fraction {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 .progress-ring {
   --ring-fraction: 0.25;
 
   position: relative;
   display: flex;
   flex: none;
+  transition: --ring-fraction var(--duration-base) var(--ease-standard);
 }
 
 .progress-ring[data-active] > .icon-badge {
@@ -13,9 +20,9 @@
 .progress-ring[data-active]::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: var(--progress-ring-inset, 0);
   border-radius: var(--radius-pill);
-  background: conic-gradient(var(--accent) calc(var(--ring-fraction) * 1turn), var(--surface-track) 0);
+  background: conic-gradient(var(--progress-ring-fill, var(--accent)) calc(var(--ring-fraction) * 1turn), var(--progress-ring-track, var(--surface-track)) 0);
   mask: radial-gradient(farthest-side, transparent calc(100% - var(--size-progress)), black calc(100% - var(--size-progress)));
   pointer-events: none;
 }
@@ -27,5 +34,11 @@
 @keyframes progress-ring-turn {
   to {
     transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-ring[data-indeterminate]::after {
+    animation: none;
   }
 }

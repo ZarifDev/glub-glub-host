@@ -36,6 +36,7 @@ import { findNewerRelease, findPackFolder, packTitle, readInstalledModpack } fro
 import { findGameFolder } from '../mods/game-folder'
 import { listLauncherModFolders } from '../mods/local-mod-finder'
 import { detectPackLoader } from '../mods/pack-loader-version'
+import { ModUpload } from '../mods/mod-upload'
 import { publishMods } from '../mods/publish-mods'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
@@ -75,6 +76,7 @@ const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
 const NO_PACK_MESSAGE = 'O grupo não tem mods'
 
 interface PackRequest {
+  signal: AbortSignal
   group: Group
   credentials: GitHubCredentials
   minecraftVersion: string
@@ -96,6 +98,7 @@ export interface GroupServiceDeps {
   pendingModsPathOf(repo: WorldRepo): string
   installedModsDirOf(repo: WorldRepo): string
   /** Undefined once the upload is over. */
+  publishModUpload(id: string | undefined): void
   publishModsProgress(progress: TransferProgress | undefined): void
   isSessionActive(): boolean
   isGroupInUse(): boolean
@@ -126,7 +129,12 @@ interface PendingUpdate {
 
 export class GroupService {
   private joinFlow?: JoinFlow
-  isPublishingMods = false
+  private isChangingMods = false
+  private manualUpload?: ModUpload
+
+  get isPublishingMods(): boolean {
+    return this.isChangingMods || !!this.manualUpload
+  }
   private readonly publishedProfiles = new Map<string, string>()
   // In order, so an older picture never lands after a newer one.
   private readonly profileQueue = new SerialQueue()
@@ -392,18 +400,37 @@ export class GroupService {
     return this.changeGroupSettings({ minecraftVersion }, group)
   }
 
-  publishMods(folder: string, expected?: WorldRepo): Promise<void> {
-    return this.publishPack(async ({ group, credentials, minecraftVersion, onProgress }) => {
+  cancelModUpload(id: string): void {
+    this.manualUpload?.cancel(id)
+  }
+
+  async runModUpload(send: (upload: ModUpload) => Promise<void>): Promise<void> {
+    if (this.isPublishingMods) throw new Error(MODS_BUSY_MESSAGE)
+    const upload = new ModUpload(this.deps.publishModUpload)
+    this.manualUpload = upload
+    try {
+      upload.prepare()
+      await send(upload)
+    } catch (error) {
+      if (!upload.signal.aborted) throw error
+    } finally {
+      this.manualUpload = undefined
+      upload.close()
+    }
+  }
+
+  publishMods(folder: string, expected?: WorldRepo, upload?: ModUpload): Promise<void> {
+    return this.publishPack(async ({ group, credentials, minecraftVersion, onProgress, signal }) => {
       if (expected && !isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const loader = await detectPackLoader(await findGameFolder(folder))
       const signature = await readModsSignature(folder)
-      const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress })
+      const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress, signal })
       return { mods, source: { kind: 'folder', folder, loader, signature } }
-    })
+    }, upload)
   }
 
   private followPack(expected: WorldRepo, slug: string): Promise<void> {
-    return this.publishPack(async ({ group, credentials, minecraftVersion }) => {
+    return this.publishPack(async ({ group, credentials, minecraftVersion, signal }) => {
       if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const { pack, release } = await publishCurseForgePack({
         repo: group,
@@ -411,48 +438,56 @@ export class GroupService {
         slug,
         minecraftVersion,
         digestCachePath: this.deps.modDigestCachePath,
-        signal: new AbortController().signal
+        signal
       })
       return { mods: pack, source: { kind: 'curseforge', slug, fileId: release.fileId } }
     })
   }
 
-  private publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source?: ModsSource }>): Promise<void> {
-    return this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods: current, onProgress }) => {
-      const { mods, source } = await build({ group, credentials, minecraftVersion, onProgress })
+  private publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source?: ModsSource }>, upload?: ModUpload): Promise<void> {
+    return this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods: current, onProgress, signal }) => {
+      const { mods, source } = await build({ group, credentials, minecraftVersion, onProgress, signal })
+      signal.throwIfAborted()
       const added = current ? addedFiles(current) : []
-      const composed = await composePack({ repo: group, credentials, minecraftVersion, installedModsDir }, mods, added)
+      const composed = await composePack({ repo: group, credentials, minecraftVersion, installedModsDir, signal }, mods, added)
+      upload?.commit()
       await this.changeGroupSettings({ mods: composed }, group)
       await this.updateSavedGroup(group, { modsSource: source })
-    })
+    }, upload)
   }
 
   /** One change to the mod list at a time: each one starts from what the last left. */
-  private async changeMods(change: (request: ModsChange) => Promise<void>): Promise<void> {
+  private async changeMods(change: (request: ModsChange) => Promise<void>, upload?: ModUpload): Promise<void> {
     this.assertNoActiveSession()
-    if (this.isPublishingMods) throw new Error(MODS_BUSY_MESSAGE)
-    this.isPublishingMods = true
+    if (this.isChangingMods || this.manualUpload !== upload) throw new Error(MODS_BUSY_MESSAGE)
+    upload?.prepare()
+    const signal = upload?.signal ?? new AbortController().signal
+    this.isChangingMods = true
     const onProgress = (progress: TransferProgress) => this.deps.publishModsProgress(progress)
     try {
       await this.modsQueue.run(async () => {
         const { credentials, group } = await this.requireManagedGroup()
-        const { minecraftVersion, mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+        const { minecraftVersion, mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials), signal)
         const installedModsDir = this.deps.installedModsDirOf(group)
-        await change({ group, credentials, minecraftVersion, mods, installedModsDir, onProgress })
+        signal.throwIfAborted()
+        await change({ group, credentials, minecraftVersion, mods, installedModsDir, onProgress, signal })
       })
     } catch (error) {
-      console.warn('Mods não enviados', error)
+      if (!signal.aborted) console.warn('Mods não enviados', error)
       throw error
     } finally {
-      this.isPublishingMods = false
+      this.isChangingMods = false
       this.deps.publishModsProgress(undefined)
     }
   }
 
-  async addMods(paths: string[]): Promise<void> {
+  async addMods(paths: string[], upload: ModUpload): Promise<void> {
     const { group, credentials } = await this.requireManagedGroup()
-    if (await this.isServerOpen(group, credentials)) return queueMods(this.deps.pendingModsPathOf(group), paths)
-    await this.sendMods(group, paths)
+    if (await this.isServerOpen(group, credentials, upload.signal)) {
+      upload.commit()
+      return queueMods(this.deps.pendingModsPathOf(group), paths)
+    }
+    await this.sendMods(group, paths, upload)
   }
 
   async listPendingMods(): Promise<PendingMod[]> {
@@ -486,30 +521,31 @@ export class GroupService {
     return hasSent
   }
 
-  private async isServerOpen(group: Group, credentials: GitHubCredentials): Promise<boolean> {
-    return this.deps.isSessionActive() || isHostActive(GitHubClient.forRepo(group, credentials))
+  private async isServerOpen(group: Group, credentials: GitHubCredentials, signal?: AbortSignal): Promise<boolean> {
+    return this.deps.isSessionActive() || isHostActive(GitHubClient.forRepo(group, credentials), signal)
   }
 
   /** A zip is a whole pack and goes first, so the jars picked with it land on top. */
-  private async sendMods(expected: WorldRepo, paths: string[]): Promise<void> {
+  private async sendMods(expected: WorldRepo, paths: string[], upload?: ModUpload): Promise<void> {
     const archives = paths.filter((path) => path.toLowerCase().endsWith('.zip'))
     const jars = paths.filter((path) => !archives.includes(path))
-    for (const archive of archives) await this.addPackArchive(expected, archive)
+    for (const archive of archives) await this.addPackArchive(expected, archive, upload)
     if (jars.length === 0) return
-    await this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods }) => {
+    await this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods, signal }) => {
       if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const pack = mods ?? (await emptyPack(jars[0], minecraftVersion))
-      const next = await addJarsToPack({ repo: group, credentials, minecraftVersion, installedModsDir }, pack, jars)
+      const next = await addJarsToPack({ repo: group, credentials, minecraftVersion, installedModsDir, signal }, pack, jars)
+      upload?.commit()
       await this.changeGroupSettings({ mods: next }, group)
-    })
+    }, upload)
   }
 
-  private addPackArchive(expected: WorldRepo, path: string): Promise<void> {
-    return this.publishPack(async ({ group, credentials, minecraftVersion }) => {
+  private addPackArchive(expected: WorldRepo, path: string, upload?: ModUpload): Promise<void> {
+    return this.publishPack(async ({ group, credentials, minecraftVersion, signal }) => {
       if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
-      const request = { repo: group, credentials, minecraftVersion, digestCachePath: this.deps.modDigestCachePath, signal: new AbortController().signal }
+      const request = { repo: group, credentials, minecraftVersion, digestCachePath: this.deps.modDigestCachePath, signal }
       return { mods: await publishPackArchive(path, request) }
-    })
+    }, upload)
   }
 
   removeAddedMod(sha1: string): Promise<void> {
@@ -651,6 +687,7 @@ export class GroupService {
     const settings = await requireGroupSettings(client)
     return {
       minecraftVersion: settings.minecraftVersion,
+      loader: settings.mods?.loader,
       isOnlineMode: settings.isOnlineMode ?? true,
       serverOptions: { ...DEFAULT_SERVER_OPTIONS, ...settings.serverOptions },
       mods: settings.mods && {

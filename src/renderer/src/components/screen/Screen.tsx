@@ -4,7 +4,7 @@ import { IconButton } from '../icon-button/IconButton'
 import './screen.css'
 
 interface ScreenProps {
-  title: ReactNode
+  title?: ReactNode
   /** A short line under the title. */
   subtitle?: ReactNode
   onBack?: () => void
@@ -20,19 +20,21 @@ export function Screen({ title, subtitle, onBack, headerAction, onSubmit, footer
     onSubmit?.()
   }
   return (
-    <form className="screen" noValidate onSubmit={submit}>
-      <header className="screen-header">
-        {onBack && (
-          <div className="screen-back">
-            <IconButton icon={faChevronLeft} label="Voltar" onClick={onBack} />
+    <form className="screen screen-enter" noValidate onSubmit={submit}>
+      {title != null && (
+        <header className="screen-header">
+          {onBack && (
+            <div className="screen-back">
+              <IconButton icon={faChevronLeft} label="Voltar" onClick={onBack} />
+            </div>
+          )}
+          <div className="screen-heading">
+            <h1 className="screen-title">{title}</h1>
+            {subtitle}
           </div>
-        )}
-        <div className="screen-heading">
-          <h1 className="screen-title">{title}</h1>
-          {subtitle}
-        </div>
-        {headerAction}
-      </header>
+          {headerAction}
+        </header>
+      )}
       <div className="screen-body">{children}</div>
       {footer && <footer className="screen-footer">{footer}</footer>}
     </form>

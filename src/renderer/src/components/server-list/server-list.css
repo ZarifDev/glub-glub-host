@@ -1,13 +1,16 @@
 .server-list {
+  --server-list-gap: var(--space-xs);
+  --server-list-inset: calc(var(--size-server-curve) + var(--space-lg));
   position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--server-list-gap);
   min-height: 0;
-  padding-right: var(--size-sidebar-gutter);
+  padding-block: var(--server-list-inset) var(--size-server-curve);
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .server-list > :not(.server-highlight-track) {

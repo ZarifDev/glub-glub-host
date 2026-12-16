@@ -208,6 +208,7 @@ function startApp(): void {
     logout: () => loginFlow.logout(),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
+    publishModUpload: (id) => events.send(IpcChannel.modUpload, id),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
     pendingModsPathOf: (repo) => syncPathsFor(getServerDir(repo)).pendingMods,
     installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),

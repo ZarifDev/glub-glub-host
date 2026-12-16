@@ -11,7 +11,7 @@ interface InfoRowProps {
 
 export function InfoRow({ label, value, valueTone, leading }: InfoRowProps) {
   return (
-    <div className="info-row" data-has-leading={leading ? '' : undefined}>
+    <div className="list-row info-row" data-has-leading={leading ? '' : undefined}>
       {leading}
       <span className="info-row-label" data-grows={value === undefined ? '' : undefined}>
         {label}

@@ -22,8 +22,10 @@ export function VersionSelect({ groupInfo: { info, update }, versions, isEditabl
   const known = versions ?? []
   const options = version && !known.includes(version) ? [version, ...known] : known
 
+  const loader = info?.loader
+  const loaderLabel = loader === 'forge' ? 'Forge' : loader === 'fabric' ? 'Fabric' : 'Vanilla'
   return (
-    <div>
+    <div className="version-settings">
       <SelectRow
         label="Versão"
         value={version}
@@ -31,6 +33,7 @@ export function VersionSelect({ groupInfo: { info, update }, versions, isEditabl
         isDisabled={!isEditable || !versions || isBusy}
         onChange={(chosen) => void change(chosen)}
       />
+      {info && <span className="version-loader" title="Tipo de servidor">{loaderLabel}</span>}
       <ErrorMessage message={errorMessage} />
     </div>
   )

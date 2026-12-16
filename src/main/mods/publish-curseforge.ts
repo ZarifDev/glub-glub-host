@@ -113,7 +113,7 @@ export async function publishPackArchive(archive: string, request: ArchiveReques
     if (manifest.minecraftVersion !== minecraftVersion) throw new Error(mismatchMessage(manifest.minecraftVersion, minecraftVersion))
     const files = await listFiles(manifest, await readDigests(manifest, digestCachePath, signal))
     const extras = await zipExtras(join(extracted, OVERRIDES_FOLDER), workDir)
-    const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG)
+    const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG, signal)
     const uploaded = extras && { sha1: extras.sha1, size: extras.size, url: await store.put(`${extras.sha1}.zip`, () => readFile(extras.path)) }
     const name = [manifest.name, manifest.version].filter(Boolean).join(' ') || basename(archive, '.zip')
     return { name, loader: manifest.loader, loaderVersion: manifest.loaderVersion, files, extras: uploaded }

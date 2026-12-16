@@ -4,8 +4,13 @@ import { RecoveryRow } from '../recovery-row/RecoveryRow'
 
 const PROBLEM_TITLES: Record<CheckId, string> = {
   radmin: 'Radmin desligado',
-  minecraft: 'Minecraft não encontrado',
-  internet: 'Sem internet'
+  minecraft: 'Pasta do Minecraft não encontrada',
+  internet: 'Sem conexão com o GitHub'
+}
+
+export function describeCheckProblem(check: CheckItem): string {
+  if (check.recovery === 'install-radmin') return 'Radmin não instalado'
+  return PROBLEM_TITLES[check.id]
 }
 
 interface ProblemListProps {
@@ -17,10 +22,12 @@ export function ProblemList({ checks, onRetry }: ProblemListProps) {
   const problems = checks.filter((check) => check.state === 'missing')
   if (problems.length === 0) return null
   return (
-    <ListGroup title="Atenção">
-      {problems.map((check) => (
-        <RecoveryRow key={check.id} message={check.detail ?? PROBLEM_TITLES[check.id]} recovery={check.recovery} onRetry={onRetry} />
-      ))}
-    </ListGroup>
+    <div className="motion-reveal">
+      <ListGroup title="Atenção">
+        {problems.map((check) => (
+          <RecoveryRow key={check.id} message={describeCheckProblem(check)} recovery={check.recovery} onRetry={onRetry} />
+        ))}
+      </ListGroup>
+    </div>
   )
 }

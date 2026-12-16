@@ -6,3 +6,7 @@
   height: var(--size-titlebar);
   -webkit-app-region: drag;
 }
+
+.app:has(.server-layout) .titlebar {
+  height: var(--size-server-header);
+}

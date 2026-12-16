@@ -5,17 +5,22 @@
   gap: var(--space-sm);
   width: 100%;
   min-width: 0;
-  height: var(--size-control);
-  /* A short window squeezes a column, which would otherwise flatten the button. */
-  min-height: var(--size-control);
+  height: var(--button-height, var(--size-control));
+  min-height: var(--button-height, var(--size-control));
   padding: 0 var(--space-md);
-  border-radius: var(--radius-md);
+  border-radius: var(--button-radius, var(--radius-md));
   font-weight: var(--font-weight-semibold);
   text-align: center;
   transition:
-    background var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    outline-color var(--duration-fast) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard);
+}
+
+.button-icon {
+  flex: none;
 }
 
 .button-label {
@@ -32,49 +37,76 @@
   opacity: 1;
 }
 
-.button[data-variant='primary'] {
-  background: var(--accent);
-  color: var(--text-on-accent);
+.button[data-size='compact'] {
+  --button-height: var(--size-action-min);
+  --button-radius: var(--radius-xl);
 }
 
-.button[data-variant='primary']:hover:not(:disabled) {
-  background: var(--accent-hover);
+.button[data-size='prominent'] {
+  --button-height: var(--size-icon-badge);
+  --button-radius: var(--radius-lg);
+}
+
+.button[data-variant='primary'] {
+  --button-fill: var(--accent);
+  --button-hover: var(--accent-hover);
 }
 
 .button[data-variant='success'] {
-  background: var(--success);
-  color: var(--text-on-accent);
-}
-
-.button[data-variant='success']:hover:not(:disabled) {
-  background: var(--success-hover);
-}
-
-.button[data-variant='secondary'] {
-  box-shadow: inset 0 0 0 var(--size-border) var(--accent);
-  color: var(--accent);
-}
-
-.button[data-variant='secondary']:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--text-on-accent);
-}
-
-.button[data-variant='danger-secondary'] {
-  box-shadow: inset 0 0 0 var(--size-border) var(--danger);
-  color: var(--danger);
-}
-
-.button[data-variant='danger-secondary']:hover:not(:disabled) {
-  background: var(--danger);
-  color: var(--text-on-accent);
+  --button-fill: var(--success);
+  --button-hover: var(--success-hover);
 }
 
 .button[data-variant='danger'] {
-  background: var(--danger);
+  --button-fill: var(--danger);
+  --button-hover: var(--danger-hover);
+}
+
+.button:is([data-variant='primary'], [data-variant='success'], [data-variant='danger']) {
+  background: var(--button-fill);
   color: var(--text-on-accent);
 }
 
-.button[data-variant='danger']:hover:not(:disabled) {
-  background: var(--danger-hover);
+.button:is([data-variant='primary'], [data-variant='success'], [data-variant='danger']):hover:not(:disabled) {
+  background: var(--button-hover);
+}
+
+.button[data-variant='secondary'] {
+  --button-outline: var(--accent);
+  --button-text: var(--accent);
+}
+
+.button[data-variant='danger-secondary'] {
+  --button-outline: var(--danger);
+  --button-text: var(--danger);
+}
+
+.button[data-variant='success-secondary'] {
+  --button-outline: var(--success);
+  --button-text: var(--text-success-action);
+  --button-hover-text: var(--text-on-accent);
+}
+
+.button[data-variant='neutral-secondary'] {
+  --button-outline: var(--surface-action-primary);
+  --button-text: var(--text-muted);
+  --button-hover-text: var(--text-primary);
+}
+
+.button[data-variant$='secondary'] {
+  box-shadow: inset 0 0 0 var(--size-outline) var(--button-outline);
+  color: var(--button-text);
+}
+
+.button[data-variant$='secondary']:hover:not(:disabled) {
+  background: var(--button-outline);
+  color: var(--button-hover-text, var(--text-on-bright-action));
+}
+
+.button[data-variant$='secondary']:focus-visible {
+  outline-offset: calc(-1 * (var(--size-outline) + var(--space-xs)));
+}
+
+.button[data-variant$='secondary']:hover:focus-visible {
+  outline-color: currentColor;
 }

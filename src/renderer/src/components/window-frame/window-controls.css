@@ -15,7 +15,7 @@
   place-items: center;
   width: var(--size-window-control-width);
   height: var(--size-window-control-height);
-  color: var(--text-muted);
+  color: var(--text-window-control);
   transition: color var(--duration-fast) var(--ease-standard);
 }
 

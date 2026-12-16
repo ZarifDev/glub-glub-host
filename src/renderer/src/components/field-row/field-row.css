@@ -26,7 +26,7 @@
 }
 
 .field-row-control:focus-within {
-  box-shadow: 0 0 0 var(--size-focus-ring) var(--accent);
+  box-shadow: 0 0 0 var(--size-outline) var(--accent);
 }
 
 .field-row input,
@@ -49,7 +49,7 @@
 /* The select fills the control, so the whole box opens it and the list takes its width. */
 .field-row-control:has(select) {
   padding: 0;
-  background: var(--surface-action-primary);
+  border-radius: var(--radius-sm);
 }
 
 .field-row select,
@@ -61,13 +61,14 @@
   display: flex;
   align-items: center;
   min-height: 0;
-  padding: 0 var(--space-xl) 0 var(--space-md);
+  padding: 0 var(--space-xl) 0 var(--select-inset, var(--space-md));
   overflow: hidden;
   border: none;
   border-radius: inherit;
   background: transparent;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .field-row select::picker-icon,
@@ -83,6 +84,24 @@
   border-radius: var(--radius-md);
   background: var(--surface-menu);
   box-shadow: var(--shadow-card);
+  opacity: 0;
+  translate: 0 calc(-1 * var(--motion-travel));
+  transition: opacity var(--duration-fast) var(--ease-standard),
+    translate var(--duration-fast) var(--ease-standard),
+    display var(--duration-fast) allow-discrete,
+    overlay var(--duration-fast) allow-discrete;
+}
+
+.field-row select:open::picker(select) {
+  opacity: 1;
+  translate: 0 0;
+}
+
+@starting-style {
+  .field-row select:open::picker(select) {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--motion-travel));
+  }
 }
 
 .field-row option {
@@ -108,16 +127,17 @@
   color: var(--text-on-accent);
 }
 
-.field-row input[data-mono] {
-  font-family: var(--font-family-mono);
-}
-
 .field-row-caret {
   position: absolute;
-  right: var(--space-md);
-  color: var(--text-primary);
+  inset-inline-end: var(--select-inset, var(--space-md));
+  color: var(--text-muted);
   font-size: var(--size-icon-sm);
   pointer-events: none;
+  transition: rotate var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
+
+.field-row select:open + .field-row-caret {
+  rotate: 180deg;
 }
 
 .field-row select:disabled {
@@ -125,5 +145,5 @@
 }
 
 .field-row select:disabled + .field-row-caret {
-  visibility: hidden;
+  opacity: 0;
 }

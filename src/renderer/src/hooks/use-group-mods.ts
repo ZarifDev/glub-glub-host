@@ -32,6 +32,7 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
   /** What this visit sent, kept marked so the arrival is seen too. */
   const [sent, setSent] = useState<string[]>([])
   // Only a big upload reports bytes, and it is kept if this screen is left and opened again.
+  const uploadId: string | undefined = useSubscription(hostApi.onModUpload, undefined)
   const progress: TransferProgress | undefined = useSubscription(hostApi.onModsProgress, undefined)
 
   const [pending, setPending] = useState<PendingMod[]>([])
@@ -54,9 +55,12 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
   const send = async (names: string[], action: () => Promise<void>) => {
     setSending(names)
     const before = new Set(keysOf(mods))
-    setSent(keysOf(await change(action)).filter((key) => !before.has(key)))
-    await refreshPending()
-    setSending([])
+    try {
+      setSent(keysOf(await change(action)).filter((key) => !before.has(key)))
+      await refreshPending()
+    } finally {
+      setSending([])
+    }
   }
   // Leaves the list at once, and comes back with the message when it could not be taken out.
   const remove = async (item: string, action: () => Promise<void>) => {
@@ -103,9 +107,10 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
     mods,
     isLoaded,
     progress,
+    cancelUpload: uploadId ? () => hostApi.cancelModUpload(uploadId).catch((error) => setMarkError(describeError(error))) : undefined,
     sending,
     errorMessage: errorMessage ?? markError ?? pcModsError,
-    isLocked: !isLoaded || isBusy || progress !== undefined,
+    isLocked: !isLoaded || isBusy || !!uploadId || progress !== undefined,
     /** True while the file dialog is open, before anything has a name to be listed by. */
     isPicking: isBusy && removing === undefined && sending.length === 0,
     hasPack: mods !== undefined && mods.count > 0 && removing !== PACK_ITEM,

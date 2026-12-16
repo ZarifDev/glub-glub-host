@@ -14,10 +14,20 @@
   color: var(--danger);
 }
 
-.icon-button:hover {
+.icon-button:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
-.icon-button:active {
+.icon-button:active:not(:disabled) {
   background: var(--surface-pressed);
+}
+
+.icon-button[data-variant='prominent'] {
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.icon-button[data-variant='prominent']:hover:not(:disabled) {
+  background: var(--accent-hover);
 }

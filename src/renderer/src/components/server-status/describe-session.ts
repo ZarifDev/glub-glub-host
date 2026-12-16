@@ -41,13 +41,13 @@ export function describeSession(status: SessionStatus): SessionView {
     case 'idle':
       return { icon: faServer, tone: 'muted', title: STOPPED_TITLE, detail: message }
     case 'checking':
-      return { icon: faSpinner, tone: 'accent', title: 'Verificando', detail: message, isSpinning: true }
+      return { icon: faSpinner, tone: 'accent', title: 'Preparando o servidor', detail: message, isSpinning: true }
     case 'downloading':
       return { icon: faDownload, tone: 'accent', title: 'Baixando', detail: message }
     case 'starting':
       return { icon: faSpinner, tone: 'accent', title: 'Abrindo servidor', detail: message, isSpinning: true }
     case 'hosting':
-      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails('Entre pelo Multijogador', sinceLabel(host)), address: host?.radminIp }
+      return { icon: faServer, tone: 'success', title: 'Servidor aberto', detail: joinDetails(host?.playerName && `Aberto por ${host.playerName}`, sinceLabel(host)), address: host?.radminIp }
     case 'remote-host':
       return describeRemoteHost(status)
     case 'saving':

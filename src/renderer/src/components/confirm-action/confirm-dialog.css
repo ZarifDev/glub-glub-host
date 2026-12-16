@@ -9,10 +9,39 @@
   color: var(--text-primary);
   box-shadow: var(--shadow-card);
   white-space: normal;
+  opacity: 0;
+  translate: 0 var(--motion-travel);
+  transition: opacity var(--duration-base) var(--ease-standard),
+    translate var(--duration-base) var(--ease-standard),
+    display var(--duration-base) allow-discrete,
+    overlay var(--duration-base) allow-discrete;
+}
+
+.confirm-dialog[open] {
+  opacity: 1;
+  translate: 0 0;
 }
 
 .confirm-dialog::backdrop {
+  background: transparent;
+  transition: background-color var(--duration-base) var(--ease-standard),
+    display var(--duration-base) allow-discrete,
+    overlay var(--duration-base) allow-discrete;
+}
+
+.confirm-dialog[open]::backdrop {
   background: var(--surface-scrim);
+}
+
+@starting-style {
+  .confirm-dialog[open] {
+    opacity: 0;
+    translate: 0 var(--motion-travel);
+  }
+
+  .confirm-dialog[open]::backdrop {
+    background: transparent;
+  }
 }
 
 /* Covers the dialog, so only a click on the backdrop reaches the dialog itself. */

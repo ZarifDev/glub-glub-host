@@ -5,7 +5,6 @@ import { ActionRow } from '../../components/action-row/ActionRow'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { OnlineModeRow } from '../../components/online-mode-row/OnlineModeRow'
-import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { ToggleRow } from '../../components/toggle-row/ToggleRow'
 import { rangeOptions } from '../../format/range-options'
@@ -20,15 +19,14 @@ const DIFFICULTY_OPTIONS: { value: Difficulty; label: string }[] = [
 ]
 const DISTANCE_OPTIONS = rangeOptions(MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE, (chunks) => `${chunks} chunks`)
 
-interface ServerScreenProps {
+interface ServerOptionsFieldsProps {
   groupInfo: GroupInfoState
   canEdit: boolean
   isSessionActive: boolean
-  onBack: () => void
 }
 
 /** Saved in the group, so it holds for whoever hosts and takes effect when the server opens. */
-export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: ServerScreenProps) {
+export function ServerOptionsFields({ groupInfo, canEdit, isSessionActive }: ServerOptionsFieldsProps) {
   const { isBusy, errorMessage, run } = useAsyncAction()
   const options = groupInfo.info?.serverOptions
   const isDisabled = !canEdit || isSessionActive || !options || isBusy
@@ -43,18 +41,8 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
     })
 
   return (
-    <Screen title="Servidor" onBack={onBack}>
-      <ListGroup title="Jogo" hasFields>
-        <SelectRow
-          label="Dificuldade"
-          value={options?.difficulty}
-          options={DIFFICULTY_OPTIONS}
-          isDisabled={isDisabled}
-          onChange={(difficulty) => void change({ difficulty: difficulty as Difficulty })}
-        />
-        <ToggleRow label="PvP" isOn={options?.isPvpAllowed ?? false} isDisabled={isDisabled} onChange={(isPvpAllowed) => void change({ isPvpAllowed })} />
-      </ListGroup>
-      <ListGroup title="Desempenho" hasFields>
+    <>
+      <ListGroup hasFields>
         <ActionRow
           label="Perfil leve"
           detail={`Visão ${LIGHTWEIGHT_DISTANCES.viewDistance} · Simulação ${LIGHTWEIGHT_DISTANCES.simulationDistance}`}
@@ -89,6 +77,16 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
           onChange={(isLanTerrainPrefetchEnabled) => void change({ isLanTerrainPrefetchEnabled })}
         />
       </ListGroup>
+      <ListGroup title="Jogo" hasFields>
+        <SelectRow
+          label="Dificuldade"
+          value={options?.difficulty}
+          options={DIFFICULTY_OPTIONS}
+          isDisabled={isDisabled}
+          onChange={(difficulty) => void change({ difficulty: difficulty as Difficulty })}
+        />
+        <ToggleRow label="PvP" isOn={options?.isPvpAllowed ?? false} isDisabled={isDisabled} onChange={(isPvpAllowed) => void change({ isPvpAllowed })} />
+      </ListGroup>
       <ListGroup title="Conexão" hasFields>
         <ToggleRow
           label="Troca automática"
@@ -99,6 +97,6 @@ export function ServerScreen({ groupInfo, canEdit, isSessionActive, onBack }: Se
       </ListGroup>
       <ErrorMessage message={errorMessage} />
       <OnlineModeRow groupInfo={groupInfo} isEditable={canEdit && !isSessionActive} />
-    </Screen>
+    </>
   )
 }

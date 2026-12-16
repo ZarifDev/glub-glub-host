@@ -16,7 +16,6 @@
 
 .login-code-text {
   flex: 1;
-  font-family: var(--font-family-mono);
   font-size: var(--font-size-code);
   font-weight: var(--font-weight-bold);
   letter-spacing: var(--letter-spacing-code);

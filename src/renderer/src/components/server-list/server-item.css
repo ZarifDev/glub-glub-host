@@ -3,14 +3,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
   height: var(--size-server-item);
-  padding: 0 var(--space-md);
+  padding: var(--space-lg);
   border-radius: var(--radius-xl);
-  color: var(--text-muted);
+  color: var(--text-inactive-server);
   transition:
-    background var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
     color var(--duration-base) var(--ease-standard);
 }
 
@@ -23,6 +23,10 @@
   --avatar-cutout: var(--surface-stage);
   color: var(--text-primary);
   cursor: default;
+}
+
+.server-item:disabled {
+  opacity: 1;
 }
 
 .server-item-title {
@@ -46,7 +50,16 @@
   width: var(--size-status-dot);
   height: var(--size-status-dot);
   border-radius: var(--radius-pill);
-  background: var(--text-muted);
+  transition: background-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  box-shadow: inset 0 0 0 var(--size-outline) var(--surface-action-primary);
+}
+
+.server-item-active .server-item-status {
+  background: var(--surface-action-primary);
+}
+
+.server-item-status[data-activity]:not([data-activity='closed']) {
+  box-shadow: none;
 }
 
 .server-item-status[data-activity='open'] {
@@ -77,8 +90,16 @@
 .server-item-detail {
   overflow: hidden;
   margin-bottom: var(--space-xs);
-  color: var(--text-muted);
+  color: inherit;
   font-size: var(--font-size-caption);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.server-item-active .server-item-detail {
+  color: var(--text-muted);
+}
+
+.server-item:not(.server-item-active) .server-avatars {
+  opacity: var(--opacity-disabled);
 }

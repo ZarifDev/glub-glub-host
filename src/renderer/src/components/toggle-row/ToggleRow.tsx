@@ -11,7 +11,7 @@ interface ToggleRowProps {
 export function ToggleRow({ label, isOn, isDisabled, onChange }: ToggleRowProps) {
   return (
     <button
-      className="toggle-row"
+      className="list-row toggle-row"
       type="button"
       role="switch"
       aria-checked={isOn}

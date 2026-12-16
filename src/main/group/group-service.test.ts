@@ -34,6 +34,7 @@ function setUp(groups: Group[]) {
     groups,
     activeGroup: groups[0]
   }
+  const publishModUpload = vi.fn()
   const leave = vi.fn()
   const isGroupInUse = vi.fn(() => false)
   const hasUnsentWorld = vi.fn(async () => false)
@@ -49,9 +50,10 @@ function setUp(groups: Group[]) {
     isGroupInUse,
     rememberRemoteActivity: vi.fn(),
     hasUnsentWorld,
+    publishModUpload,
     publishJoinState: vi.fn()
   } as unknown as GroupServiceDeps)
-  return { service, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name) }
+  return { service, publishModUpload, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name) }
 }
 
 describe('group activity', () => {
@@ -178,5 +180,41 @@ describe('listing members', () => {
   it('refuses a repo that is not saved', async () => {
     const { service } = setUp([group('mundo', 'rede')])
     await expect(service.listMembers({ owner: 'dono', name: 'desconhecido' })).rejects.toThrow('Grupo')
+  })
+})
+
+describe('manual mod uploads', () => {
+  it('cancels only the current preparation and releases the group for another upload', async () => {
+    const { service, publishModUpload } = setUp([group('amigos', 'rede')])
+    const save = vi.fn()
+    const send = () => service.runModUpload(async (upload) => {
+      await Promise.resolve()
+      upload.commit()
+      save()
+    })
+    const first = send()
+    const [id] = publishModUpload.mock.calls[0]
+    expect(service.isPublishingMods).toBe(true)
+    service.cancelModUpload(id)
+    await first
+    expect(save).not.toHaveBeenCalled()
+    expect(service.isPublishingMods).toBe(false)
+    const next = send()
+    service.cancelModUpload(id)
+    await next
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(publishModUpload).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('keeps a committed change and reports a real write failure', async () => {
+    const { service, publishModUpload } = setUp([])
+    await expect(service.runModUpload(async (upload) => {
+      const [id] = publishModUpload.mock.calls[0]
+      upload.commit()
+      service.cancelModUpload(id)
+      expect(upload.signal.aborted).toBe(false)
+      throw new Error('write failed')
+    })).rejects.toThrow('write failed')
+    expect(service.isPublishingMods).toBe(false)
   })
 })

@@ -21,13 +21,13 @@ export async function withWorldVersion(settings: GroupSettings, worldFolder: str
   return { ...settings, minecraftVersion: (await readWorldVersion(worldFolder)) ?? settings.minecraftVersion }
 }
 
-export async function readGroupSettings(client: GitHubClient): Promise<GroupSettings | undefined> {
-  const file = await readRepoFile(client, SETTINGS_LOCATION)
+export async function readGroupSettings(client: GitHubClient, signal?: AbortSignal): Promise<GroupSettings | undefined> {
+  const file = await readRepoFile(client, SETTINGS_LOCATION, signal)
   return file && (JSON.parse(file.content.toString('utf8')) as GroupSettings)
 }
 
-export async function requireGroupSettings(client: GitHubClient): Promise<GroupSettings> {
-  const settings = await readGroupSettings(client)
+export async function requireGroupSettings(client: GitHubClient, signal?: AbortSignal): Promise<GroupSettings> {
+  const settings = await readGroupSettings(client, signal)
   if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
   return settings
 }

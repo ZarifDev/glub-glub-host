@@ -28,7 +28,7 @@
 }
 
 .network-row:focus-within {
-  box-shadow: 0 0 0 var(--size-focus-ring) var(--accent);
+  box-shadow: 0 0 0 var(--size-outline) var(--accent);
 }
 
 .network-row-value {

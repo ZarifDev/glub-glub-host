@@ -63,8 +63,8 @@ export async function readLock(client: GitHubClient, signal?: AbortSignal): Prom
 }
 
 /** Group changes that rewrite the repository wait until nobody hosts or owes the world. */
-export async function isHostActive(client: GitHubClient): Promise<boolean> {
-  const lock = (await readLock(client))?.lock
+export async function isHostActive(client: GitHubClient, signal?: AbortSignal): Promise<boolean> {
+  const lock = (await readLock(client, signal))?.lock
   return lock !== undefined && isLockHeld(lock, client.serverNow())
 }
 

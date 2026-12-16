@@ -1,4 +1,4 @@
-import { faCheck, faCubes, faPlus, faPuzzlePiece } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faCubes, faPlus, faPuzzlePiece, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { GroupInfoState } from '../../hooks/use-group-info'
 import { useGroupMods } from '../../hooks/use-group-mods'
@@ -88,6 +88,7 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
           <InfoRow key={name} label={name} value={SENDING_LABEL} leading={<Spinner />} />
         ))}
         {progress && progress.totalBytes > 0 && <TransferBar progress={progress} />}
+        {canEdit && group.cancelUpload && <ActionRow label="Cancelar envio" icon={faXmark} tone="danger" onClick={group.cancelUpload} />}
         {canEdit && !isDisabled && <ModsUpdateRow onApplied={group.reload} />}
         {canEdit && <ActionRow label="Adicionar" detail="Mod ou modpack" icon={faPlus} isBusy={group.isPicking} isDisabled={isAddingLocked} onClick={() => void group.pickFiles()} />}
       </ListGroup>

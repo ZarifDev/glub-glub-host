@@ -28,7 +28,7 @@ export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, 
     onRemove?.()
   }
   return (
-    <div className="removable-row">
+    <div className="list-row removable-row">
       <IconBadge icon={icon} tone={tone} size="row" />
       <span className="removable-row-name" title={name}>
         {name}

@@ -105,6 +105,8 @@ const api: GlubGlubHostApi = {
   onJoinState: subscribeState(IpcChannel.joinState),
   onJoinRequests: subscribeState(IpcChannel.joinRequests),
   onUpdate: subscribeState(IpcChannel.updateState),
+  cancelModUpload: (id) => invoke(IpcChannel.cancelModUpload, id),
+  onModUpload: subscribeState(IpcChannel.modUpload),
   onModsProgress: subscribeState(IpcChannel.modsProgress),
   onWindowState: subscribeState(IpcChannel.windowState),
   onWindowHidden: subscribeEvent(IpcChannel.windowHidden)

@@ -1,6 +1,8 @@
 .server-avatars {
   display: flex;
+  flex: none;
   height: var(--size-avatar-compact);
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .server-avatar {
@@ -12,6 +14,7 @@
   height: var(--size-avatar-compact);
   border-radius: var(--radius-pill);
   box-shadow: 0 0 0 var(--size-outline) var(--avatar-cutout);
+  transition: box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .server-avatar + .server-avatar {

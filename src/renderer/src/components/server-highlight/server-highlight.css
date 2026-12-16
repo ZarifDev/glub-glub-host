@@ -1,11 +1,10 @@
 .server-highlight-track {
-  --highlight-step: calc(var(--size-server-item) + var(--space-md));
-  --highlight-gap: var(--size-sidebar-gutter);
+  --highlight-step: calc(var(--size-server-item) + var(--server-list-gap));
   position: absolute;
-  top: 0;
+  top: var(--server-list-inset);
   right: 0;
   left: 0;
-  height: calc(var(--highlight-count) * var(--highlight-step) - var(--space-md));
+  height: calc(var(--highlight-count) * var(--highlight-step) - var(--server-list-gap));
   pointer-events: none;
 }
 
@@ -16,6 +15,8 @@
   left: 0;
   top: calc(var(--highlight-index) * var(--highlight-step));
   bottom: calc((var(--highlight-count) - 1 - var(--highlight-index)) * var(--highlight-step));
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  background: var(--surface-stage);
 }
 
 .server-highlight[data-direction='down'] {
@@ -30,28 +31,21 @@
     bottom var(--duration-morph-trail) var(--ease-standard);
 }
 
-.server-highlight-card {
+.server-highlight::before,
+.server-highlight::after {
+  content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: var(--highlight-gap);
-  border-radius: var(--radius-xl);
-  background: var(--surface-stage);
+  right: 0;
+  width: var(--size-server-curve);
+  height: var(--size-server-curve);
 }
 
-/* Semicircular bites at both ends leave the gap above and below the neck with rounded tips. */
-.server-highlight-neck {
-  --neck-bite-center: calc(var(--size-seam) + var(--space-sm));
-  position: absolute;
-  top: 50%;
-  right: 0;
-  width: calc(var(--highlight-gap) + var(--size-seam));
-  height: var(--size-server-neck);
-  transform: translateY(-50%);
-  background: var(--surface-stage);
-  mask:
-    radial-gradient(circle var(--space-sm) at var(--neck-bite-center) 0, transparent 94%, #000 100%),
-    radial-gradient(circle var(--space-sm) at var(--neck-bite-center) 100%, transparent 94%, #000 100%);
-  mask-composite: intersect;
+.server-highlight::before {
+  bottom: 100%;
+  background: radial-gradient(circle var(--size-server-curve) at left top, transparent 100%, var(--surface-stage));
+}
+
+.server-highlight::after {
+  top: 100%;
+  background: radial-gradient(circle var(--size-server-curve) at left bottom, transparent 100%, var(--surface-stage));
 }

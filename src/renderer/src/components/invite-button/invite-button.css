@@ -1,21 +1,10 @@
-/* Same height and shape as the sidebar actions it lines up with; fixed width, so the label can change in place. */
-.invite-button {
+.invite-action {
   display: flex;
-  flex: none;
-  align-self: flex-end;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   gap: var(--space-sm);
-  width: var(--size-invite);
-  height: var(--size-action-min);
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--text-on-accent);
-  font-weight: var(--font-weight-semibold);
-  white-space: nowrap;
-  transition: background var(--duration-fast) var(--ease-standard);
 }
 
-.invite-button:hover:not(:disabled) {
-  background: var(--accent-hover);
+.invite-action > .error-message {
+  flex: 1;
 }

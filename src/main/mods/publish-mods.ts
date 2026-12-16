@@ -18,6 +18,7 @@ export const MODS_RELEASE_TAG = 'mods'
 const noModsMessage = (gameDir: string): string => `Sem mods em "${basename(gameDir)}"`
 
 export interface PublishRequest {
+  signal: AbortSignal
   repo: WorldRepo
   credentials: GitHubCredentials
   folder: string
@@ -64,8 +65,8 @@ export async function zipExtras(gameDir: string, workDir: string): Promise<Archi
 }
 
 /** Counts only what has to be uploaded; files a previous try already sent pass at once. */
-async function uploadAll(jars: LocalJar[], extras: Archive | undefined, store: ReleaseStore, onProgress: ProgressListener) {
-  const sources = await findModSources(jars.map((jar) => jar.sha1))
+async function uploadAll(jars: LocalJar[], extras: Archive | undefined, store: ReleaseStore, onProgress: ProgressListener, signal: AbortSignal) {
+  const sources = await findModSources(jars.map((jar) => jar.sha1), signal)
   const totalBytes = jars.filter((jar) => !sources.has(jar.sha1)).reduce((sum, jar) => sum + jar.size, extras?.size ?? 0)
   const progress: TransferProgress = { doneBytes: 0, totalBytes }
   const upload = async (asset: string, { path, size }: { path: string; size: number }): Promise<string> => {
@@ -87,15 +88,17 @@ async function uploadAll(jars: LocalJar[], extras: Archive | undefined, store: R
 }
 
 /** Mods on Modrinth are listed by address; only the rest is uploaded to the group's repository. */
-export async function publishMods({ repo, credentials, folder, loader, minecraftVersion, onProgress }: PublishRequest): Promise<ModPack> {
+export async function publishMods({ repo, credentials, folder, loader, minecraftVersion, onProgress, signal }: PublishRequest): Promise<ModPack> {
   const gameDir = await findGameFolder(folder)
+  signal.throwIfAborted()
   const jars = await readJars(gameDir)
+  signal.throwIfAborted()
   const loaderVersion = (await readPackLoaderVersion(gameDir, loader)) ?? (await latestLoaderVersion(loader, minecraftVersion))
-  const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG)
+  const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG, signal)
   const workDir = await makeWorkFolder('mods')
   try {
     const installed = await readInstalledModpack(folder)
-    return { name: installed ? packTitle(installed) : basename(folder), loader, loaderVersion, ...(await uploadAll(jars, await zipExtras(gameDir, workDir), store, onProgress)) }
+    return { name: installed ? packTitle(installed) : basename(folder), loader, loaderVersion, ...(await uploadAll(jars, await zipExtras(gameDir, workDir), store, onProgress, signal)) }
   } finally {
     await rm(workDir, { recursive: true, force: true })
   }

@@ -1,10 +1,11 @@
-import { faEarthAmericas, faPuzzlePiece, faServer, faTrashCan, faUserGroup } from '@fortawesome/free-solid-svg-icons'
-import { useEffect, useState } from 'react'
-import type { CheckItem, GitHubAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile } from '../../../../shared/contract'
+import { faFlask, faTrashCan } from '@fortawesome/free-solid-svg-icons'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CheckItem, GitHubAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile, RecoveryAction, UpdateState } from '../../../../shared/contract'
 import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
+import { BackupLimitSelect } from '../../components/backup-limit-select/BackupLimitSelect'
 import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { GroupTitle } from '../../components/group-title/GroupTitle'
@@ -13,11 +14,13 @@ import { IconButton } from '../../components/icon-button/IconButton'
 import { JoinRequestCard } from '../../components/join-request-card/JoinRequestCard'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { NetworkFields } from '../../components/network-fields/NetworkFields'
-import { PlayButton } from '../../components/play-button/PlayButton'
-import { ProblemList } from '../../components/problem-list/ProblemList'
+import { ServerActions } from '../../components/server-actions/ServerActions'
+import { describeCheckProblem, ProblemList } from '../../components/problem-list/ProblemList'
+import { performRecovery } from '../../components/recovery-row/recovery-actions'
 import { Screen } from '../../components/screen/Screen'
 import { ServerNotices } from '../../components/server-status/ServerNotices'
-import { ServerStatus, ServerStatusTitle } from '../../components/server-status/ServerStatus'
+import { ServerStatus } from '../../components/server-status/ServerStatus'
+import { describeLocalTransfer } from '../../components/server-status/local-transfer'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
 import { VersionSelect } from '../../components/version-select/VersionSelect'
 import { useAsyncAction } from '../../hooks/use-async-action'
@@ -27,16 +30,19 @@ import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
 import { MembersScreen } from '../members/MembersScreen'
 import { ModsScreen } from '../mods/ModsScreen'
-import { ServerScreen } from '../server/ServerScreen'
+import { ServerPreviewScreen } from '../server-preview/ServerPreviewScreen'
+import { ServerOptionsFields } from '../server/ServerOptionsFields'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
+import './main-screen.css'
 
-export type MainView = 'home' | 'server' | 'mods' | 'world' | 'backups' | 'members' | 'settings'
+export type MainView = 'home' | 'mods' | 'world' | 'backups' | 'members' | 'settings' | 'preview'
 
 interface MainScreenProps {
   group: Group
   account: GitHubAccount
   profile: LocalProfile
+  update: UpdateState
   minecraftVersions?: string[]
   view: MainView
   onViewChange: (view: MainView) => void
@@ -46,9 +52,43 @@ interface MainScreenProps {
   onProfileChanged: () => void
 }
 
-/** Keyed by group in the router, so every per-group screen starts fresh after a switch. */
+const GROUP_TABS = [
+  { view: 'home', label: 'Servidor' },
+  { view: 'world', label: 'Mundo' },
+  { view: 'mods', label: 'Mods' },
+  { view: 'members', label: 'Membros' }
+] as const
+
 export function MainScreen(props: MainScreenProps) {
-  const { group, account, profile, minecraftVersions, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
+  const activeTab = props.view === 'backups' ? 'world' : props.view === 'preview' ? 'home' : props.view
+  const hasGroupNavigation = props.view !== 'settings'
+  const scrollArea = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (scrollArea.current) scrollArea.current.scrollTop = 0
+  }, [props.view])
+
+  return (
+    <div className="main-screen" data-home={props.view === 'home' || undefined}>
+      {hasGroupNavigation && (
+        <nav className="group-navigation" aria-label="Seções do servidor">
+          {GROUP_TABS.map(({ view, label }) => (
+            <button key={view} type="button" aria-current={view === activeTab ? 'page' : undefined} onClick={() => props.onViewChange(view)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className="main-screen-scroll" data-with-tabs={hasGroupNavigation || undefined} ref={scrollArea}>
+        {props.view === 'preview' ? (
+          <ServerPreviewScreen name={props.group.name} playerName={props.profile.playerName} onBack={() => props.onViewChange('home')} />
+        ) : <MainContent {...props} view={props.view} />}
+      </div>
+    </div>
+  )
+}
+
+function MainContent(props: Omit<MainScreenProps, 'view'> & { view: Exclude<MainView, 'preview'> }) {
+  const { group, account, profile, update, minecraftVersions, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
   const status = useSessionStatus(group)
   const sync = useSyncStatus(group)
@@ -66,7 +106,25 @@ export function MainScreen(props: MainScreenProps) {
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const play = (mode?: HostingMode) => run(() => hostApi.play(group, mode))
-  const stop = () => run(() => hostApi.stop(group))
+  const stopAction = useAsyncAction()
+  const stop = () => stopAction.run(() => hostApi.stop(group))
+  const cancelAction = useAsyncAction()
+  const cancelTransfer = () => cancelAction.run(() => hostApi.cancelTransfer())
+  const recoveryAction = useAsyncAction()
+  const missingChecks = checks.filter((check) => check.state === 'missing')
+  const heroCheck = status.phase === 'idle' && !isHostPending && !describeLocalTransfer(status, sync)
+    ? missingChecks.find((check) => check.id === 'minecraft') ?? missingChecks[0]
+    : undefined
+  const recovery = isHostPending ? undefined : status.recovery ?? heroCheck?.recovery
+  const recover = (action: RecoveryAction) => recoveryAction.run(async () => {
+    await performRecovery(action, heroCheck ? onRefreshChecks : () => play())
+    if (action !== 'retry') onRefreshChecks()
+  })
+  const remainingChecks = missingChecks.filter((check) =>
+    check !== heroCheck && !(recovery && recovery !== 'retry' && check.recovery === recovery)
+  )
+  const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage
+  const heroMessage = recoveryAction.errorMessage ?? (heroCheck ? describeCheckProblem(heroCheck) : recovery ? status.message : actionError)
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
   const goHome = () => setView('home')
@@ -98,8 +156,6 @@ export function MainScreen(props: MainScreenProps) {
   }
 
   switch (view) {
-    case 'server':
-      return <ServerScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} onBack={goHome} />
     case 'mods':
       return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
     case 'world':
@@ -110,22 +166,13 @@ export function MainScreen(props: MainScreenProps) {
       return <MembersScreen group={group} isOwner={isOwner} isSessionActive={isRemovalBlocked} onLeftGroup={onProfileChanged} onBack={goHome} />
     case 'settings':
       return (
-        <SettingsScreen account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
+        <SettingsScreen update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
       )
     case 'home':
       break
   }
   return (
-    <Screen
-      title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy || isHostPending} onRename={rename} />}
-      subtitle={<ServerStatusTitle status={status} />}
-      headerAction={isOwner && !isRemovalBlocked && <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive isDisabled={isHostPending} onClick={() => setIsDeleting(true)} />}
-      footer={
-        <>
-          {isOwner && <InviteButton />}
-        </>
-      }
-    >
+    <Screen>
       {isDeleting && !isRemovalBlocked && (
         <ConfirmDialog
           title="Remover deste PC?"
@@ -144,25 +191,57 @@ export function MainScreen(props: MainScreenProps) {
           onCancel={() => setClosingHost(undefined)}
         />
       )}
-      <ServerStatus status={status} sync={sync}>
-        <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={isHostPending} onSaved={onProfileChanged} />
-        <div className="server-status-pair">
-          <SyncSelect settings={settings} status={sync} />
+      <ServerStatus
+        status={status}
+        sync={sync}
+        actionError={heroMessage}
+        recovery={recovery && { action: recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(recovery) }}
+        title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy || isHostPending} onRename={rename} />}
+      />
+      <ServerActions
+        status={status}
+        sync={sync}
+        isPlayBlocked={isRadminMissing}
+        isPlayBusy={isBusy}
+        isStopBusy={stopAction.isBusy}
+        isCancelBusy={cancelAction.isBusy}
+        onPlay={(mode) => void play(mode)}
+        onStop={() => void stop()}
+        onCancelTransfer={() => void cancelTransfer()}
+        canClose={isManager}
+        onClose={() => setClosingHost(status.host)}
+      />
+      <div className="host-settings">
+        <ListGroup hasFields>
           <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isSessionActive && !isHostPending} />
+          <BackupLimitSelect limit={settings.backupLimit} />
+          <SyncSelect settings={settings} />
+        </ListGroup>
+      </div>
+      <details className="server-options">
+        <summary>Desempenho</summary>
+        <div className="server-options-content">
+          <ServerOptionsFields groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} />
+          <ListGroup title="Rede" hasFields>
+            <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={isHostPending} onSaved={onProfileChanged} />
+          </ListGroup>
         </div>
-      </ServerStatus>
-      <PlayButton status={status} syncPhase={sync.phase} isPlayBlocked={isRadminMissing} isActionBusy={isBusy} onPlay={(mode) => void play(mode)} onStop={() => void stop()} canClose={isManager} onClose={() => setClosingHost(status.host)} />
-      <ListGroup>
-        <ActionRow label="Servidor" hint="Dificuldade, PvP, distâncias e quem pode entrar" icon={faServer} onClick={() => setView('server')} />
-        <ActionRow label="Mundo" hint="Pasta, backups e troca do mundo" icon={faEarthAmericas} onClick={() => setView('world')} />
-        <ActionRow label="Mods" hint="Mods que o grupo usa" icon={faPuzzlePiece} onClick={() => setView('mods')} />
-        <ActionRow label="Membros" hint="Quem está no grupo" icon={faUserGroup} onClick={() => setView('members')} />
-      </ListGroup>
-      {/* Whatever appears on its own goes last, so it never moves the controls above. */}
+      </details>
+      <ActionRow label="Simular servidor" icon={faFlask} onClick={() => setView('preview')} />
+      <ServerNotices status={status} sync={sync} onCopyAddress={() => void joinNetwork()} />
+      {recovery && <ErrorMessage message={actionError} />}
       {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
-      <ErrorMessage message={errorMessage} />
-      <ProblemList checks={checks} onRetry={onRefreshChecks} />
-      <ServerNotices status={status} sync={sync} onRetry={() => void play()} onCopyAddress={() => void joinNetwork()} />
+      <ProblemList checks={remainingChecks} onRetry={onRefreshChecks} />
+      {isOwner && !isRemovalBlocked && (
+        <div className="local-group-removal">
+          <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive isDisabled={isHostPending} onClick={() => setIsDeleting(true)} />
+        </div>
+      )}
+      {isOwner && (
+        <div className="server-invite">
+          <InviteButton />
+        </div>
+      )}
     </Screen>
   )
 }

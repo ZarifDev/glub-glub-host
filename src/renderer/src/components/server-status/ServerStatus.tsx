@@ -1,53 +1,61 @@
+import { faClock, faUser } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { ReactNode } from 'react'
-import type { SessionPhase, SessionStatus, SyncStatus } from '../../../../shared/contract'
+import type { RecoveryAction, SessionStatus, SyncStatus } from '../../../../shared/contract'
+import { Button } from '../button/Button'
 import { IconBadge } from '../icon-badge/IconBadge'
-import { formatTransferred } from '../../format/format-bytes'
 import { ProgressRing } from '../progress-ring/ProgressRing'
-import { describeSession } from './describe-session'
+import { RECOVERY_ICONS, RECOVERY_LABELS } from '../recovery-row/recovery-actions'
+import { describeServerHero } from './describe-server-hero'
 import './server-status.css'
-
-const SESSION_TRANSFER_PHASES: SessionPhase[] = ['downloading', 'saving']
-const SYNC_TRANSFER_PHASES: SyncStatus['phase'][] = ['downloading', 'uploading']
 
 interface ServerStatusProps {
   status: SessionStatus
   sync: SyncStatus
-  children: ReactNode
+  title: ReactNode
+  actionError?: string
+  recovery?: { action: RecoveryAction; isBusy?: boolean; onClick: () => void }
 }
 
-/** The state's name, small, under the group's title. */
-export function ServerStatusTitle({ status }: { status: SessionStatus }) {
-  const { title, tone } = describeSession(status)
+export function ServerStatus({ status, sync, title, actionError, recovery }: ServerStatusProps) {
+  const view = describeServerHero(status, sync, actionError, recovery?.action)
   return (
-    <p className={`server-status-title tone-${tone}`} role="status">
-      {title}
-    </p>
-  )
-}
-
-export function ServerStatus({ status, sync, children }: ServerStatusProps) {
-  const view = describeSession(status)
-  const isSessionTransfer = SESSION_TRANSFER_PHASES.includes(status.phase)
-  const isTransfer = isSessionTransfer || (!sync.isRefreshing && SYNC_TRANSFER_PHASES.includes(sync.phase))
-  const progress = isSessionTransfer ? status.progress : sync.progress
-  const hasTotal = isTransfer && progress !== undefined && progress.totalBytes > 0
-  const fraction = hasTotal ? progress.doneBytes / progress.totalBytes : undefined
-  const detail = view.detail ?? (hasTotal ? formatTransferred(progress.doneBytes, progress.totalBytes) : undefined)
-  return (
-    <section className="server-status-columns">
-      <div className="server-status-state">
-        <ProgressRing isActive={isTransfer || Boolean(status.isLookingForHost && !status.lastKnownAvailability)} fraction={fraction}>
-          <IconBadge icon={view.icon} tone={view.tone} size="state" isSpinning={view.isSpinning} />
-        </ProgressRing>
-        <div className="server-status-activity">
-          {detail && (
-            <p className="server-status-detail" title={detail}>
-              {detail}
-            </p>
-          )}
-        </div>
+    <section className="server-hero" data-appearance={view.appearance} data-tone={view.tone}>
+      <div className="server-hero-heading">
+        <h1 className="screen-title">{title}</h1>
+        <p className="server-hero-feedback" role="status" aria-atomic="true" title={view.feedback}>
+          <span className="motion-reveal" key={status.phase + ':' + view.appearance + ':' + view.tone}>{view.feedback}</span>
+        </p>
+        {recovery && (
+          <div className="server-hero-recovery motion-reveal">
+            <Button
+              size="compact"
+              variant="secondary"
+              label={RECOVERY_LABELS[recovery.action]}
+              icon={RECOVERY_ICONS[recovery.action]}
+              isBusy={recovery.isBusy}
+              onClick={recovery.onClick}
+            />
+          </div>
+        )}
       </div>
-      <div className="server-status-fields">{children}</div>
+      <div className="server-hero-status" aria-hidden="true">
+        {view.isStopped ? <span className="server-hero-asleep motion-reveal" /> : (
+          <ProgressRing isActive={view.showsProgress} fraction={view.fraction}>
+            <div className="motion-reveal" key={view.icon.iconName}>
+              <IconBadge icon={view.icon} cutout={view.cutout} tone={view.tone} size="state" isSpinning={view.isSpinning} />
+            </div>
+          </ProgressRing>
+        )}
+      </div>
+      {view.players !== undefined && (
+        <div className="server-hero-metadata motion-reveal">
+          <span title="Jogadores online">
+            <FontAwesomeIcon icon={faUser} aria-label="Jogadores online" /> {view.players}
+          </span>
+          {view.startedAt && <span title="Horário de abertura"><FontAwesomeIcon icon={faClock} aria-label="Aberto às" /> {view.startedAt}</span>}
+        </div>
+      )}
     </section>
   )
 }

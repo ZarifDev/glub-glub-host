@@ -23,6 +23,7 @@ const neededMessage = (name: string): string => `${name} precisa dele: tire prim
 const NAME_PREFIX_LENGTH = 8
 
 export interface ModGroup {
+  signal?: AbortSignal
   repo: WorldRepo
   credentials: GitHubCredentials
   installedModsDir: string
@@ -82,7 +83,7 @@ async function readListed(group: ModGroup, loader: ModLoader, files: ModFile[], 
       }
       listed[index] = { file, jar: await readModJar(path, loader) }
     },
-    new AbortController().signal
+    group.signal ?? new AbortController().signal
   )
   return listed
 }
@@ -91,9 +92,9 @@ async function readListed(group: ModGroup, loader: ModLoader, files: ModFile[], 
 async function publishJar(group: ModGroup, path: string): Promise<ModFile> {
   const sha1 = (await hashFile(path, 'sha1'))!
   const file = { name: basename(path), sha1, size: (await stat(path)).size, isAdded: true }
-  const known = (await findModSources([sha1])).get(sha1)
+  const known = (await findModSources([sha1], group.signal)).get(sha1)
   if (known) return { ...file, ...known }
-  const store = await openReleaseStore(group.repo, group.credentials, MODS_RELEASE_TAG)
+  const store = await openReleaseStore(group.repo, group.credentials, MODS_RELEASE_TAG, group.signal)
   const url = await store.put(`${sha1}.jar`, async () => (await readFileIfExists(path))!)
   return { ...file, url, isClientOnly: false }
 }
@@ -106,7 +107,7 @@ async function addRequired(group: ModGroup, loader: ModLoader, packed: ListedMod
   let asked = added
   let missing = missingIds(packed, all)
   while (missing.length > 0 && asked.length > 0) {
-    const found = await findRequiredFiles(asked.map(({ file }) => file.sha1), loader, group.minecraftVersion)
+    const found = await findRequiredFiles(asked.map(({ file }) => file.sha1), loader, group.minecraftVersion, group.signal)
     const candidates = await readListed(group, loader, found.map(asDependency), findLocal, workDir)
     asked = candidates.filter(({ jar }) => jar.providedIds.some((id) => missing.includes(id)))
     all.push(...asked)
@@ -199,6 +200,7 @@ export function applyAddedUpdates(group: ModGroup, pack: ModPack, updates: Added
 export async function addJarsToPack(group: ModGroup, pack: ModPack, paths: string[]): Promise<ModPack> {
   const picked: ModFile[] = []
   for (const path of paths) {
+    group.signal?.throwIfAborted()
     const { minecraftRange, title } = await readModJar(path, pack.loader)
     if (minecraftRange && !isInVersionRange(group.minecraftVersion, minecraftRange)) {
       throw new Error(wrongVersionMessage(basename(path), group.minecraftVersion))

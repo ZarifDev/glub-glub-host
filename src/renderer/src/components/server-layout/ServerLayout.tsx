@@ -13,7 +13,7 @@ import { AppUpdate } from '../app-update/AppUpdate'
 import { Avatar } from '../avatar/Avatar'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ErrorMessage } from '../error-message/ErrorMessage'
-import { ActionPair } from '../action-pair/ActionPair'
+import { Button } from '../button/Button'
 import { ServerList } from '../server-list/ServerList'
 import './server-layout.css'
 
@@ -61,7 +61,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
           <button className="server-profile" type="button" aria-label="Ajustes" title="Ajustes" onMouseDown={skipMouseFocus} onClick={onOpenSettings}>
             <Avatar login={accountLogin} nick={playerName} {...picture} />
           </button>
-          <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />
+          {update.phase === 'ready' && <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />}
         </header>
         <ServerList
           accountLogin={accountLogin}
@@ -76,11 +76,8 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
         />
         <footer className="server-sidebar-footer">
           <ErrorMessage message={errorMessage} />
-          <ActionPair
-            isDisabled={isLocked}
-            primary={{ label: 'Criar', icon: faPlus, hint: 'Criar um grupo novo', onClick: () => onChooseGroupStep('create') }}
-            secondary={{ label: 'Entrar', icon: faRightToBracket, hint: 'Entrar no grupo de um amigo', onClick: () => onChooseGroupStep('groups') }}
-          />
+          <Button label="Entrar" icon={faRightToBracket} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('groups')} />
+          <Button label="Criar" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('create')} />
         </footer>
       </aside>
       <main className="server-stage" inert={Boolean(pendingServer)}>{children}</main>
