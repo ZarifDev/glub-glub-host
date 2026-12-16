@@ -99,7 +99,7 @@ export function MainScreen(props: MainScreenProps) {
 
   switch (view) {
     case 'server':
-      return <ServerScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
+      return <ServerScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} onBack={goHome} />
     case 'mods':
       return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
     case 'world':

@@ -14,6 +14,7 @@ import { GameLogTail } from './lan-log'
 import { bringWorldHome, bringWorldTo, findLastPlayedGame, levelNameOf } from './lan-world-place'
 
 const POLL_MS = 1_000
+const LOAD_LOG_INTERVAL_MS = 30_000
 const STOP_RESEND_MS = 5_000
 // How often a game not yet known is looked for while nobody has opened the world.
 const NEW_GAME_LOOKUP_MS = 5_000
@@ -69,6 +70,9 @@ export class LanWorld implements HostedServer {
   private holder?: string
   private agent?: LanAgent
   private hostingGame?: LanGame
+  private lastLoadLog = 0
+  private overloaded = false
+
   private timer?: NodeJS.Timeout
   private resolveExited!: () => void
   private lastGameLookup = Date.now()
@@ -115,6 +119,10 @@ export class LanWorld implements HostedServer {
     return this.holder !== undefined
   }
 
+  get isOverloaded(): boolean {
+    return this.overloaded
+  }
+
   sendCommand(line: string): void {
     if (this.hostingGame) this.hostingGame.send(line)
     else this.agent?.send(line, this.holder)
@@ -124,8 +132,10 @@ export class LanWorld implements HostedServer {
     this.sendCommand('save-off')
     try {
       const saved = this.waitForSaved()
+      const started = Date.now()
       this.sendCommand('save-all flush')
       await saved
+      console.log(`LAN: salvamento confirmado em ${Date.now() - started} ms`)
       return await task()
     } finally {
       this.sendCommand('save-on')
@@ -168,6 +178,16 @@ export class LanWorld implements HostedServer {
     if (word === 'game') return this.lendLater()
     if (this.hostingGame && game !== this.hostingGame) return
     if (game && this.holder && !game.folders.includes(gameKey(this.holder))) return
+    if (word === 'load' && this.hostingGame) {
+      const [, tick, queue, busy, view, simulation] = line.split('\t')
+      const overloaded = busy === 'true'
+      if (overloaded !== this.overloaded || Date.now() - this.lastLoadLog >= LOAD_LOG_INTERVAL_MS) {
+        console.log(`LAN: tick médio ${tick} ms, fila ${queue} ms, visão ${view}, simulação ${simulation}, sobrecarga ${overloaded ? 'sim' : 'não'}`)
+        this.lastLoadLog = Date.now()
+      }
+      this.overloaded = overloaded
+      return
+    }
     if (word === 'failed') console.warn('A LAN não abriu no jogo', line)
     const kind = word === 'open' ? 'ready' : word === 'saved' ? 'saved' : word === 'failed' ? 'lan-failed' : undefined
     if (kind) this.deliver({ kind }, this.holder ?? '', game).catch((error: unknown) => console.warn('Aviso do jogo não tratado', error))
@@ -187,6 +207,7 @@ export class LanWorld implements HostedServer {
       this.hostingGame = game
       this.isOpened = true
       const { viewDistance, simulationDistance } = chunkDistances(this.options)
+      console.log('LAN: ajustes do grupo', { viewDistance, simulationDistance, adaptive: this.options?.isLanSimulationAdaptive === true, prefetch: this.options?.isLanTerrainPrefetchEnabled === true })
       this.sendCommand(`distances ${viewDistance} ${simulationDistance}`)
       if (this.options?.isLanSimulationAdaptive === true && simulationDistance > MIN_CHUNK_DISTANCE) {
         this.sendCommand(`adaptive-simulation ${MIN_CHUNK_DISTANCE} ${simulationDistance}`)

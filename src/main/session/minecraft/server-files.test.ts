@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SERVER_OPTIONS, LIGHTWEIGHT_DISTANCES } from '../../../shared/initial-states'
+import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
 import { prepareServerFiles, withServerProperty } from './server-files'
 
 describe('dedicated server performance', () => {
@@ -17,15 +17,15 @@ describe('dedicated server performance', () => {
     const path = join(dir, 'server.properties')
     try {
       if (threshold !== undefined) await writeFile(path, `network-compression-threshold=${threshold}\r\nview-distance=16\r\n`)
-      await prepareServerFiles(dir, true, { ...DEFAULT_SERVER_OPTIONS, ...LIGHTWEIGHT_DISTANCES })
+      await prepareServerFiles(dir, true, { ...DEFAULT_SERVER_OPTIONS, viewDistance: 10, simulationDistance: 6 })
       const properties = await readFile(path, 'utf8')
       expect(properties.split(/\r?\n/)).toEqual(expect.arrayContaining([
-        'view-distance=7', 'simulation-distance=4', 'sync-chunk-writes=false', `network-compression-threshold=${expected}`
+        'view-distance=10', 'simulation-distance=6', 'sync-chunk-writes=false', `network-compression-threshold=${expected}`
       ]))
       await prepareServerFiles(dir, true, undefined)
       const legacy = await readFile(path, 'utf8')
-      expect(legacy).toContain('view-distance=10')
-      expect(legacy).toContain('simulation-distance=6')
+      expect(legacy).toContain('view-distance=7')
+      expect(legacy).toContain('simulation-distance=4')
       expect(legacy.match(/network-compression-threshold=/g)).toHaveLength(1)
     } finally {
       await rm(dir, { recursive: true, force: true })

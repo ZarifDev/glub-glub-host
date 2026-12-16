@@ -122,6 +122,20 @@ const report = (name: string, friends: Friend[]) =>
   process.stdout.write(`MEDIDA ${name}: ${friends.map((friend) => `${felt(friend).typical}/${felt(friend).worst}`).join(' ')} ms (tipico/pior)\n`)
 
 describe('what the player feels', { timeout: 60_000 }, () => {
+  it('avoids duplicating a terrain burst with a single guest', async () => {
+    const uploadBytesPerMs = 2000
+    const terrainBytes = 3 * 1024 * 1024
+    const [friend] = await evening(1, uploadBytesPerMs)
+    await pause(900)
+    friend.send(terrainBytes)
+    await vi.waitFor(() => expect(friend.state.heard).toBe(terrainBytes), { timeout: 10_000 })
+    const tunnel = friend.tunnel.downloadBytes()
+    process.stdout.write(`MEDIDA dupla: ${terrainBytes} bytes, ${tunnel} pelo túnel, ${friend.state.delays[0]} ms\n`)
+    expect(friend.matches()).toBe(true)
+    expect(tunnel).toBeLessThan(terrainBytes / 4)
+    expect(friend.state.delays[0]).toBeLessThan(2 * terrainBytes / uploadBytesPerMs)
+  })
+
   it('keeps other players responsive while one loads a large area', async () => {
     const sharedUploadBytesPerMs = 2000
     const [traveller, ...others] = await evening(4, sharedUploadBytesPerMs)

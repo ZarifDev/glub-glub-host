@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib'
 import { connect } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listLayoutFiles } from '../../sync/world-layout'
-import { DEFAULT_SERVER_OPTIONS, LIGHTWEIGHT_DISTANCES } from '../../../shared/initial-states'
+import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
 import * as worldLock from '../../world/world-lock'
 import { backupWorld } from '../../sync/world-backup'
 import { parseGameLine } from './lan-log'
@@ -235,7 +235,7 @@ describe('LanWorld', () => {
     await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
     for (const dir of [host, other]) await mkdir(join(dir, 'mods'), { recursive: true })
     const { agent, start } = fakeAgent(() => [host])
-    const options = { ...DEFAULT_SERVER_OPTIONS, ...LIGHTWEIGHT_DISTANCES, isLanTerrainPrefetchEnabled: true }
+    const options = { ...DEFAULT_SERVER_OPTIONS, isLanTerrainPrefetchEnabled: true }
     const events: string[] = []
     const world = await LanWorld.prepare({ worldDir, gameDirs: [host, other], isOnlineMode: true, options, startAgent: start }, (event) => events.push(event.kind))
     const lock = vi.spyOn(worldLock, 'isWorldOpen').mockResolvedValue(true)
@@ -246,6 +246,12 @@ describe('LanWorld', () => {
       const hosting: LanGame = { folders: [gameKey(host)], send: (line) => commands.push(line) }
       agent.say('open', hosting)
       await expect.poll(() => commands).toEqual(['distances 7 4', 'prefetch-terrain 7'])
+      agent.say('load\t72\t170\ttrue\t7\t4', hosting)
+      expect(world.isOverloaded).toBe(true)
+      agent.say('load\t25\t1\tfalse\t7\t4', { folders: [gameKey(other)], send: unrelated })
+      expect(world.isOverloaded).toBe(true)
+      agent.say('load\t25\t1\tfalse\t7\t4', hosting)
+      expect(world.isOverloaded).toBe(false)
       agent.say('saved', { folders: [gameKey(other)], send: unrelated })
       agent.say('failed', { folders: [gameKey(host)], send: unrelated })
       agent.say('saved', hosting)

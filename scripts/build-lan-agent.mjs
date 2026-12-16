@@ -15,7 +15,7 @@ const run = (name, args) => execFileSync(tool(name), args, { stdio: 'inherit' })
 rmSync(OUTPUT, { recursive: true, force: true })
 mkdirSync(CLASSES, { recursive: true })
 // The agent runs inside whatever Java the game has; the attacher inside one with jdk.attach.
-const agentSources = ['GlubLanAgent', 'LanSimulation', 'LanTerrain', 'ForgeTerrain']
+const agentSources = ['GlubLanAgent', 'LanLoad', 'LanSimulation', 'LanTerrain', 'ForgeTerrain']
 run('javac', ['--release', '8', '-encoding', 'UTF-8', '-Xlint:-options', '-d', CLASSES, ...agentSources.map((name) => `agent/${name}.java`)])
 const tests = ['LanViewTest', 'LanSimulationTest', 'LanTerrainTest']
 run('javac', ['--release', '17', '-encoding', 'UTF-8', '-cp', CLASSES, '-d', TEST_CLASSES, ...tests.map((test) => `agent/${test}.java`)])

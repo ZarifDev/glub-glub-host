@@ -120,6 +120,12 @@ const missingModsMessage = (mods: string[]): string => {
   return `Faltam mods: ${names}. Abra o Glub Glub Host, espere baixar e reabra o jogo.`
 }
 const SNAPSHOT_TICK_MS = MIN_SYNC_INTERVAL_MINUTES * MS_PER_MINUTE
+const EVENT_BACKUP_INTERVAL_MS = 5 * MS_PER_MINUTE
+
+export function isSnapshotDue(elapsedMs: number, intervalMs: number, isOverloaded = false): boolean {
+  // A busy world gets one extra minute, never an indefinite wait.
+  return elapsedMs >= intervalMs + (isOverloaded ? SNAPSHOT_TICK_MS : 0)
+}
 const TUNNEL_FAREWELL_MS = 2_000
 
 interface HostingRun {
@@ -438,7 +444,7 @@ export class PlaySession {
       isLeaseLost: false,
       // Ticks at the shortest interval and asks each time, so a change in the settings applies while hosting.
       snapshotTimer: setInterval(() => void this.keepWorldSaved(run), SNAPSHOT_TICK_MS),
-      lastSnapshotAt: Date.now() - SNAPSHOT_TICK_MS
+      lastSnapshotAt: Date.now()
     }
     run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
     this.hosting = run
@@ -478,7 +484,11 @@ export class PlaySession {
     if (event.kind === 'left') this.players.delete(event.playerName)
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
     if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
-    if (event.kind === 'ready' && this.hosting) console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de começar`)
+    if (event.kind === 'ready' && this.hosting) {
+      this.hosting.lastSnapshotAt = Date.now()
+      this.hosting.snapshotTimer.refresh()
+      console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de começar`)
+    }
     if (event.kind === 'connected') void this.screenPlayer(event.playerName, event.address, runDir)
     if (event.kind === 'relayed' && this.isAutoSwitching) this.lease.announce({ relayAddress: event.address }).catch((error: unknown) => console.warn('Endereço reserva não publicado', error))
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
@@ -528,13 +538,14 @@ export class PlaySession {
 
   private async keepWorldSaved(run: HostingRun): Promise<void> {
     try {
-      const intervalMs = await this.deps.readSyncIntervalMs()
-      if (Date.now() - run.lastSnapshotAt < intervalMs - SNAPSHOT_TICK_MS) return
+      const intervalMs = (await this.deps.isAutoSyncEnabled()) ? await this.deps.readSyncIntervalMs() : EVENT_BACKUP_INTERVAL_MS
+      const elapsed = Date.now() - run.lastSnapshotAt
+      if (!isSnapshotDue(elapsed, intervalMs, run.server.isOverloaded)) return
     } catch (error) {
       console.warn('Intervalo da cópia não lido, tenta no próximo minuto', error)
       return
     }
-    if (run.snapshot || this.phase !== 'hosting') return
+    if (run !== this.hosting || run.snapshot || this.phase !== 'hosting') return
     run.lastSnapshotAt = Date.now()
     this.takeSnapshot(run)
   }

@@ -74,6 +74,7 @@ export class MultipathLink {
   private raceUntil = 0
   private receiptWait = INITIAL_RECEIPT_WAIT_MS
   private progressedAt = 0
+  private bulkProgressAt = 0
   private beatAt = Date.now()
   private readonly heartbeat: NodeJS.Timeout
 
@@ -149,7 +150,8 @@ export class MultipathLink {
     const started = this.unconfirmed[0].queuedAt
     // A burst can take longer than one round trip on a shared upload. Bound the extension even if receipts trickle in.
     const deadline = Math.max(started + this.receiptWait, this.progressedAt + RECEIPT_MARGIN_MS)
-    const remaining = Math.min(deadline, started + MAX_RECEIPT_WAIT_MS) - Date.now()
+    // A long transfer keeps its lead only while whole blocks are arriving.
+    const remaining = Math.max(Math.min(deadline, started + MAX_RECEIPT_WAIT_MS), this.bulkProgressAt + RECEIPT_MARGIN_MS) - Date.now()
     if (remaining <= 0) {
       if (lastDirectActivity < started) this.raceUntil = Date.now() + RETRY_DIRECT_MS
       return false
@@ -250,6 +252,7 @@ export class MultipathLink {
     if (!state) return
     if (position > this.confirmed) {
       this.progressedAt = Date.now()
+      if (position - this.confirmed >= BULK_BYTES) this.bulkProgressAt = this.progressedAt
       this.adjustUploadWindow(position)
       const outstanding = this.sent - this.confirmed
       if (outstanding >= BULK_BYTES && position === this.sent && this.progressedAt >= this.raceUntil && !state.isTunnel) {

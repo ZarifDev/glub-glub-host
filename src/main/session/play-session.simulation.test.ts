@@ -14,11 +14,20 @@ import { gitBlobSha } from '../github/git-blob-sha'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { offlineUuid } from '../world/carry-player-data'
 import { gameKey } from './lan/lan-agent'
-import { PlaySession } from './play-session'
+import { isSnapshotDue, PlaySession } from './play-session'
+import { MS_PER_MINUTE } from '../../shared/initial-states'
 
 const HOST_ADDRESS = '26.0.0.1'
 const RELAY_ADDRESS = 'mundo.e4mc.link'
 const LEVEL_NAME = 'mundo'
+
+it('waits the full backup interval and limits overload deferral to one minute', () => {
+  const interval = 2 * MS_PER_MINUTE
+  expect(isSnapshotDue(MS_PER_MINUTE, interval)).toBe(false)
+  expect(isSnapshotDue(interval, interval)).toBe(true)
+  expect(isSnapshotDue(interval, interval, true)).toBe(false)
+  expect(isSnapshotDue(interval + MS_PER_MINUTE, interval, true)).toBe(true)
+})
 
 const world = vi.hoisted(() => ({
   open: new Set<string>(),

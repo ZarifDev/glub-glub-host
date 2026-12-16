@@ -52,6 +52,8 @@ public class GlubLanAgent {
   private volatile Object server;
   private volatile LanSimulation simulation;
   private volatile LanTerrain terrain;
+  private volatile LanLoad load;
+  private volatile String loadReport;
   private Executor client;
   // Owned by the game thread, including when the app reconnects to the same game.
   private static Action restoreView;
@@ -160,13 +162,45 @@ public class GlubLanAgent {
       Object world = server;
       ((Executor) world).execute(() -> attempt(() -> updateSimulation(world, active, false)));
     }
+    LanLoad monitor = load;
+    String report = loadReport;
+    if (report != null) {
+      loadReport = null;
+      out.println(report);
+    }
+    long queuedAt = System.nanoTime();
+    if (monitor != null && monitor.request(queuedAt)) {
+      Object world = server;
+      try {
+        ((Executor) world).execute(() -> attempt(() -> reportLoad(world, monitor, queuedAt)));
+      } catch (RuntimeException error) {
+        monitor.sampled(System.nanoTime());
+        error.printStackTrace();
+      }
+    }
     LanTerrain ahead = terrain;
     if (ahead != null && ahead.requestSample()) {
       Object world = server;
       attempt(() -> ((Executor) world).execute(() -> attempt(() -> {
         if (world != server || terrain != ahead || current != socket || isClosed) return;
-        ahead.sample(world, savesOffAt != 0);
+        long now = System.nanoTime();
+        boolean busy = monitor != null && monitor.underPressure(now, TimeUnit.NANOSECONDS.toMillis(now - queuedAt), 0);
+        ahead.sample(world, savesOffAt != 0 || busy);
       })));
+    }
+  }
+
+  private void reportLoad(Object world, LanLoad monitor, long queuedAt) throws Exception {
+    try {
+      if (world != server || load != monitor || current != socket || isClosed) return;
+      long now = System.nanoTime();
+      long wait = TimeUnit.NANOSECONDS.toMillis(now - queuedAt);
+      float tick = (Float) call(world, "m_129903_");
+      Object players = call(world, "m_6846_");
+      boolean busy = monitor.underPressure(now, wait, tick);
+      loadReport = "load\t" + tick + "\t" + wait + "\t" + busy + "\t" + call(players, "m_11312_") + "\t" + call(players, "m_184213_");
+    } finally {
+      monitor.sampled(System.nanoTime());
     }
   }
 
@@ -198,6 +232,8 @@ public class GlubLanAgent {
     releaseView();
     simulation = null;
     terrain = null;
+    load = null;
+    loadReport = null;
     server = next;
     isGroupWorld = isNextGroup;
     hasTriedToShare = false;
@@ -323,6 +359,7 @@ public class GlubLanAgent {
         if ((Boolean) call(server, "m_6992_")) simulation = new LanSimulation(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
         break;
       case "distances":
+        load = new LanLoad();
         applyDistances(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
         break;
       case "kick": {
