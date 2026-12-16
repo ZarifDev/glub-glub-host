@@ -18,13 +18,13 @@ import {
 import { LOCK_BRANCH, WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
 import { runConcurrently } from '../storage/run-concurrently'
 import { writeFileAtomic } from '../storage/stored-file'
-import { moveSingleplayerPlayer, readSharedPlayerChanges } from '../world/singleplayer-player'
+import { moveSingleplayerPlayer } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
 import { isWorldOpen } from '../world/world-lock'
 import { bringWorldHome } from '../session/lan/lan-world-place'
 import { saveConflictCopy } from './conflict-copy'
 import { HashCache } from './hash-cache'
-import type { LocalFile, LocalFiles } from './local-files'
+import type { LocalFiles } from './local-files'
 import { stageFiles } from './staging'
 import { totalSize, trackProgress, type SyncListener } from './transfer-progress'
 import { findPushCandidates, uploadChangedFiles, type UploadRequest } from './upload-files'
@@ -48,7 +48,6 @@ const STALE_HEAD_REREAD_DELAY_MS = 1_000
 const WORLD_CHANGED_MESSAGE = 'O mundo mudou no GitHub'
 const WORLD_MISSING_MESSAGE = 'Mundo não encontrado na pasta do Minecraft'
 const LEVEL_PATH = `${WORLD_FOLDER}/${LEVEL_FILE}`
-const SNAPSHOT_COMMIT_TITLE = 'Cópia automática'
 const FINAL_COMMIT_TITLE = 'Mundo salvo'
 
 const fileTooLargeMessage = (path: string): string => `${path} passa de ${MAX_FILE_MEGABYTES} MB`
@@ -77,9 +76,6 @@ export class WorldMissingError extends Error {
 
 /** Retrying never helps: the remote moved on, or there is no local world to send. */
 export const isUnsendableWorld = (error: unknown): boolean => error instanceof WorldChangedError || error instanceof WorldMissingError
-
-/** Pauses the server's own saves while `task` copies files, and resumes them even if it fails. */
-export type HoldSaves = <T>(task: () => Promise<T>) => Promise<T>
 
 interface RemoteWorld {
   head?: string
@@ -138,9 +134,6 @@ export async function pushFiles(request: PushRequest): Promise<string | undefine
   else await moveBranch(client, WORLD_BRANCH, commitSha, signal)
   return commitSha
 }
-
-// A date of its own, so the hash cache never answers for these bytes with those of an earlier copy.
-const builtFile = (content: Buffer): LocalFile => ({ size: content.length, mtimeMs: Date.now(), read: async () => content })
 
 type PathScope = (repoPath: string) => boolean
 
@@ -314,25 +307,6 @@ export class WorldSync {
 
   async markServerStarted(): Promise<void> {
     await this.saveState({ ...(await this.readState()), hasUnsentChanges: true })
-  }
-
-  /** Only the copy into staging runs with saves held; the upload happens after the server resumes saving. */
-  async pushSnapshot(holdSaves: HoldSaves, signal: AbortSignal): Promise<void> {
-    const state = await this.readState()
-    const cache = await this.loadCache()
-    const remote = await readExpectedWorld(this.deps.client, state.baseCommit, signal)
-    const layout = await this.layout()
-    const files = await holdSaves(async () => {
-      const live = await listLayoutFiles(layout)
-      const staged = await stageFiles(findPushCandidates(live, cache, remote.blobs), this.paths.staging, signal)
-      // A world open in a game carries its host inside level.dat; the copy sent must not.
-      const shared = await readSharedPlayerChanges(layout.worldDir)
-      const detached = [...shared].map(([path, content]) => [`${WORLD_FOLDER}/${path}`, builtFile(content)] as const)
-      return new Map([...live, ...staged, ...detached])
-    })
-    const commit = await this.push(files, SNAPSHOT_COMMIT_TITLE, state, signal)
-    await this.saveState({ baseCommit: commit, hasUnsentChanges: true })
-    await this.dropStaging()
   }
 
   /** Staged copies serve one upload only: the next one stages again from scratch. */

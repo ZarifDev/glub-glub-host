@@ -107,6 +107,7 @@ describe('cleanApp', () => {
     await make(at('state', 'backups', '2026-12-15T03-52-00', 'level.dat'))
     for (const name of ['glub-glub-tunnel', 'glub-snapshot-x1y2z3', 'other-app']) await make(at('temp', name), true)
     await makeWorkFolder('jar', at('temp'))
+    await makeWorkFolder('snapshot', at('temp'))
     await makeWorkFolder('radmin', at('temp'))
     await make(at('temp', 'Radmin_VPN_1.4.4642.1.exe'))
   })

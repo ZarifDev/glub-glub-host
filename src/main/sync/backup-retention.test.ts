@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_SETTINGS } from '../../shared/initial-states'
 import { backupDate, backupName, backupsToPrune } from './backup-retention'
 
 describe('backupDate', () => {
@@ -12,7 +13,7 @@ describe('backupDate', () => {
 describe('backupsToPrune', () => {
   it('keeps the newest backups up to the limit', () => {
     const names = ['backup-2026-01-03-1000', 'backup-2026-01-01-0900', 'backup-2026-01-04-0800', 'backup-2026-01-02-2300']
-    expect(backupsToPrune(names, 2)).toEqual(['backup-2026-01-02-2300', 'backup-2026-01-01-0900'])
+    expect(backupsToPrune(names, DEFAULT_SETTINGS.backupLimit)).toEqual(['backup-2026-01-03-1000', 'backup-2026-01-02-2300', 'backup-2026-01-01-0900'])
     expect(backupsToPrune(names, 4)).toEqual([])
   })
 

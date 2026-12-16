@@ -2,6 +2,7 @@
  * Whole evenings between friends: the real session, lock, sync and LAN script, against a GitHub in memory
  * that fails on demand, a fake dedicated server and a fake game.
  */
+import { syncPathsFor } from '../sync/sync-paths'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -14,20 +15,11 @@ import { gitBlobSha } from '../github/git-blob-sha'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { offlineUuid } from '../world/carry-player-data'
 import { gameKey } from './lan/lan-agent'
-import { isSnapshotDue, PlaySession } from './play-session'
-import { MS_PER_MINUTE } from '../../shared/initial-states'
+import { PlaySession } from './play-session'
 
 const HOST_ADDRESS = '26.0.0.1'
 const RELAY_ADDRESS = 'mundo.e4mc.link'
 const LEVEL_NAME = 'mundo'
-
-it('waits the full backup interval and limits overload deferral to one minute', () => {
-  const interval = 2 * MS_PER_MINUTE
-  expect(isSnapshotDue(MS_PER_MINUTE, interval)).toBe(false)
-  expect(isSnapshotDue(interval, interval)).toBe(true)
-  expect(isSnapshotDue(interval, interval, true)).toBe(false)
-  expect(isSnapshotDue(interval + MS_PER_MINUTE, interval, true)).toBe(true)
-})
 
 const world = vi.hoisted(() => ({
   open: new Set<string>(),
@@ -110,7 +102,6 @@ vi.mock('./minecraft/minecraft-server', () => ({
     sendCommand(line: string): void {
       this.commands.push(line)
     }
-    holdSaves = <T>(task: () => Promise<T>): Promise<T> => task()
     async stop(): Promise<void> {
       this.exit()
     }
@@ -368,10 +359,7 @@ function startGame(pc: Pc) {
     close()
   }
   pc.agent!.obey = (line) => {
-    if (line === 'save-all flush') {
-      save()
-      pc.agent!.say('saved')
-    }
+    expect(line).not.toMatch(/^save-(off|all|on)/)
     if (line === 'stop') quit()
   }
   world.open.add(pc.worldDir)
@@ -483,9 +471,12 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     const ana = await setUpPc('ana', true)
     const bia = await setUpPc('bia')
     const game = await hostLan(ana)
+    const { backups } = syncPathsFor(join(root, 'ana', 'servidor'))
+    expect(existsSync(backups)).toBe(false)
     expect(game.uuid()).toBe(offlineUuid('ana'))
     game.quit()
     await ana.until('idle')
+    expect(await readdir(backups)).toHaveLength(1)
     expect(await items('ana')).toEqual(['ana'])
 
     await hostServer(bia)

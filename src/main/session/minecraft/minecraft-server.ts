@@ -1,13 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
-import type { HoldSaves } from '../../sync/world-sync'
 import { clearServerPid, recordServerPid } from './orphan-server'
 import { serverArguments, universeUserCache, type ServerLaunch } from './server-arguments'
 import type { HostedServer } from './hosted-server'
 import { parseServerLine, type ServerFailure, type ServerLogEvent } from './server-log'
 
-const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
 const FAILED_BOOT_EXIT_MS = 10_000
 // Some mods keep Java alive long after the world is on disk.
 const SAVED_EXIT_MS = 10_000
@@ -56,18 +54,6 @@ export class MinecraftServerProcess implements HostedServer {
 
   sendCommand(command: string): void {
     if (this.child.stdin.writable) this.child.stdin.write(`${command}\n`)
-  }
-
-  readonly holdSaves: HoldSaves = async (task) => {
-    this.sendCommand('save-off')
-    try {
-      const saved = this.waitFor('saved', SAVE_CONFIRM_TIMEOUT_MS)
-      this.sendCommand('save-all flush')
-      await saved
-      return await task()
-    } finally {
-      this.sendCommand('save-on')
-    }
   }
 
   /**

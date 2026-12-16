@@ -25,7 +25,7 @@ import java.util.function.Function;
  *
  * <p>args: "port;token;gameDir", the folder empty when the app does not know it. From the app: "config levelName isOnlineMode difficulty isPvpAllowed port", tab
  * separated, then commands as typed into a server. To the app: the token, "game" with the
- * folders this one may be, then "open", "saved" or "failed reason".
+ * folders this one may be, then "open" or "failed reason".
  */
 public class GlubLanAgent {
   // Fast only until the world is shared: the nick has to be set before the host is let in.
@@ -34,14 +34,17 @@ public class GlubLanAgent {
   // A game whose classes are not the ones known is looked at rarely: searching them all costs.
   private static final int UNKNOWN_GAME_LOOK_MILLISECONDS = 5_000;
   private static final int SERVER_THREAD_SECONDS = 60;
-  // The app turns saving back on; this covers one that stopped answering halfway through a copy.
-  private static final long SAVES_OFF_LIMIT_MILLISECONDS = 600_000;
   private static final String WRONG_IDENTITY = "Glub Glub: a LAN falhou, use Abrir servidor";
   private static final String WRONG_WORLD = "Glub Glub: essa é uma cópia, abra o mundo do grupo";
   private static final String NOT_SHARED = "Glub Glub: a rede não abriu, reinicie o jogo";
 
   private static Instrumentation instrumentation;
   private static volatile Socket current;
+  private static final ClassValue<Map<String, Method>> accessors = new ClassValue<Map<String, Method>>() {
+    protected Map<String, Method> computeValue(Class<?> type) {
+      return new java.util.concurrent.ConcurrentHashMap<>();
+    }
+  };
 
   private final Socket socket;
   private final PrintStream out;
@@ -51,6 +54,7 @@ public class GlubLanAgent {
   private Class<?> minecraftClass;
   private volatile Object server;
   private volatile LanSimulation simulation;
+  private LanCombat combat;
   private volatile LanTerrain terrain;
   private volatile LanLoad load;
   private volatile String loadReport;
@@ -61,7 +65,6 @@ public class GlubLanAgent {
   private boolean isGroupWorld;
   private boolean isUnknownGame;
   private boolean hasTriedToShare;
-  private long savesOffAt;
 
   public static void agentmain(String args, Instrumentation inst) throws Exception {
     instrumentation = inst;
@@ -122,8 +125,6 @@ public class GlubLanAgent {
         break;
       }
     }
-    // Nobody will ask for it back.
-    if (savesOffAt != 0) attempt(() -> setSaving(true));
     if (simulation != null) attempt(() -> onServerThread(() -> updateSimulation(server, simulation, true)));
     releaseView();
   }
@@ -137,7 +138,7 @@ public class GlubLanAgent {
     if (!isUnknownGame) Thread.currentThread().setContextClassLoader(minecraftClass.getClassLoader());
     // Nothing of the game is touched before a world is opening: looking into its classes while it is still
     // starting loads them ahead of the mods that change them, which breaks.
-    boolean isWorldRunning = !isUnknownGame && hasServerThread();
+    boolean isWorldRunning = !isUnknownGame && (server != null || hasServerThread());
     if (!isWorldRunning && server == null) return;
     Object minecraft = call(minecraftClass, "m_91087_");
     Object running = isWorldRunning ? call(minecraft, "m_91092_") : null;
@@ -152,7 +153,6 @@ public class GlubLanAgent {
         fail(error);
       }
     }
-    if (savesOffAt != 0 && System.currentTimeMillis() - savesOffAt > SAVES_OFF_LIMIT_MILLISECONDS) setSaving(true);
     for (String[] words = commands.poll(); words != null; words = commands.poll()) {
       String[] command = words;
       attempt(() -> onServerThread(() -> run(command)));
@@ -166,15 +166,21 @@ public class GlubLanAgent {
     String report = loadReport;
     if (report != null) {
       loadReport = null;
-      out.println(report);
+      if (monitor != null) out.println(report + "\t" + monitor.collectionMillis() + "\t" + monitor.workers.report());
     }
     long queuedAt = System.nanoTime();
+    if (monitor != null) attempt(() -> {
+      String trace = monitor.stalledAt(queuedAt);
+      if (trace != null) out.println("stall\t" + trace);
+    });
     if (monitor != null && monitor.request(queuedAt)) {
+      monitor.workers.sampleCpu();
+      long probeStarted = System.nanoTime();
       Object world = server;
       try {
-        ((Executor) world).execute(() -> attempt(() -> reportLoad(world, monitor, queuedAt)));
+        ((Executor) world).execute(() -> attempt(() -> reportLoad(world, monitor, probeStarted)));
       } catch (RuntimeException error) {
-        monitor.sampled(System.nanoTime());
+        monitor.finishSample(System.nanoTime());
         error.printStackTrace();
       }
     }
@@ -185,7 +191,7 @@ public class GlubLanAgent {
         if (world != server || terrain != ahead || current != socket || isClosed) return;
         long now = System.nanoTime();
         boolean busy = monitor != null && monitor.underPressure(now, TimeUnit.NANOSECONDS.toMillis(now - queuedAt), 0);
-        ahead.sample(world, savesOffAt != 0 || busy);
+        if (monitor != null) ahead.sample(world, busy || monitor.shouldPauseTerrain(), monitor.workers.terrainBudget());
       })));
     }
   }
@@ -198,7 +204,8 @@ public class GlubLanAgent {
       float tick = (Float) call(world, "m_129903_");
       Object players = call(world, "m_6846_");
       boolean busy = monitor.underPressure(now, wait, tick);
-      loadReport = "load\t" + tick + "\t" + wait + "\t" + busy + "\t" + call(players, "m_11312_") + "\t" + call(players, "m_184213_");
+      loadReport = "load\t" + tick + "\t" + wait + "\t" + busy + "\t" + call(players, "m_11312_") + "\t" + call(players, "m_184213_")
+          + "\t" + monitor.recentPeakMillis() + "\t" + monitor.hasTickSpike();
     } finally {
       monitor.sampled(System.nanoTime());
     }
@@ -210,7 +217,8 @@ public class GlubLanAgent {
     Object players = call(world, "m_6846_");
     int distance = (Integer) call(players, "m_184213_");
     if (!active.ownsDistance(distance)) return;
-    int next = restoring ? active.configured : active.sample((Float) call(world, "m_129903_"), (Integer) call(players, "m_11309_"));
+    boolean protect = restoring || combat.active((Iterable<?>) call(players, "m_11314_"));
+    int next = protect ? active.protectCombat() : active.sample((Float) call(world, "m_129903_"), (Integer) call(players, "m_11309_"));
     if (next != distance) call(players, "m_184211_", next);
     active.sampled();
   }
@@ -231,13 +239,13 @@ public class GlubLanAgent {
     boolean isNextGroup = next != null && config[1].equals(call(call(next, "m_129910_"), "m_5462_"));
     releaseView();
     simulation = null;
+    combat = null;
     terrain = null;
     load = null;
     loadReport = null;
     server = next;
     isGroupWorld = isNextGroup;
     hasTriedToShare = false;
-    savesOffAt = 0;
     commands.clear();
     if (!isGroupWorld || isOnlineMode()) return;
     Object account = call(server, "m_236731_");
@@ -356,10 +364,15 @@ public class GlubLanAgent {
         break;
       }
       case "adaptive-simulation":
-        if ((Boolean) call(server, "m_6992_")) simulation = new LanSimulation(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
+        if ((Boolean) call(server, "m_6992_")) {
+          combat = new LanCombat(server.getClass().getClassLoader());
+          simulation = new LanSimulation(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
+        }
         break;
       case "distances":
         load = new LanLoad();
+        attempt(() -> load.workers.observe(call(Class.forName("net.minecraft.Util", false, server.getClass().getClassLoader()), "m_183991_")));
+        attempt(() -> load.observe((long[]) field(server, "f_129748_")));
         applyDistances(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
         break;
       case "kick": {
@@ -367,15 +380,6 @@ public class GlubLanAgent {
         if (player != null) kick(player, command.length > 2 ? command[2] : "");
         break;
       }
-      case "save-off":
-      case "save-on":
-        setSaving(command[0].equals("save-on"));
-        break;
-      case "save-all":
-        boolean isFlush = command.length > 1;
-        call(server, "m_195514_", true, isFlush, true);
-        if (isFlush) out.println("saved");
-        break;
       case "stop":
         terrain = null;
         call(server, "m_7570_", false);
@@ -388,11 +392,6 @@ public class GlubLanAgent {
       }
       default:
     }
-  }
-
-  private void setSaving(boolean isSaving) throws Exception {
-    savesOffAt = isSaving ? 0 : System.currentTimeMillis();
-    for (Object level : (Iterable<?>) call(server, "m_129785_")) find(level.getClass(), "f_8564_").setBoolean(level, !isSaving);
   }
 
   private void kick(Object player, String reason) throws Exception {
@@ -463,11 +462,16 @@ public class GlubLanAgent {
   /** A static method when the target is a class. The arguments tell overloads apart. */
   private static Object call(Object target, String name, Object... args) throws Exception {
     Class<?> type = target instanceof Class ? (Class<?>) target : target.getClass();
+    // Avoid enumerating the game's methods on every poll. Overloads with arguments still need resolution.
+    Map<String, Method> cached = args.length == 0 ? accessors.get(type) : null;
+    Method accessor = cached == null ? null : cached.get(name);
+    if (accessor != null) return accessor.invoke(target instanceof Class ? null : target);
     for (Class<?> owner = type; owner != null; owner = owner.getSuperclass()) {
       for (Method method : owner.getDeclaredMethods()) {
         if (!method.getName().equals(name) || !accepts(method.getParameterTypes(), args)) continue;
         open(owner);
         method.setAccessible(true);
+        if (cached != null) cached.put(name, method);
         return method.invoke(target instanceof Class ? null : target, args);
       }
     }

@@ -8,8 +8,10 @@ final class ForgeTerrain implements LanTerrain.Engine {
   private final Method players, view, tickTime, running, playerList, spectator, level, x, z;
   private final Method source, border, contains, schedule;
   private final Object noise;
+  private final LanCombat combat;
 
   ForgeTerrain(ClassLoader loader) throws Exception {
+    combat = new LanCombat(loader);
     Class<?> server = type(loader, "server.MinecraftServer");
     Class<?> list = type(loader, "server.players.PlayerList");
     Class<?> player = type(loader, "server.level.ServerPlayer");
@@ -54,7 +56,9 @@ final class ForgeTerrain implements LanTerrain.Engine {
     if (!(Boolean) running.invoke(server) || !terrain.hasHeadroom((Float) tickTime.invoke(server))) return;
     Object list = playerList.invoke(server);
     int distance = (Integer) view.invoke(list);
-    for (Object player : (List<?>) players.invoke(list)) {
+    List<?> online = (List<?>) players.invoke(list);
+    if (combat.active(online)) return;
+    for (Object player : online) {
       if ((Boolean) spectator.invoke(player)) continue;
       terrain.track(player, level.invoke(player), (Double) x.invoke(player), (Double) z.invoke(player), distance);
     }

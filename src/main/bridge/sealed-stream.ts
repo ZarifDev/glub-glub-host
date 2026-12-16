@@ -32,10 +32,12 @@ export function seal(raw: Duplex, key: string, side: 'host' | 'guest'): Duplex {
   }
   const encrypt = (bytes: Buffer, done: (error?: Error | null) => void): void => {
     const cipher = createCipheriv(CIPHER, sendKey!, ivOf(sentCount++))
-    const body = Buffer.concat([cipher.update(bytes), cipher.final(), cipher.getAuthTag()])
+    const body = cipher.update(bytes)
+    const tail = cipher.final()
+    const tag = cipher.getAuthTag()
     const length = Buffer.alloc(LENGTH_BYTES)
-    length.writeUInt32BE(body.length)
-    raw.write(Buffer.concat([length, body]), done)
+    length.writeUInt32BE(body.length + tail.length + tag.length)
+    raw.write(Buffer.concat([length, body, tail, tag]), done)
   }
   const sealed = new Duplex({
     read: () => void raw.resume(),
@@ -54,7 +56,9 @@ export function seal(raw: Duplex, key: string, side: 'host' | 'guest'): Duplex {
     const decipher = createDecipheriv(CIPHER, receiveKey, ivOf(receivedCount++))
     decipher.setAuthTag(record.subarray(record.length - TAG_BYTES))
     try {
-      const bytes = Buffer.concat([decipher.update(record.subarray(0, record.length - TAG_BYTES)), decipher.final()])
+      const body = decipher.update(record.subarray(0, record.length - TAG_BYTES))
+      const tail = decipher.final()
+      const bytes = tail.length ? Buffer.concat([body, tail]) : body
       if (!sealed.push(bytes)) raw.pause()
       return true
     } catch {
@@ -63,7 +67,7 @@ export function seal(raw: Duplex, key: string, side: 'host' | 'guest'): Duplex {
   }
 
   raw.on('data', (bytes: Buffer) => {
-    pending = Buffer.concat([pending, bytes])
+    pending = pending.length ? Buffer.concat([pending, bytes]) : bytes
     if (!sendKey) {
       if (pending.length < SALT_BYTES) return
       const peerSalt = pending.subarray(0, SALT_BYTES)

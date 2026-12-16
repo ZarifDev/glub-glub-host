@@ -6,7 +6,7 @@ import type { GroupSettings, HostingMode, HostLock, RuntimePaths, SessionPhase, 
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import { canManage, isSameRepo } from '../../shared/world-repo'
-import { isAutoSwitchOn, MIN_SYNC_INTERVAL_MINUTES, MS_PER_MINUTE } from '../../shared/initial-states'
+import { isAutoSwitchOn } from '../../shared/initial-states'
 import { openGuestBridge, openHostBridge, type Bridge } from '../bridge/bridge'
 import { openPublicTunnel } from '../bridge/public-tunnel'
 import { peerAddressOf } from '../bridge/peer-address'
@@ -119,13 +119,6 @@ const missingModsMessage = (mods: string[]): string => {
   const names = mods.slice(0, MODS_NAMED_IN_KICK).join(', ') + (rest > 0 ? ` e mais ${rest}` : '')
   return `Faltam mods: ${names}. Abra o Glub Glub Host, espere baixar e reabra o jogo.`
 }
-const SNAPSHOT_TICK_MS = MIN_SYNC_INTERVAL_MINUTES * MS_PER_MINUTE
-const EVENT_BACKUP_INTERVAL_MS = 5 * MS_PER_MINUTE
-
-export function isSnapshotDue(elapsedMs: number, intervalMs: number, isOverloaded = false): boolean {
-  // A busy world gets one extra minute, never an indefinite wait.
-  return elapsedMs >= intervalMs + (isOverloaded ? SNAPSHOT_TICK_MS : 0)
-}
 const TUNNEL_FAREWELL_MS = 2_000
 
 interface HostingRun {
@@ -135,10 +128,6 @@ interface HostingRun {
   runtime?: RuntimePaths
   isPortRetry: boolean
   startedAt: number
-  abort: AbortController
-  snapshotTimer: NodeJS.Timeout
-  lastSnapshotAt: number
-  snapshot?: Promise<void>
   finished?: Promise<void>
   isStopRequested: boolean
   isLeaseLost: boolean
@@ -439,12 +428,8 @@ export class PlaySession {
       runtime,
       isPortRetry,
       startedAt,
-      abort: new AbortController(),
       isStopRequested: false,
-      isLeaseLost: false,
-      // Ticks at the shortest interval and asks each time, so a change in the settings applies while hosting.
-      snapshotTimer: setInterval(() => void this.keepWorldSaved(run), SNAPSHOT_TICK_MS),
-      lastSnapshotAt: Date.now()
+      isLeaseLost: false
     }
     run.finished = server.exited.then(() => this.onServerExit(run)).catch((error: unknown) => this.fail(error))
     this.hosting = run
@@ -485,8 +470,6 @@ export class PlaySession {
     // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
     if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
     if (event.kind === 'ready' && this.hosting) {
-      this.hosting.lastSnapshotAt = Date.now()
-      this.hosting.snapshotTimer.refresh()
       console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de começar`)
     }
     if (event.kind === 'connected') void this.screenPlayer(event.playerName, event.address, runDir)
@@ -536,33 +519,7 @@ export class PlaySession {
     })
   }
 
-  private async keepWorldSaved(run: HostingRun): Promise<void> {
-    try {
-      const intervalMs = (await this.deps.isAutoSyncEnabled()) ? await this.deps.readSyncIntervalMs() : EVENT_BACKUP_INTERVAL_MS
-      const elapsed = Date.now() - run.lastSnapshotAt
-      if (!isSnapshotDue(elapsed, intervalMs, run.server.isOverloaded)) return
-    } catch (error) {
-      console.warn('Intervalo da cópia não lido, tenta no próximo minuto', error)
-      return
-    }
-    if (run !== this.hosting || run.snapshot || this.phase !== 'hosting') return
-    run.lastSnapshotAt = Date.now()
-    this.takeSnapshot(run)
-  }
-
-  private takeSnapshot(run: HostingRun): void {
-    if (run.snapshot || this.phase !== 'hosting') return
-    run.snapshot = this.worldSync
-      .pushSnapshot(run.server.holdSaves, run.abort.signal)
-      .catch((error: unknown) => console.warn('Cópia automática não enviada', error))
-      .finally(() => {
-        run.snapshot = undefined
-      })
-  }
-
   private async onServerExit(run: HostingRun): Promise<void> {
-    clearInterval(run.snapshotTimer)
-    await run.snapshot
     void run.bridge.then((bridge) => bridge?.close())
     this.hosting = undefined
     this.players.clear()
@@ -684,7 +641,6 @@ export class PlaySession {
     const hosting = this.hosting
     if (!hosting || hosting.isLeaseLost) return
     hosting.isLeaseLost = true
-    hosting.abort.abort(lost)
     void hosting.server.stop(SERVER_STOP_TIMEOUT_MS)
   }
 

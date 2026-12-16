@@ -122,6 +122,77 @@ const report = (name: string, friends: Friend[]) =>
   process.stdout.write(`MEDIDA ${name}: ${friends.map((friend) => `${felt(friend).typical}/${felt(friend).worst}`).join(' ')} ms (tipico/pior)\n`)
 
 describe('what the player feels', { timeout: 60_000 }, () => {
+  it('measures small round trips with and without the bridge on the same loopback', async () => {
+    const echo = createServer((socket) => socket.setNoDelay(true).pipe(socket))
+    const target = { host: LOCAL, port: await listening(echo) }
+    const host = await openHostBridge(target, 0, LOCAL)
+    cleanups.push(host.close)
+    const guest = await openGuestBridge(() => [
+      { host: LOCAL, port: host.port },
+      { host: LOCAL, port: host.sealedPort, key: host.key }
+    ], 0)
+    cleanups.push(guest.close)
+    const sockets = [target.port, guest.port].map((port) => connect(port, LOCAL).setNoDelay(true))
+    cleanups.push(() => sockets.forEach((socket) => socket.destroy()))
+    const message = Buffer.alloc(200)
+    const roundTrip = (socket: Socket) => new Promise<number>((resolve, reject) => {
+      const start = performance.now()
+      socket.once('error', reject)
+      socket.once('data', () => {
+        socket.off('error', reject)
+        resolve(performance.now() - start)
+      })
+      socket.write(message)
+    })
+    await pause(900)
+    const samples = 500
+    const timings = sockets.map(() => [] as number[])
+    for (let index = 0; index < samples; index++) {
+      for (const [path, socket] of sockets.entries()) timings[path].push(await roundTrip(socket))
+    }
+    const results = timings.map((times) => ({
+      mean: times.reduce((sum, time) => sum + time, 0) / samples,
+      p95: times.sort((a, b) => a - b)[Math.floor(samples * 0.95)]
+    }))
+    process.stdout.write(`MEDIDA local direto/ponte ms: ${JSON.stringify(results)}\n`)
+    expect(results[1].p95 - results[0].p95).toBeLessThan(TICK_MS)
+  })
+
+  it('delivers one isolated terrain burst followed by movement to a single guest', async () => {
+    const [guest] = await evening(1, 2000)
+    await pause(900)
+    const burstBytes = 32 * 1024
+    const sendBurst = async () => {
+      const start = guest.state.delays.length
+      guest.send(burstBytes)
+      await play([guest], 12)
+      return Math.max(...guest.state.delays.slice(start))
+    }
+    const healthy = await sendBurst()
+    guest.radmin.goQuiet()
+    const stalled = await sendBurst()
+    process.stdout.write(`MEDIDA dupla isolada: normal ${healthy} ms, rota silenciosa ${stalled} ms\n`)
+    expect(guest.matches()).toBe(true)
+    expect(healthy).toBeLessThan(250)
+    expect(stalled).toBeLessThan(500)
+  })
+
+  it('keeps entity updates moving while several players load terrain together', async () => {
+    const uploadBytesPerMs = 1500
+    const [observer, ...travellers] = await evening(7, uploadBytesPerMs)
+    await pause(900)
+    const terrainBytes = 512 * 1024
+    travellers.forEach((friend) => friend.send(terrainBytes))
+    await play([observer], 60)
+    await vi.waitFor(() => travellers.forEach(({ state }) => expect(state.heard).toBe(terrainBytes)), { timeout: 10_000 })
+    const worst = Math.max(...observer.state.delays)
+    const tunnel = travellers.reduce((sum, friend) => sum + friend.tunnel.downloadBytes(), 0)
+    process.stdout.write(`MEDIDA entidades: pior ${worst} ms, túnel ${tunnel} bytes\n`)
+    for (const friend of [observer, ...travellers]) expect(friend.matches()).toBe(true)
+    expect(worst).toBeLessThan(600)
+    expect(tunnel).toBeLessThan(terrainBytes)
+  })
+
   it('avoids duplicating a terrain burst with a single guest', async () => {
     const uploadBytesPerMs = 2000
     const terrainBytes = 3 * 1024 * 1024

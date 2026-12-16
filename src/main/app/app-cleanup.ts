@@ -140,7 +140,7 @@ const LEFTOVER_IN = {
   game: /^glub-glub-(mods\.json\.(partial|damaged)|extras\.zip(\.partial)?)$/,
   // Work folders of mod lists and packs, and the Radmin installer once run. Not the tunnel's key, nor a world
   // snapshot being brought down (`glub-snapshot-`).
-  temp: /^glub-glub-(add|remove|jar|curseforge|download|mods|radmin)-[a-zA-Z0-9]{6}$/
+  temp: /^glub-glub-(add|remove|jar|curseforge|download|mods|radmin|snapshot)-[a-zA-Z0-9]{6}$/
 }
 
 async function pickFolderLeftovers(plan: CleanupPlan): Promise<string[]> {

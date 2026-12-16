@@ -7,7 +7,6 @@ import java.util.concurrent.CompletableFuture;
 
 final class LanTerrain {
   static final int CHUNK_WIDTH = 16;
-  private static final int RESERVED_PROCESSORS = 2;
   private static final int MAX_REQUESTS = 4;
   private static final int MIN_PARALLELISM = 2;
   private static final float MAX_TICK_MS = 35;
@@ -57,7 +56,7 @@ final class LanTerrain {
   private volatile boolean sampling;
 
   static int capacity(int processors) {
-    int spare = processors - RESERVED_PROCESSORS;
+    int spare = processors - LanWorkers.RESERVED_PROCESSORS;
     return spare < MIN_PARALLELISM ? 0 : Math.min(MAX_REQUESTS, spare);
   }
 
@@ -107,7 +106,8 @@ final class LanTerrain {
   }
 
   // Only the server thread samples positions and submits requests. Minecraft owns the worker pool.
-  void sample(Object server, boolean savingDisabled) throws Exception {
+  void sample(Object server, boolean paused, int available) throws Exception {
+    int allowed = Math.min(limit, available);
     for (Iterator<Target> jobs = pending.iterator(); jobs.hasNext();) {
       CompletableFuture<?> job = jobs.next().pending;
       if (!job.isDone()) continue;
@@ -116,11 +116,11 @@ final class LanTerrain {
     }
     candidates.clear();
     current.clear();
-    if (!savingDisabled && pending.size() < limit) engine.collect(server, this);
+    if (!paused && pending.size() < allowed) engine.collect(server, this);
     Map<Object, Position> reusable = previous;
     previous = current;
     current = reusable;
-    int budget = Math.min(candidates.size(), limit - pending.size());
+    int budget = Math.min(candidates.size(), Math.max(0, allowed - pending.size()));
     for (int index = 0; index < budget; index++) {
       Target target = candidates.get((first + index) % candidates.size());
       target.pending = engine.prepare(target.world, target.x, target.z);

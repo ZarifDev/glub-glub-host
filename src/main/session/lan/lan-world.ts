@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ServerOptions } from '../../../shared/contract'
 import { MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
-import type { HoldSaves } from '../../sync/world-sync'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
@@ -15,10 +14,10 @@ import { bringWorldHome, bringWorldTo, findLastPlayedGame, levelNameOf } from '.
 
 const POLL_MS = 1_000
 const LOAD_LOG_INTERVAL_MS = 30_000
+const GC_LOG_THRESHOLD_MS = 100
 const STOP_RESEND_MS = 5_000
 // How often a game not yet known is looked for while nobody has opened the world.
 const NEW_GAME_LOOKUP_MS = 5_000
-const SAVE_CONFIRM_TIMEOUT_MS = 2 * 60_000
 const OUTDATED_GAME_MESSAGE = 'Feche o Minecraft e tente de novo'
 const NO_GAME_READY_MESSAGE = 'Nenhum jogo aceitou o mundo'
 // About two minutes: a game without the agent never closes the world by itself.
@@ -26,7 +25,6 @@ const STOP_ATTEMPTS = 24
 const MISSING_WORLD_MESSAGE = 'Abra o servidor uma vez antes'
 const BUSY_WORLD_MESSAGE = 'Feche a pasta do mundo e tente de novo'
 const BUSY_FOLDER_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
-const NO_ANSWER_MESSAGE = 'O jogo não respondeu'
 
 export interface LanLaunch {
   worldDir: string
@@ -72,6 +70,7 @@ export class LanWorld implements HostedServer {
   private hostingGame?: LanGame
   private lastLoadLog = 0
   private overloaded = false
+  private hadTickSpike = false
 
   private timer?: NodeJS.Timeout
   private resolveExited!: () => void
@@ -128,20 +127,6 @@ export class LanWorld implements HostedServer {
     else this.agent?.send(line, this.holder)
   }
 
-  readonly holdSaves: HoldSaves = async (task) => {
-    this.sendCommand('save-off')
-    try {
-      const saved = this.waitForSaved()
-      const started = Date.now()
-      this.sendCommand('save-all flush')
-      await saved
-      console.log(`LAN: salvamento confirmado em ${Date.now() - started} ms`)
-      return await task()
-    } finally {
-      this.sendCommand('save-on')
-    }
-  }
-
   /** An open world is closed by the game itself; one never opened just stops being waited for. */
   async stop(): Promise<void> {
     // Asked again while it stays open: a game still loading the world has not read the first one.
@@ -178,18 +163,30 @@ export class LanWorld implements HostedServer {
     if (word === 'game') return this.lendLater()
     if (this.hostingGame && game !== this.hostingGame) return
     if (game && this.holder && !game.folders.includes(gameKey(this.holder))) return
+    if (word === 'stall' && this.hostingGame) {
+      console.warn('LAN: fila do servidor atrasada', line.split('\t')[1])
+      return
+    }
     if (word === 'load' && this.hostingGame) {
-      const [, tick, queue, busy, view, simulation] = line.split('\t')
+      const [, tick, queue, busy, view, simulation, peak, spike, collection, processors, parallelism, active, cpu] = line.split('\t')
       const overloaded = busy === 'true'
-      if (overloaded !== this.overloaded || Date.now() - this.lastLoadLog >= LOAD_LOG_INTERVAL_MS) {
-        console.log(`LAN: tick médio ${tick} ms, fila ${queue} ms, visão ${view}, simulação ${simulation}, sobrecarga ${overloaded ? 'sim' : 'não'}`)
+      const hasTickSpike = spike === 'true'
+      const logPressure = (hasTickSpike && !this.hadTickSpike) || Number(collection) >= GC_LOG_THRESHOLD_MS
+      if (logPressure || overloaded !== this.overloaded || Date.now() - this.lastLoadLog >= LOAD_LOG_INTERVAL_MS) {
+        const peakLabel = Number(peak) >= 0 ? `, pico recente ${peak} ms` : ''
+        const gcLabel = Number(collection) >= 0 ? `, GC no intervalo ${collection} ms` : ''
+        const cpuLabel = Number(cpu) >= 0 ? `, CPU ${cpu}%` : ''
+        const coresLabel = Number(processors) > 0 ? `, processadores lógicos ${processors}` : ''
+        const workersLabel = Number(parallelism) > 0 ? `, workers ativos/alvo ${active}/${parallelism}` : ''
+        console.log(`LAN: tick médio ${tick} ms${peakLabel}${gcLabel}${cpuLabel}${coresLabel}${workersLabel}, fila ${queue} ms, visão ${view}, simulação ${simulation}, sobrecarga ${overloaded ? 'sim' : 'não'}`)
         this.lastLoadLog = Date.now()
       }
       this.overloaded = overloaded
+      this.hadTickSpike = hasTickSpike
       return
     }
     if (word === 'failed') console.warn('A LAN não abriu no jogo', line)
-    const kind = word === 'open' ? 'ready' : word === 'saved' ? 'saved' : word === 'failed' ? 'lan-failed' : undefined
+    const kind = word === 'open' ? 'ready' : word === 'failed' ? 'lan-failed' : undefined
     if (kind) this.deliver({ kind }, this.holder ?? '', game).catch((error: unknown) => console.warn('Aviso do jogo não tratado', error))
   }
 
@@ -332,22 +329,5 @@ export class LanWorld implements HostedServer {
     } finally {
       this.resolveExited()
     }
-  }
-
-  private waitForSaved(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const settle = (error?: Error): void => {
-        clearTimeout(timer)
-        this.listeners.delete(listener)
-        if (error) reject(error)
-        else resolve()
-      }
-      const listener: EventListener = (event) => {
-        if (event.kind === 'saved') settle()
-      }
-      const timer = setTimeout(() => settle(new Error(NO_ANSWER_MESSAGE)), SAVE_CONFIRM_TIMEOUT_MS)
-      this.listeners.add(listener)
-      void this.exited.then(() => settle(new Error(NO_ANSWER_MESSAGE)))
-    })
   }
 }

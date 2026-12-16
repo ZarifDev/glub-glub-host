@@ -8,8 +8,31 @@ public class LanSimulationTest {
 
   public static void main(String[] args) {
     LanLoad load = new LanLoad();
+    assert !load.shouldPauseTerrain();
+    long[] times = {java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(350), 0};
+    load.observe(times);
+    assert load.recentPeakMillis() == 350;
+    assert load.shouldPauseTerrain();
+    times[0] = 0;
+    assert !load.shouldPauseTerrain();
+    assert load.recordCollection(800) == -1;
+    assert !load.shouldPauseTerrain();
+    assert load.recordCollection(960) == 160;
+    assert load.shouldPauseTerrain();
+    assert load.recordCollection(960) == 0;
+    assert !load.shouldPauseTerrain();
+    assert !LanCombat.recent(10, 0);
+    assert LanCombat.recent(250, 220);
+    assert !LanCombat.recent(250, 50);
     long now = System.nanoTime();
     long second = java.util.concurrent.TimeUnit.SECONDS.toNanos(1);
+    load.sampled(now);
+    assert load.request(now + 3 * second);
+    assert load.stalledAt(now + 3 * second) == null;
+    assert load.stalledAt(now + 4 * second).contains("LanSimulationTest.main");
+    assert load.stalledAt(now + 5 * second) == null;
+    load.sampled(now + 6 * second);
+    assert load.stalledAt(now + 40 * second) == null;
     assert !load.underPressure(now, 0, HEALTHY);
     assert load.underPressure(now, 120, HEALTHY);
     assert load.underPressure(now + second, 0, HEALTHY);
@@ -18,8 +41,13 @@ public class LanSimulationTest {
     assert !load.underPressure(now + second * 12, 0, HEALTHY);
     LanSimulation emergency = new LanSimulation(MINIMUM, CONFIGURED);
     assert emergency.sample(100, 1) == CONFIGURED;
-    assert emergency.sample(100, 2) == MINIMUM;
-    assert emergency.sample(HEALTHY, 2) == MINIMUM;
+    assert emergency.sample(100, 2) == CONFIGURED;
+    assert emergency.sample(HEALTHY, 2) == CONFIGURED;
+    assert emergency.sample(100, PLAYERS) == CONFIGURED;
+    assert emergency.sample(100, PLAYERS) == CONFIGURED;
+    assert emergency.sample(100, PLAYERS) == CONFIGURED - 1;
+    assert emergency.protectCombat() == CONFIGURED;
+    assert emergency.sample(SLOW, PLAYERS) == CONFIGURED;
     LanSimulation simulation = new LanSimulation(MINIMUM, CONFIGURED);
     assert !simulation.requestSample();
     for (int cycle = 0; cycle < 20; cycle++) {

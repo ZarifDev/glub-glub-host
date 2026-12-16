@@ -10,12 +10,14 @@ const HEADER_BYTES = LENGTH_AT + 4
 const MAX_UNCONFIRMED_BYTES = 4 * 1024 * 1024
 const INITIAL_UPLOAD_WINDOW = 192 * 1024
 const MIN_UPLOAD_WINDOW = 128 * 1024
-const FAST_DELIVERY_MS = 100
+const FAST_DELIVERY_MS = 125
 const SLOW_DELIVERY_MS = 180
 const HEARTBEAT_MS = 1_000
 // A receipt sent at once goes out just ahead of the reply, and a relay then holds the reply behind it.
 const RECEIPT_DELAY_MS = 200
 const BULK_BYTES = 8 * 1024
+const MIN_PEER_WINDOW = 2 * BULK_BYTES
+const LOCAL_READ_BYTES = 64 * 1024
 const INITIAL_RECEIPT_WAIT_MS = 260
 const MAX_RECEIPT_WAIT_MS = 400
 const RECEIPT_MARGIN_MS = 120
@@ -29,11 +31,12 @@ const MAX_FRAME_BYTES = 1024 * 1024
 const ABANDONED_AFTER_MS = 60_000
 
 function frame(type: number, position: number, payload: Buffer = Buffer.alloc(0)): Buffer {
-  const header = Buffer.alloc(HEADER_BYTES)
-  header.writeUInt8(type)
-  header.writeUIntBE(position, 1, POSITION_BYTES)
-  header.writeUInt32BE(payload.length, LENGTH_AT)
-  return Buffer.concat([header, payload])
+  const packet = Buffer.allocUnsafe(HEADER_BYTES + payload.length)
+  packet.writeUInt8(type)
+  packet.writeUIntBE(position, 1, POSITION_BYTES)
+  packet.writeUInt32BE(payload.length, LENGTH_AT)
+  payload.copy(packet, HEADER_BYTES)
+  return packet
 }
 
 /** Told to a path that comes asking for a connection already over. */
@@ -41,7 +44,8 @@ export const CLOSED_NOTICE = frame(END_FRAME, 0)
 
 interface Chunk {
   position: number
-  bytes: Buffer
+  end: number
+  packet: Buffer
   queuedAt: number
 }
 
@@ -63,6 +67,7 @@ export class MultipathLink {
   private uploadWindow = INITIAL_UPLOAD_WINDOW
   private sampledThrough = 0
   private sent = 0
+  private lastBulkEnd = 0
   private confirmed = 0
   private received = 0
   private isEnding = false
@@ -81,9 +86,9 @@ export class MultipathLink {
   constructor(
     private readonly local: Duplex,
     private readonly onClose: () => void,
-    private readonly isSharingUpload?: () => boolean
+    private readonly uploadPeers?: () => number
   ) {
-    local.on('data', (bytes: Buffer) => this.send(bytes))
+    local.on('readable', () => this.readLocal())
     local.on('error', () => local.destroy())
     local.on('close', () => this.end())
     this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS).unref()
@@ -126,26 +131,41 @@ export class MultipathLink {
     this.leave()
   }
 
-  private send(bytes: Buffer): void {
-    this.unconfirmed.push({ position: this.sent, bytes, queuedAt: Date.now() })
-    this.sent += bytes.length
-    if (this.sent - this.confirmed >= this.windowLimit()) {
-      if (this.sampledThrough <= this.confirmed) this.sampledThrough = this.sent
-      this.local.pause()
+  private readLocal(): void {
+    if (this.isClosed || this.isEnding) return
+    const limit = this.windowLimit()
+    while (this.local.readableLength) {
+      const room = limit - (this.sent - this.confirmed)
+      if (room <= 0) break
+      const bytes: Buffer | null = this.local.read(Math.min(room, this.local.readableLength, LOCAL_READ_BYTES))
+      if (!bytes) break
+      const packet = frame(DATA_FRAME, this.sent, bytes)
+      this.unconfirmed.push({ position: this.sent, end: this.sent + bytes.length, packet, queuedAt: Date.now() })
+      this.sent += bytes.length
+      if (bytes.length >= BULK_BYTES) this.lastBulkEnd = this.sent
+      this.pumpAll()
     }
-    this.pumpAll()
+    if (this.sent - this.confirmed >= limit && this.sampledThrough <= this.confirmed) this.sampledThrough = this.sent
+    if (!this.local.readableLength) this.local.read(0)
   }
 
   private pumpAll(): void {
     for (const [path, state] of this.paths) this.pump(path, state)
   }
 
-  private waitForDirect(): boolean {
-    if (this.isEnding || this.sent - this.confirmed < BULK_BYTES || Date.now() < this.raceUntil) return false
+  private lastDirectActivity(): number {
     let lastDirectActivity = 0
     for (const [stream, state] of this.paths) {
       if (!state.isTunnel && !stream.destroyed && state.next !== undefined) lastDirectActivity = Math.max(lastDirectActivity, state.heardAt)
     }
+    return lastDirectActivity
+  }
+
+  private waitForDirect(): boolean {
+    if (this.isEnding || this.sent - this.confirmed < BULK_BYTES || Date.now() < this.raceUntil) return false
+    // Several movement updates awaiting one receipt are still latency-sensitive.
+    if (this.confirmed >= this.lastBulkEnd) return false
+    const lastDirectActivity = this.lastDirectActivity()
     if (!lastDirectActivity) return false
     const started = this.unconfirmed[0].queuedAt
     // A burst can take longer than one round trip on a shared upload. Bound the extension even if receipts trickle in.
@@ -169,8 +189,8 @@ export class MultipathLink {
     while (!path.writableNeedDrain) {
       const chunk = this.chunkAt(Math.max(state.next, this.confirmed))
       if (!chunk) break
-      path.write(frame(DATA_FRAME, chunk.position, chunk.bytes))
-      state.next = chunk.position + chunk.bytes.length
+      path.write(chunk.packet)
+      state.next = chunk.end
     }
     if (this.isEnding && !state.isToldEnd && Math.max(state.next, this.confirmed) >= this.sent) {
       state.isToldEnd = true
@@ -218,27 +238,37 @@ export class MultipathLink {
     }
     // Another path brought it first.
     if (position > this.received || position + payload.length <= this.received) return
-    const fresh = payload.subarray(this.received - position)
+    const fresh = position === this.received ? payload : payload.subarray(this.received - position)
+    if (fresh.length >= BULK_BYTES && this.paths.get(path)?.isTunnel) this.observeTunnelDelivery()
     this.received = position + payload.length
     this.local.write(fresh)
     if (this.received - this.lastReceipt >= BULK_BYTES) this.sendReceipt()
     else this.receipt ??= setTimeout(() => this.sendReceipt(), RECEIPT_DELAY_MS)
   }
 
+  // A peer already fell back during direct silence. Its reply need not wait for the same loss again.
+  private observeTunnelDelivery(): void {
+    const lastDirect = this.lastDirectActivity()
+    const now = Date.now()
+    if (lastDirect && now - lastDirect >= this.receiptWait) this.raceUntil = now + RETRY_DIRECT_MS
+  }
+
   private sendReceipt(): void {
     clearTimeout(this.receipt)
     this.receipt = undefined
     this.lastReceipt = this.received
-    for (const path of this.paths.keys()) path.write(frame(RECEIVED_FRAME, this.received))
+    const receipt = frame(RECEIVED_FRAME, this.received)
+    for (const path of this.paths.keys()) path.write(receipt)
   }
 
   private windowLimit(): number {
-    return this.isSharingUpload?.() ? this.uploadWindow : MAX_UNCONFIRMED_BYTES
+    const peers = this.uploadPeers?.() ?? 1
+    return peers > 1 ? Math.max(MIN_PEER_WINDOW, Math.floor(this.uploadWindow / peers)) : MAX_UNCONFIRMED_BYTES
   }
 
   // Leave room on the host's shared uplink. Count a full window once, even if both paths acknowledge it.
   private adjustUploadWindow(position: number): void {
-    if (!this.local.isPaused() || position < this.sampledThrough || !this.isSharingUpload?.()) return
+    if (this.sampledThrough <= this.confirmed || position < this.sampledThrough || this.windowLimit() === MAX_UNCONFIRMED_BYTES) return
     const elapsed = this.progressedAt - this.unconfirmed[0].queuedAt
     this.sampledThrough = this.sent
     if (elapsed < FAST_DELIVERY_MS) this.uploadWindow = Math.min(MAX_UNCONFIRMED_BYTES, this.uploadWindow * 2)
@@ -250,23 +280,27 @@ export class MultipathLink {
     if (position > this.sent) return this.close()
     const state = this.paths.get(path)
     if (!state) return
-    if (position > this.confirmed) {
-      this.progressedAt = Date.now()
-      if (position - this.confirmed >= BULK_BYTES) this.bulkProgressAt = this.progressedAt
-      this.adjustUploadWindow(position)
-      const outstanding = this.sent - this.confirmed
-      if (outstanding >= BULK_BYTES && position === this.sent && this.progressedAt >= this.raceUntil && !state.isTunnel) {
-        const elapsed = this.progressedAt - this.unconfirmed[0].queuedAt
-        this.receiptWait = Math.min(MAX_RECEIPT_WAIT_MS, Math.max(elapsed + RECEIPT_MARGIN_MS, this.receiptWait * WAIT_DECAY))
-      }
-      this.confirmed = position
-    }
-    while (this.unconfirmed.length > 0 && this.unconfirmed[0].position + this.unconfirmed[0].bytes.length <= this.confirmed) {
-      this.unconfirmed.shift()
-    }
-    if (this.local.isPaused() && this.sent - this.confirmed < this.windowLimit()) this.local.resume()
+    if (position > this.confirmed) this.recordProgress(position, state)
     state.next ??= position
     this.pump(path, state)
+    if (this.local.readableLength) this.readLocal()
+  }
+
+  private recordProgress(position: number, state: PathState): void {
+    this.progressedAt = Date.now()
+    const deliveredBulk = position - this.confirmed >= BULK_BYTES
+    if (deliveredBulk) this.bulkProgressAt = this.progressedAt
+    this.adjustUploadWindow(position)
+    if (deliveredBulk && position === this.sent && this.progressedAt >= this.raceUntil && !state.isTunnel) {
+      const elapsed = this.progressedAt - this.unconfirmed[0].queuedAt
+      this.receiptWait = Math.min(MAX_RECEIPT_WAIT_MS, Math.max(elapsed + RECEIPT_MARGIN_MS, this.receiptWait * WAIT_DECAY))
+    }
+    this.confirmed = position
+    while (this.unconfirmed.length && this.unconfirmed[0].end <= position) this.unconfirmed.shift()
+    if (position === this.sent) {
+      clearTimeout(this.fallback)
+      this.fallback = undefined
+    }
   }
 
   private finish(): void {

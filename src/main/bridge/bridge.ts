@@ -101,6 +101,7 @@ export async function openGuestBridge(
     const id = randomBytes(LINK_ID_BYTES)
     const startedAt = Date.now()
     const dialed = new Set<string>()
+    let hasConnectedDirectly = false
     const link = new MultipathLink(game.setNoDelay(true), () => {
       clearInterval(redial)
       links.delete(link)
@@ -111,7 +112,7 @@ export async function openGuestBridge(
     // Every address not yet connected is dialed, so one that changes is joined while the old one still works.
     const connectPaths = (): void => {
       for (const endpoint of paths()) {
-        if (!endpoint || (endpoint.key && Date.now() - startedAt < DIRECT_HEAD_START_MS)) continue
+        if (!endpoint || (endpoint.key && !hasConnectedDirectly && Date.now() - startedAt < DIRECT_HEAD_START_MS)) continue
         const address = `${endpoint.host}:${endpoint.port}`
         if (dialed.has(address)) continue
         dialed.add(address)
@@ -119,6 +120,7 @@ export async function openGuestBridge(
         socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy())
         socket.once('connect', () => {
           socket.setTimeout(0)
+          if (!endpoint.key) hasConnectedDirectly = true
           const path = endpoint.key ? seal(socket, endpoint.key, 'guest') : socket
           path.write(id)
           link.attach(path, undefined, Boolean(endpoint.key))
@@ -180,7 +182,7 @@ export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_POR
             links.delete(created)
             linkById.delete(id)
           },
-          () => links.size > 1
+          () => links.size
         )
         links.add(created)
         linkById.set(id, created)

@@ -12,7 +12,7 @@ export const DEFAULT_SERVER_OPTIONS: ServerOptions = { difficulty: 'easy', isPvp
 
 /** Groups saved by an older version say nothing, which means on. */
 export const isAutoSwitchOn = (options: Partial<ServerOptions> | undefined): boolean => options?.isAutoSwitchEnabled !== false
-export const DEFAULT_SETTINGS: LocalSettings = { backupLimit: 4, isAutoSyncEnabled: true, opensAtLogin: true, syncIntervalMinutes: 2 }
+export const DEFAULT_SETTINGS: LocalSettings = { backupLimit: MIN_BACKUP_LIMIT, isAutoSyncEnabled: true, opensAtLogin: true, syncIntervalMinutes: 2 }
 export const EMPTY_PROFILE: LocalProfile = { playerName: '', hasAcceptedEula: false, groups: [], settings: DEFAULT_SETTINGS }
 export const IDLE_SESSION_STATUS: SessionStatus = { phase: 'idle', players: [], loginsInGame: [] }
 export const LOOKING_SESSION_STATUS: SessionStatus = { ...IDLE_SESSION_STATUS, isLookingForHost: true }

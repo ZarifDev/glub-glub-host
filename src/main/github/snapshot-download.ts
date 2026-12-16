@@ -1,11 +1,10 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { makeWorkFolder } from '../storage/work-folder'
 import { unzipInto } from '../mods/pack-archive'
 import type { GitHubClient } from './client'
 import { gitBlobSha } from './git-blob-sha'
 
-const SNAPSHOT_FOLDER_PREFIX = 'glub-snapshot-'
 const ARCHIVE_FILE = 'snapshot.tar.gz'
 const EXTRACTED_FOLDER = 'files'
 
@@ -20,13 +19,14 @@ export interface SnapshotFiles {
  * simply not answered here, so the caller fetches it on its own.
  */
 export async function downloadSnapshot(client: GitHubClient, commit: string, signal: AbortSignal): Promise<SnapshotFiles> {
-  const folder = await mkdtemp(join(tmpdir(), SNAPSHOT_FOLDER_PREFIX))
+  const folder = await makeWorkFolder('snapshot')
   const dispose = (): Promise<void> => rm(folder, { recursive: true, force: true })
   try {
     const archive = join(folder, ARCHIVE_FILE)
     await writeFile(archive, await client.requestArchive(`/tarball/${commit}`, { signal }))
     const extracted = join(folder, EXTRACTED_FOLDER)
     await unzipInto(archive, extracted)
+    await rm(archive).catch((error) => console.warn('Arquivo compactado mantido até o fim da sincronização', error))
     // GitHub wraps the files in one folder named after the repository and commit.
     const [root] = await readdir(extracted)
     const readFrom = (repoPath: string): Promise<Buffer | undefined> =>

@@ -11,6 +11,7 @@ const UNREADABLE_BACKUP_SUFFIX = '.bak'
 type StoredGroup = Omit<Group, 'radminPassword'> & { encryptedRadminPassword: string }
 
 interface StoredProfile extends Omit<LocalProfile, 'groups' | 'settings'> {
+  hasMigratedBackupLimit?: boolean
   settings?: Partial<LocalSettings>
   groups?: StoredGroup[]
   group?: StoredGroup
@@ -33,17 +34,18 @@ function fromStoredGroup({ encryptedRadminPassword, ...publicFields }: StoredGro
 }
 
 function toStored({ groups, ...rest }: LocalProfile, hasHostingFirewallRules: boolean): StoredProfile {
-  return { ...rest, hasHostingFirewallRules, groups: groups.map(toStoredGroup) }
+  return { ...rest, hasMigratedBackupLimit: true, hasHostingFirewallRules, groups: groups.map(toStoredGroup) }
 }
 
 function fromStored(stored: StoredProfile): LocalProfile {
-  const { groups: _groups, group: _group, hasHostingFirewallRules: _hasHostingFirewallRules, hasFirewallRules: _outdatedMark, activeGroup: _activeGroup, settings, ...rest } = stored
+  const { groups: _groups, group: _group, hasHostingFirewallRules: _hasHostingFirewallRules, hasFirewallRules: _outdatedMark, activeGroup: _activeGroup, settings, hasMigratedBackupLimit, ...rest } = stored
   const migrated = migrateLegacyGroup(stored)
+  const backupLimit = hasMigratedBackupLimit ? settings?.backupLimit : undefined
   return {
     ...rest,
     groups: migrated.groups.map(fromStoredGroup),
     activeGroup: migrated.activeGroup,
-    settings: { ...DEFAULT_SETTINGS, ...settings }
+    settings: { ...DEFAULT_SETTINGS, ...settings, backupLimit: backupLimit ?? DEFAULT_SETTINGS.backupLimit }
   }
 }
 

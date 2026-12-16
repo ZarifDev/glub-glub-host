@@ -32,11 +32,11 @@ public class LanTerrainTest implements LanTerrain.Engine {
     return job;
   }
 
-  private void move(int x, boolean savingDisabled) throws Exception {
+  private void move(int x, boolean paused) throws Exception {
     position = x;
     assert terrain.requestSample();
     assert !terrain.requestSample();
-    terrain.sample(this, savingDisabled);
+    terrain.sample(this, paused, SLOTS);
   }
 
   private void sharedBudget() throws Exception {
@@ -92,6 +92,14 @@ public class LanTerrainTest implements LanTerrain.Engine {
   }
 
   public static void main(String[] args) throws Exception {
+    assert LanWorkers.budget(4, 15, 0, 0.25) == 2;
+    assert LanWorkers.budget(4, 15, 3, 0.25) == 0;
+    assert LanWorkers.budget(8, 15, 5, 0.25) == 1;
+    assert LanWorkers.budget(16, 15, 3, 0.25) == 4;
+    assert LanWorkers.budget(16, 2, 1, 0.25) == 0;
+    assert LanWorkers.budget(16, 15, 0, 0.80) == 1;
+    assert LanWorkers.budget(16, 15, 0, 0.95) == 0;
+    assert LanWorkers.budget(6, -1, -1, -1) == 4;
     assert LanTerrain.capacity(2) == 0;
     assert LanTerrain.capacity(4) == SLOTS;
     assert LanTerrain.capacity(32) == 4;
