@@ -10,12 +10,6 @@
   initial-value: transparent;
 }
 
-@property --hero-phase {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0turn;
-}
-
 @property --hero-ambient {
   syntax: '<color>';
   inherits: false;
@@ -47,8 +41,8 @@
 }
 
 .server-hero {
-  --hero-swell: calc(var(--hero-amplitude, 0%) * sin(var(--hero-phase)));
-  --hero-tide: calc(var(--hero-amplitude, 0%) * cos(var(--hero-phase)));
+  position: relative;
+  isolation: isolate;
   display: grid;
   flex: none;
   grid-template-columns: minmax(0, 1fr) var(--size-server-hero-status);
@@ -63,18 +57,15 @@
   background-color: var(--hero-ambient);
   background-image:
     radial-gradient(
-      ellipse calc(var(--server-mesh-shade-width) + var(--hero-tide))
-        calc(var(--server-mesh-shade-height) - var(--hero-swell)) at left bottom in oklab,
+      ellipse var(--server-mesh-shade-width) var(--server-mesh-shade-height) at left bottom in oklab,
       var(--hero-backdrop) var(--server-mesh-core), transparent
     ),
     radial-gradient(
-      ellipse calc(var(--server-mesh-light-width) + var(--hero-swell))
-        calc(var(--server-mesh-light-height) + var(--hero-tide)) at right top in oklab,
+      ellipse var(--server-mesh-light-width) var(--server-mesh-light-height) at right top in oklab,
       var(--hero-light) var(--server-mesh-core), var(--server-mesh-light-falloff), transparent
     ),
     radial-gradient(
-      ellipse calc(var(--server-mesh-crest-width) - var(--hero-tide))
-        calc(var(--server-mesh-crest-height) + var(--hero-swell)) at right center in oklab,
+      ellipse var(--server-mesh-crest-width) var(--server-mesh-crest-height) at right center in oklab,
       var(--hero-crest) var(--server-mesh-core), transparent
     );
   box-shadow: inset 0 0 0 var(--size-outline) var(--server-hero-outline, var(--surface-action-primary));
@@ -86,29 +77,20 @@
     color var(--duration-base) var(--ease-standard);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .server-hero:not([data-appearance='neutral']) {
-    --hero-amplitude: var(--server-mesh-activity);
-    animation: server-mesh-flow var(--duration-server-activity) linear infinite;
-  }
-
-  .server-hero[data-appearance='open'] {
-    --hero-amplitude: var(--server-mesh-rest);
-    animation-duration: var(--duration-server-rest);
-  }
-
-  .server-hero[data-appearance='stopping'] {
-    animation-direction: reverse;
-  }
-
-  .server-hero[data-appearance='transfer'] {
-    animation-duration: var(--duration-server-transfer);
-  }
+.server-hero-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease-standard);
 }
 
-@keyframes server-mesh-flow {
-  to {
-    --hero-phase: 1turn;
+@media (prefers-reduced-motion: no-preference) {
+  .server-hero-glow[data-ready]:not([data-appearance='neutral']) {
+    opacity: 1;
   }
 }
 

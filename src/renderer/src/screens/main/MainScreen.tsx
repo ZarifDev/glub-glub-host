@@ -6,6 +6,7 @@ import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { BackupLimitSelect } from '../../components/backup-limit-select/BackupLimitSelect'
+import { Button } from '../../components/button/Button'
 import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { GroupTitle } from '../../components/group-title/GroupTitle'
@@ -18,6 +19,7 @@ import { ServerActions } from '../../components/server-actions/ServerActions'
 import { describeCheckProblem, ProblemList } from '../../components/problem-list/ProblemList'
 import { performRecovery } from '../../components/recovery-row/recovery-actions'
 import { Screen } from '../../components/screen/Screen'
+import { SelectRow } from '../../components/select-row/SelectRow'
 import { ServerNotices } from '../../components/server-status/ServerNotices'
 import { ServerStatus } from '../../components/server-status/ServerStatus'
 import { describeLocalTransfer } from '../../components/server-status/local-transfer'
@@ -30,13 +32,14 @@ import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
 import { MembersScreen } from '../members/MembersScreen'
 import { ModsScreen } from '../mods/ModsScreen'
-import { ServerPreviewScreen } from '../server-preview/ServerPreviewScreen'
 import { ServerOptionsFields } from '../server/ServerOptionsFields'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
+import { PREVIEW_STATES } from './preview-states'
+import { useServerPreview } from './use-server-preview'
 import './main-screen.css'
 
-export type MainView = 'home' | 'mods' | 'world' | 'backups' | 'members' | 'settings' | 'preview'
+export type MainView = 'home' | 'mods' | 'world' | 'backups' | 'members' | 'settings'
 
 interface MainScreenProps {
   group: Group
@@ -60,7 +63,7 @@ const GROUP_TABS = [
 ] as const
 
 export function MainScreen(props: MainScreenProps) {
-  const activeTab = props.view === 'backups' ? 'world' : props.view === 'preview' ? 'home' : props.view
+  const activeTab = props.view === 'backups' ? 'world' : props.view
   const hasGroupNavigation = props.view !== 'settings'
   const scrollArea = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -79,17 +82,17 @@ export function MainScreen(props: MainScreenProps) {
         </nav>
       )}
       <div className="main-screen-scroll" data-with-tabs={hasGroupNavigation || undefined} ref={scrollArea}>
-        {props.view === 'preview' ? (
-          <ServerPreviewScreen name={props.group.name} playerName={props.profile.playerName} onBack={() => props.onViewChange('home')} />
-        ) : <MainContent {...props} view={props.view} />}
+        <MainContent {...props} revealHero={() => scrollArea.current?.scrollTo({ top: 0 })} />
       </div>
     </div>
   )
 }
 
-function MainContent(props: Omit<MainScreenProps, 'view'> & { view: Exclude<MainView, 'preview'> }) {
+function MainContent(props: MainScreenProps & { revealHero: () => void }) {
   const { group, account, profile, update, minecraftVersions, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
+  const preview = useServerPreview(profile.playerName, view === 'home')
+  const demo = preview.snapshot
   const status = useSessionStatus(group)
   const sync = useSyncStatus(group)
   const groupInfo = useGroupInfo(group, account.login)
@@ -125,6 +128,12 @@ function MainContent(props: Omit<MainScreenProps, 'view'> & { view: Exclude<Main
   )
   const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage
   const heroMessage = recoveryAction.errorMessage ?? (heroCheck ? describeCheckProblem(heroCheck) : recovery ? status.message : actionError)
+  const heroRecovery = demo
+    ? demo.status.recovery && {
+      action: demo.status.recovery,
+      onClick: () => demo.status.recovery === 'retry' ? preview.play('server') : preview.choose('idle')
+    }
+    : recovery && { action: recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(recovery) }
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
   const goHome = () => setView('home')
@@ -173,7 +182,7 @@ function MainContent(props: Omit<MainScreenProps, 'view'> & { view: Exclude<Main
   }
   return (
     <Screen>
-      {isDeleting && !isRemovalBlocked && (
+      {!demo && isDeleting && !isRemovalBlocked && (
         <ConfirmDialog
           title="Remover deste PC?"
           warning={`${group.owner}/${group.name} sai da lista. O mundo e a rede ficam intactos.`}
@@ -182,7 +191,7 @@ function MainContent(props: Omit<MainScreenProps, 'view'> & { view: Exclude<Main
           onCancel={() => setIsDeleting(false)}
         />
       )}
-      {closingHost && (
+      {!demo && closingHost && (
         <ConfirmDialog
           title="Fechar servidor"
           warning={`Todos saem do jogo. ${closingHost.playerName} salva e envia o mundo.`}
@@ -191,53 +200,73 @@ function MainContent(props: Omit<MainScreenProps, 'view'> & { view: Exclude<Main
           onCancel={() => setClosingHost(undefined)}
         />
       )}
+      {demo && preview.isConfirming && (
+        <ConfirmDialog
+          title="Fechar servidor simulado?"
+          warning="A prévia vai passar pelos estados de encerramento e envio."
+          confirmLabel="Fechar"
+          onConfirm={preview.stop}
+          onCancel={() => preview.setIsConfirming(false)}
+        />
+      )}
       <ServerStatus
-        status={status}
-        sync={sync}
-        actionError={heroMessage}
-        recovery={recovery && { action: recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(recovery) }}
-        title={<GroupTitle name={group.name} isEditable={isOwner && !isRemovalBlocked} isBusy={isBusy || isHostPending} onRename={rename} />}
+        status={demo?.status ?? status}
+        sync={demo?.sync ?? sync}
+        actionError={demo ? undefined : heroMessage}
+        recovery={heroRecovery}
+        title={<GroupTitle name={group.name} isEditable={!demo && isOwner && !isRemovalBlocked} isBusy={isBusy || isHostPending} onRename={rename} />}
       />
       <ServerActions
-        status={status}
-        sync={sync}
-        isPlayBlocked={isRadminMissing}
-        isPlayBusy={isBusy}
-        isStopBusy={stopAction.isBusy}
-        isCancelBusy={cancelAction.isBusy}
-        onPlay={(mode) => void play(mode)}
-        onStop={() => void stop()}
-        onCancelTransfer={() => void cancelTransfer()}
-        canClose={isManager}
-        onClose={() => setClosingHost(status.host)}
+        status={demo?.status ?? status}
+        sync={demo?.sync ?? sync}
+        isPlayBlocked={!demo && isRadminMissing}
+        isPlayBusy={!demo && isBusy}
+        isStopBusy={!demo && stopAction.isBusy}
+        isCancelBusy={!demo && cancelAction.isBusy}
+        onPlay={demo ? preview.play : (mode) => void play(mode)}
+        onStop={demo ? preview.stop : () => void stop()}
+        onCancelTransfer={demo ? () => preview.choose('idle') : () => void cancelTransfer()}
+        canClose={Boolean(demo) || isManager}
+        onClose={demo ? () => preview.setIsConfirming(true) : () => setClosingHost(status.host)}
       />
-      <div className="host-settings">
-        <ListGroup hasFields>
-          <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isSessionActive && !isHostPending} />
-          <BackupLimitSelect limit={settings.backupLimit} />
-          <SyncSelect settings={settings} />
+      {demo && (
+        <ListGroup title="Simulação" hasFields>
+          <SelectRow label="Estado simulado" options={[...PREVIEW_STATES]} value={preview.state} onChange={preview.choose} />
+          <Button label="Sair da simulação" variant="danger-secondary" size="compact" onClick={preview.exit} />
         </ListGroup>
-      </div>
-      <details className="server-options">
-        <summary>Desempenho</summary>
-        <div className="server-options-content">
-          <ServerOptionsFields groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} />
-          <ListGroup title="Rede" hasFields>
-            <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={isHostPending} onSaved={onProfileChanged} />
+      )}
+      <fieldset className="server-settings" disabled={Boolean(demo)}>
+        <div className="host-settings">
+          <ListGroup hasFields>
+            <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isSessionActive && !isHostPending} />
+            <BackupLimitSelect limit={settings.backupLimit} />
+            <SyncSelect settings={settings} />
           </ListGroup>
         </div>
-      </details>
-      <ActionRow label="Simular servidor" icon={faFlask} onClick={() => setView('preview')} />
-      <ServerNotices status={status} sync={sync} onCopyAddress={() => void joinNetwork()} />
-      {recovery && <ErrorMessage message={actionError} />}
-      {isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
-      <ProblemList checks={remainingChecks} onRetry={onRefreshChecks} />
-      {isOwner && !isRemovalBlocked && (
+        <details className="server-options">
+          <summary>Desempenho</summary>
+          <div className="server-options-content">
+            <ServerOptionsFields groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} />
+            <ListGroup title="Rede" hasFields>
+              <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={isHostPending} onSaved={onProfileChanged} />
+            </ListGroup>
+          </div>
+        </details>
+      </fieldset>
+      {!demo && <ActionRow label="Simular servidor" icon={faFlask} onClick={() => {
+        preview.enter()
+        props.revealHero()
+      }} />}
+      {!demo && <ServerNotices status={status} sync={sync} onCopyAddress={() => void joinNetwork()} />}
+      {!demo && recovery && <ErrorMessage message={actionError} />}
+      {!demo && isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
+      {!demo && <ProblemList checks={remainingChecks} onRetry={onRefreshChecks} />}
+      {!demo && isOwner && !isRemovalBlocked && (
         <div className="local-group-removal">
           <IconButton icon={faTrashCan} label="Remover deste PC" isDestructive isDisabled={isHostPending} onClick={() => setIsDeleting(true)} />
         </div>
       )}
-      {isOwner && (
+      {!demo && isOwner && (
         <div className="server-invite">
           <InviteButton />
         </div>

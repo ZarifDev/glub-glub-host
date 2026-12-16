@@ -7,6 +7,7 @@ import { IconBadge } from '../icon-badge/IconBadge'
 import { ProgressRing } from '../progress-ring/ProgressRing'
 import { RECOVERY_ICONS, RECOVERY_LABELS } from '../recovery-row/recovery-actions'
 import { describeServerHero } from './describe-server-hero'
+import { ServerGlow } from './ServerGlow'
 import './server-status.css'
 
 interface ServerStatusProps {
@@ -21,6 +22,7 @@ export function ServerStatus({ status, sync, title, actionError, recovery }: Ser
   const view = describeServerHero(status, sync, actionError, recovery?.action)
   return (
     <section className="server-hero" data-appearance={view.appearance} data-tone={view.tone}>
+      <ServerGlow appearance={view.appearance} />
       <div className="server-hero-heading">
         <h1 className="screen-title">{title}</h1>
         <p className="server-hero-feedback" role="status" aria-atomic="true" title={view.feedback}>
