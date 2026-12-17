@@ -10,17 +10,23 @@ interface ProgressRingProps {
 
 /** Turns the outline of what it wraps into a progress bar. */
 export function ProgressRing({ isActive, fraction, children }: ProgressRingProps) {
-  const isIndeterminate = isActive && fraction === undefined
+  const progress = fraction !== undefined && Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : undefined
+  const isIndeterminate = isActive && progress === undefined
   return (
     <div
       className="progress-ring"
       role={isActive ? 'progressbar' : undefined}
-      aria-valuenow={fraction === undefined ? undefined : Math.round(fraction * 100)}
+      aria-valuenow={isActive && progress !== undefined ? Math.round(progress * 100) : undefined}
       data-active={isActive || undefined}
-      data-indeterminate={isIndeterminate || undefined}
-      style={fraction === undefined ? undefined : ({ '--ring-fraction': fraction } as CSSProperties)}
+      style={progress === undefined ? undefined : ({ '--ring-fraction': progress } as CSSProperties)}
     >
       {children}
+      {isActive && (
+        <svg className="progress-ring-graphic" data-indeterminate={isIndeterminate || undefined} aria-hidden="true" fill="none">
+          <circle className="progress-ring-track" cx="50%" cy="50%" />
+          <circle className="progress-ring-fill" cx="50%" cy="50%" pathLength={1} data-empty={progress === 0 || undefined} />
+        </svg>
+      )}
     </div>
   )
 }

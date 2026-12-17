@@ -5,6 +5,7 @@
 }
 
 .progress-ring {
+  --progress-ring-inset: 0px;
   --ring-fraction: 0.25;
 
   position: relative;
@@ -17,17 +18,39 @@
   box-shadow: none;
 }
 
-.progress-ring[data-active]::after {
-  content: '';
+.progress-ring-graphic {
   position: absolute;
-  inset: var(--progress-ring-inset, 0);
-  border-radius: var(--radius-pill);
-  background: conic-gradient(var(--progress-ring-fill, var(--accent)) calc(var(--ring-fraction) * 1turn), var(--progress-ring-track, var(--surface-track)) 0);
-  mask: radial-gradient(farthest-side, transparent calc(100% - var(--size-progress)), black calc(100% - var(--size-progress)));
+  inset: var(--progress-ring-inset);
+  inline-size: calc(100% - 2 * var(--progress-ring-inset));
+  block-size: calc(100% - 2 * var(--progress-ring-inset));
+  overflow: visible;
+  transform-origin: center;
   pointer-events: none;
 }
 
-.progress-ring[data-indeterminate]::after {
+.progress-ring-graphic > circle {
+  r: calc(50% - var(--size-progress) / 2);
+  stroke-width: var(--size-progress);
+}
+
+.progress-ring-track {
+  stroke: var(--progress-ring-track, var(--surface-track));
+}
+
+.progress-ring-fill {
+  stroke: var(--progress-ring-fill, var(--accent));
+  stroke-linecap: round;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: calc(1 - var(--ring-fraction));
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.progress-ring-fill[data-empty] {
+  visibility: hidden;
+}
+
+.progress-ring-graphic[data-indeterminate] {
   animation: progress-ring-turn var(--duration-indeterminate) linear infinite;
 }
 
@@ -38,7 +61,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .progress-ring[data-indeterminate]::after {
+  .progress-ring-graphic[data-indeterminate] {
     animation: none;
   }
 }

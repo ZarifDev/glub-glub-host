@@ -251,6 +251,7 @@
     display: block;
     background: currentColor;
     mask: url('./server-asleep-animated.svg') center / contain no-repeat;
+    scale: var(--scale-server-asleep);
     animation: server-asleep-enter var(--duration-base) var(--ease-standard) both;
   }
 }
