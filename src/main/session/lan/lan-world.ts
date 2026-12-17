@@ -10,7 +10,7 @@ import { chunkDistances, MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
 import { gameKey, type LanAgent, type LanGame, type StartLanAgent } from './lan-agent'
 import { GameLogTail } from './lan-log'
-import { bringWorldHome, bringWorldTo, findLastPlayedGame, levelNameOf } from './lan-world-place'
+import { bringWorldHome, bringWorldTo, BUSY_FOLDER_CODES, findLastPlayedGame, levelNameOf } from './lan-world-place'
 
 const POLL_MS = 1_000
 const LOAD_LOG_INTERVAL_MS = 30_000
@@ -24,7 +24,6 @@ const NO_GAME_READY_MESSAGE = 'Nenhum jogo aceitou o mundo'
 const STOP_ATTEMPTS = 24
 const MISSING_WORLD_MESSAGE = 'Abra o servidor uma vez antes'
 const BUSY_WORLD_MESSAGE = 'Feche a pasta do mundo e tente de novo'
-const BUSY_FOLDER_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
 
 export interface LanLaunch {
   worldDir: string
@@ -69,6 +68,7 @@ export class LanWorld implements HostedServer {
   private agent?: LanAgent
   private hostingGame?: LanGame
   private lastLoadLog = 0
+  private lastView?: string
   private overloaded = false
   private hadTickSpike = false
 
@@ -172,7 +172,7 @@ export class LanWorld implements HostedServer {
       const overloaded = busy === 'true'
       const hasTickSpike = spike === 'true'
       const logPressure = (hasTickSpike && !this.hadTickSpike) || Number(collection) >= GC_LOG_THRESHOLD_MS
-      if (logPressure || overloaded !== this.overloaded || Date.now() - this.lastLoadLog >= LOAD_LOG_INTERVAL_MS) {
+      if (view !== this.lastView || logPressure || overloaded !== this.overloaded || Date.now() - this.lastLoadLog >= LOAD_LOG_INTERVAL_MS) {
         const peakLabel = Number(peak) >= 0 ? `, pico recente ${peak} ms` : ''
         const gcLabel = Number(collection) >= 0 ? `, GC no intervalo ${collection} ms` : ''
         const cpuLabel = Number(cpu) >= 0 ? `, CPU ${cpu}%` : ''
@@ -180,6 +180,7 @@ export class LanWorld implements HostedServer {
         const workersLabel = Number(parallelism) > 0 ? `, workers ativos/alvo ${active}/${parallelism}` : ''
         console.log(`LAN: tick médio ${tick} ms${peakLabel}${gcLabel}${cpuLabel}${coresLabel}${workersLabel}, fila ${queue} ms, visão ${view}, simulação ${simulation}, sobrecarga ${overloaded ? 'sim' : 'não'}`)
         this.lastLoadLog = Date.now()
+        this.lastView = view
       }
       this.overloaded = overloaded
       this.hadTickSpike = hasTickSpike
@@ -192,6 +193,10 @@ export class LanWorld implements HostedServer {
 
   private async deliver(event: ServerLogEvent, gameDir: string, game?: LanGame): Promise<void> {
     if (this.isEnded || (this.holder && gameKey(gameDir) !== gameKey(this.holder))) return
+    if (event.kind === 'tick-delay') {
+      if (this.hostingGame) console.warn(`LAN: servidor atrasado ${event.millis} ms (${event.ticks} ticks)`)
+      return
+    }
     if (event.kind === 'ready') {
       // A second launcher can open a copy with the same level name.
       const isOpen = await isWorldOpen(this.worldDir)
@@ -306,6 +311,7 @@ export class LanWorld implements HostedServer {
     }
     const isOpen = await isWorldOpen(this.worldDir)
     for (const tail of this.tails) {
+      if (this.hostingGame && this.holder && gameKey(tail.gameDir) !== gameKey(this.holder)) continue
       for (const { event, gameDir } of await tail.read()) await this.deliver(event, gameDir)
     }
     if (this.isOpened && !isOpen) return this.end()

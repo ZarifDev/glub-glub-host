@@ -1,6 +1,7 @@
 export type ServerFailure = 'port-in-use' | 'out-of-memory' | 'boot-failed'
 
 export type ServerLogEvent =
+  | { kind: 'tick-delay'; millis: number; ticks: number }
   | { kind: 'ready' }
   | { kind: 'world-loading' }
   | { kind: 'shutting-down' }

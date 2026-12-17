@@ -66,11 +66,15 @@ final class LanLoad {
   }
 
   boolean shouldPauseTerrain() {
-    return recentCollection || hasTickSpike();
+    return shouldPauseTerrain(recentPeakMillis());
   }
 
-  boolean hasTickSpike() {
-    return recentPeakMillis() >= TERRAIN_PAUSE_MS;
+  boolean shouldPauseTerrain(long peakMillis) {
+    return recentCollection || hasTickSpike(peakMillis);
+  }
+
+  static boolean hasTickSpike(long peakMillis) {
+    return peakMillis >= TERRAIN_PAUSE_MS;
   }
 
   boolean request(long now) {

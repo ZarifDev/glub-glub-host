@@ -1,11 +1,15 @@
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
 
 /** Reads the game's combat state on the server thread, without subscribing to mod events. */
 final class LanCombat {
   private static final int COMBAT_TICKS = 200;
-  private final Field age;
+  private static final long CAST_RECOVERY = TimeUnit.SECONDS.toNanos(3);
+  private final Field age, swinging;
   private final Method attacked, injured, usingItem;
+  private long lastCast;
+  private boolean hasCast;
 
   LanCombat(ClassLoader loader) throws Exception {
     Class<?> entity = Class.forName("net.minecraft.world.entity.Entity", false, loader);
@@ -13,6 +17,9 @@ final class LanCombat {
     GlubLanAgent.open(entity);
     age = entity.getDeclaredField("f_19797_");
     age.setAccessible(true);
+    GlubLanAgent.open(living);
+    swinging = living.getDeclaredField("f_20911_");
+    swinging.setAccessible(true);
     attacked = living.getDeclaredMethod("m_21215_");
     injured = living.getDeclaredMethod("m_21213_");
     usingItem = living.getDeclaredMethod("m_6117_");
@@ -22,12 +29,22 @@ final class LanCombat {
   }
 
   boolean active(Iterable<?> players) throws Exception {
+    boolean fighting = false;
     for (Object player : players) {
-      if ((Boolean) usingItem.invoke(player)) return true;
+      if (swinging.getBoolean(player) || (Boolean) usingItem.invoke(player)) {
+        hasCast = true;
+        lastCast = System.nanoTime();
+        return true;
+      }
       int now = age.getInt(player);
-      if (recent(now, (Integer) attacked.invoke(player)) || recent(now, (Integer) injured.invoke(player))) return true;
+      fighting |= recent(now, (Integer) attacked.invoke(player)) || recent(now, (Integer) injured.invoke(player));
     }
-    return false;
+    // A projectile can still be in flight after the player releases the item.
+    return fighting || (hasCast && inFlight(System.nanoTime() - lastCast));
+  }
+
+  static boolean inFlight(long elapsed) {
+    return elapsed >= 0 && elapsed < CAST_RECOVERY;
   }
 
   static boolean recent(int now, int event) {

@@ -1,5 +1,6 @@
 import { cp, lstat, mkdir, readdir, realpath, rename, rm, rmdir, stat, symlink } from 'node:fs/promises'
 import { basename, dirname, join, parse } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { gunzipSync } from 'node:zlib'
 import { pathExists, readFileIfExists, readJsonIfExists, writeJsonAtomic } from '../../storage/stored-file'
 import { readLevelName } from '../../world/level-player-tag'
@@ -22,6 +23,8 @@ const SET_ASIDE_FOLDER = 'Mundos antigos (Glub Glub)'
 const AWAY_NOTE_SUFFIX = '.lan.json'
 const PARTIAL_SUFFIX = '.partial'
 const MOVED_SUFFIX = '.moved'
+export const BUSY_FOLDER_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const RELEASE_WAITS_MS = [200, 500, 1_000, 2_000]
 const missingDriveMessage = (folder: string): string => `O mundo está em ${parse(folder).root}, que não foi achado`
 
 /** The name the game shows for a world, or undefined when the folder holds none that can be read. */
@@ -58,6 +61,19 @@ async function transfer(from: string, to: string): Promise<void> {
 
 /** Puts a world that was lent to a game back in its folder. Stays put while a game has it open. */
 export async function bringWorldHome(worldDir: string): Promise<void> {
+  // Forge can hold region files briefly after releasing session.lock.
+  for (const wait of RELEASE_WAITS_MS) {
+    try {
+      return await returnClosedWorld(worldDir)
+    } catch (error) {
+      if (!BUSY_FOLDER_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error
+      await delay(wait)
+    }
+  }
+  await returnClosedWorld(worldDir)
+}
+
+async function returnClosedWorld(worldDir: string): Promise<void> {
   const note = worldDir + AWAY_NOTE_SUFFIX
   const away = await readJsonIfExists<string>(note)
   if (!away) return

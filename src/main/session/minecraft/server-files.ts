@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { ServerOptions } from '../../../shared/contract'
 import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
 import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
-import { untuneServerCore } from './servercore-tuning'
+import { protectEntityTicks } from './entity-ticks'
 
 export const MINECRAFT_PORT = 25565
 const COMPRESSION_THRESHOLD = 'network-compression-threshold'
@@ -71,6 +71,5 @@ export async function prepareServerFiles(serverDir: string, isOnlineMode: boolea
   }
   for (const [key, value] of Object.entries(forced)) properties = withServerProperty(properties, key, value)
   await writeFileAtomic(propertiesPath, properties)
-  // The server opens either way.
-  await untuneServerCore(serverDir).catch((error: unknown) => console.warn('ServerCore não ajustado', error))
+  await protectEntityTicks(serverDir)
 }

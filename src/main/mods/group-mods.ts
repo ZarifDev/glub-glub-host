@@ -4,6 +4,7 @@ import type { WorldRepo, ModPack } from '../../shared/contract'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { readGroupSettings } from '../group/group-settings'
 import { serverMemoryMb } from '../session/minecraft/memory-budget'
+import { protectEntityTicks } from '../session/minecraft/entity-ticks'
 import type { ProgressListener } from '../setup/download-file'
 import { ensureJava } from '../setup/java-runtime'
 import { fetchServerRelease } from '../setup/version-manifest'
@@ -146,6 +147,10 @@ export class GroupMods {
       await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => console.warn('Mapas e itens salvos não juntados', error))
       const shouldPause = async () => this.isClosed || isAnyGameRunning()
       if (!(await sharePlayerSettings(gameDirs, shouldPause)) || (await shouldPause())) return this.retrySettings(gameDirs)
+      for (const dir of this.lanDirs) {
+        if (await shouldPause()) return this.retrySettings(gameDirs)
+        await protectEntityTicks(dir, shouldPause)
+      }
       // Both names the world may have in a game's saves.
       const world = basename(await this.deps.worldLocation.resolveWorldDir(this.deps.repo))
       await shareMarks(gameDirs, [world, `${world} (Glub Glub)`], listedNameOf(this.deps.repo))

@@ -26,6 +26,9 @@ public class LanSimulationTest {
     assert !LanCombat.recent(250, 50);
     long now = System.nanoTime();
     long second = java.util.concurrent.TimeUnit.SECONDS.toNanos(1);
+    assert LanCombat.inFlight(0);
+    assert LanCombat.inFlight(second * 2);
+    assert !LanCombat.inFlight(second * 3);
     load.sampled(now);
     assert load.request(now + 3 * second);
     assert load.stalledAt(now + 3 * second) == null;
@@ -46,10 +49,9 @@ public class LanSimulationTest {
     assert emergency.sample(100, PLAYERS) == CONFIGURED;
     assert emergency.sample(100, PLAYERS) == CONFIGURED;
     assert emergency.sample(100, PLAYERS) == CONFIGURED - 1;
-    assert emergency.protectCombat() == CONFIGURED;
-    assert emergency.sample(SLOW, PLAYERS) == CONFIGURED;
+    assert emergency.holdDistance() == CONFIGURED - 1;
+    assert emergency.sample(SLOW, PLAYERS) == CONFIGURED - 1;
     LanSimulation simulation = new LanSimulation(MINIMUM, CONFIGURED);
-    assert !simulation.requestSample();
     for (int cycle = 0; cycle < 20; cycle++) {
       assert simulation.sample(SLOW, 1) == CONFIGURED;
       assert simulation.sample(SLOW, PLAYERS) == CONFIGURED;
@@ -60,6 +62,12 @@ public class LanSimulationTest {
     assert simulation.sample(SLOW, PLAYERS) == CONFIGURED - 1;
     for (int cycle = 0; cycle < 30; cycle++) simulation.sample(SLOW, PLAYERS);
     assert simulation.ownsDistance(MINIMUM);
+    for (int cycle = 0; cycle < 20; cycle++) {
+      assert simulation.holdDistance() == MINIMUM;
+      assert simulation.sample(SLOW, 1) == MINIMUM;
+    }
+    for (int cycle = 0; cycle < 9; cycle++) assert simulation.sample(HEALTHY, PLAYERS) == MINIMUM;
+    assert simulation.holdDistance() == MINIMUM;
     for (int cycle = 0; cycle < 9; cycle++) assert simulation.sample(HEALTHY, PLAYERS) == MINIMUM;
     assert simulation.sample(HEALTHY, PLAYERS) == MINIMUM + 1;
     for (int cycle = 0; cycle < 30; cycle++) simulation.sample(HEALTHY, PLAYERS);

@@ -8,12 +8,17 @@ import { listLayoutFiles } from '../../sync/world-layout'
 import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
 import * as worldLock from '../../world/world-lock'
 import { backupWorld } from '../../sync/world-backup'
-import { parseGameLine } from './lan-log'
+import { GameLogTail, parseGameLine } from './lan-log'
 import { gameKey, startLanAgent, type LanGame, type StartLanAgent } from './lan-agent'
 import { LanWorld } from './lan-world'
 import { bringWorldHome, bringWorldTo, findLastPlayedGame, removeWorldLinks } from './lan-world-place'
 
 const attachCommands = vi.hoisted(() => [] as string[][])
+const renameFolder = vi.hoisted(() => vi.fn<typeof import('node:fs/promises').rename>())
+vi.mock('node:fs/promises', async (original) => {
+  const files = await original<typeof import('node:fs/promises')>()
+  return { ...files, rename: renameFolder.mockImplementation(files.rename) }
+})
 const attachJavas = vi.hoisted(() => [] as string[])
 vi.mock('node:child_process', () => ({
   execFile: (file: string, args: string[], _options: object, done: (error: null) => void) => {
@@ -39,6 +44,30 @@ beforeEach(async () => (root = await mkdtemp(join(tmpdir(), 'glub-lan-'))))
 afterEach(() => rm(root, { recursive: true, force: true }))
 
 describe('parseGameLine', () => {
+  it('skips oversized mod output and resumes on the next complete server line', async () => {
+    await mkdir(join(root, 'logs'))
+    const log = join(root, 'logs', 'latest.log')
+    const tail = new GameLogTail(root)
+    const dump = 'x'.repeat(200_000)
+    const joined = '[20:41:00] [Server thread/INFO] [MinecraftServer/]: Ana joined the game'
+    await writeFile(log, dump)
+    expect(await tail.read()).toEqual([])
+    await writeFile(log, joined + '\n' + joined + '\n', { flag: 'a' })
+    expect(await tail.read()).toEqual([{ gameDir: root, event: { kind: 'joined', playerName: 'Ana' } }])
+  })
+
+  it('reports new server delays without copying chat or old warnings', async () => {
+    const warning = "Can't keep up! Is the server overloaded? Running 3000ms or 60 ticks behind"
+    const line = `[20:41:00] [Server thread/WARN] [minecraft/MinecraftServer]: ${warning}\n`
+    await mkdir(join(root, 'logs'))
+    const log = join(root, 'logs', 'latest.log')
+    await writeFile(log, line)
+    const tail = new GameLogTail(root)
+    await tail.skipToEnd()
+    await writeFile(log, line + `[20:41:01] [Render thread/INFO]: [CHAT] ${warning}\n` + line)
+    expect(await tail.read()).toEqual([{ gameDir: root, event: { kind: 'tick-delay', millis: 3000, ticks: 60 } }])
+  })
+
   it('reads who comes and goes, and nothing typed in chat', () => {
     expect(parseGameLine('[01:19:17] [Server thread/INFO] [MinecraftServer/]: Ana joined the game')).toEqual({ kind: 'joined', playerName: 'Ana' })
     expect(parseGameLine('[01:19:17] [Render thread/INFO] [ChatComponent/]: [System] [CHAT] <Ana> Bia joined the game')).toBeUndefined()
@@ -95,6 +124,16 @@ describe('lending the world to a game', () => {
   // Minecraft only loads a world that is a folder itself.
   const isFolder = async (path: string) => (await lstat(path)).isDirectory()
   const lent = () => join(game, 'saves', 'Amigos')
+
+  it('brings the latest region back after Forge briefly blocks the rename', async () => {
+    await bringWorldTo(world, game)
+    await writeFile(join(lent(), 'region', 'r.0.0.mca'), 'played')
+    renameFolder.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EPERM' }))
+    await bringWorldHome(world)
+    expect(await isFolder(world)).toBe(true)
+    expect(await readFile(join(world, 'region', 'r.0.0.mca'), 'utf8')).toBe('played')
+    expect(await readdir(join(game, 'saves'))).toEqual([])
+  })
 
   it('gives the game the real folder, and takes back what was played there', async () => {
     await bringWorldTo(world, game)

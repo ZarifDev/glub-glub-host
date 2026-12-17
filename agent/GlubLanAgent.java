@@ -125,7 +125,7 @@ public class GlubLanAgent {
         break;
       }
     }
-    if (simulation != null) attempt(() -> onServerThread(() -> updateSimulation(server, simulation, true)));
+    if (simulation != null) attempt(() -> onServerThread(this::restoreSimulation));
     releaseView();
   }
 
@@ -156,11 +156,6 @@ public class GlubLanAgent {
     for (String[] words = commands.poll(); words != null; words = commands.poll()) {
       String[] command = words;
       attempt(() -> onServerThread(() -> run(command)));
-    }
-    LanSimulation active = simulation;
-    if (active != null && active.requestSample()) {
-      Object world = server;
-      ((Executor) world).execute(() -> attempt(() -> updateSimulation(world, active, false)));
     }
     LanLoad monitor = load;
     String report = loadReport;
@@ -204,23 +199,31 @@ public class GlubLanAgent {
       float tick = (Float) call(world, "m_129903_");
       Object players = call(world, "m_6846_");
       boolean busy = monitor.underPressure(now, wait, tick);
-      loadReport = "load\t" + tick + "\t" + wait + "\t" + busy + "\t" + call(players, "m_11312_") + "\t" + call(players, "m_184213_")
-          + "\t" + monitor.recentPeakMillis() + "\t" + monitor.hasTickSpike();
+      int distance = (Integer) call(players, "m_184213_");
+      long peak = monitor.recentPeakMillis();
+      loadReport = "load\t" + tick + "\t" + wait + "\t" + busy + "\t" + call(players, "m_11312_") + "\t" + distance
+          + "\t" + peak + "\t" + LanLoad.hasTickSpike(peak);
+      if (simulation != null) updateSimulation(players, distance, tick, busy || monitor.shouldPauseTerrain(peak));
     } finally {
       monitor.sampled(System.nanoTime());
     }
   }
 
-  private void updateSimulation(Object world, LanSimulation active, boolean restoring) throws Exception {
-    if (world != server || simulation != active || current != socket || (isClosed && !restoring)) return;
-    // Stop adapting if a mod or the host changed the simulation distance.
-    Object players = call(world, "m_6846_");
+  private void restoreSimulation() throws Exception {
+    LanSimulation active = simulation;
+    if (active == null || current != socket || server == null) return;
+    Object players = call(server, "m_6846_");
     int distance = (Integer) call(players, "m_184213_");
-    if (!active.ownsDistance(distance)) return;
-    boolean protect = restoring || combat.active((Iterable<?>) call(players, "m_11314_"));
-    int next = protect ? active.protectCombat() : active.sample((Float) call(world, "m_129903_"), (Integer) call(players, "m_11309_"));
+    if (active.ownsDistance(distance) && distance != active.configured) call(players, "m_184211_", active.configured);
+  }
+
+  private void updateSimulation(Object players, int distance, float tick, boolean busy) throws Exception {
+    LanSimulation active = simulation;
+    if (active == null || !active.ownsDistance(distance)) return;
+    // Do not expand the simulated area during a cast, a collection or a slow server queue.
+    boolean hold = (busy && tick <= LanLoad.TICK_BUDGET_MS) || combat.active((Iterable<?>) call(players, "m_11314_"));
+    int next = hold ? active.holdDistance() : active.sample(tick, (Integer) call(players, "m_11309_"));
     if (next != distance) call(players, "m_184211_", next);
-    active.sampled();
   }
 
   /** Minecraft runs an open world on a thread of this name. */
