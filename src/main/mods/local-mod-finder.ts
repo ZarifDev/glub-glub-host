@@ -2,8 +2,10 @@ import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ModFile } from '../../shared/contract'
+import { INSTANCE_GAME_FOLDERS, listFolders, MINECRAFT_FOLDER } from '../launcher/game-folders'
+import { readLauncherProfiles } from '../launcher/official-profiles'
 import { hashFile } from '../setup/download-file'
-import { isMissingFileError, readJsonIfExists } from '../storage/stored-file'
+import { isMissingFileError } from '../storage/stored-file'
 import { MODS_FOLDER } from './pack-folders'
 import { findInstancesFolder } from './prism-instance'
 import { findCurseForgeInstances } from './curseforge-instance'
@@ -11,37 +13,10 @@ import { findCurseForgeInstances } from './curseforge-instance'
 /** Path of a jar already on this PC with exactly the bytes the list asks for. */
 export type FindLocalMod = (file: ModFile) => Promise<string | undefined>
 
-// Prism keeps the game in `minecraft` or `.minecraft` inside each instance.
-export const INSTANCE_GAME_FOLDERS = ['minecraft', '.minecraft']
-
-async function listFolders(parent: string): Promise<string[]> {
-  try {
-    return (await readdir(parent, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => join(parent, entry.name))
-  } catch (error) {
-    if (isMissingFileError(error)) return []
-    throw error
-  }
-}
-
-interface LauncherProfiles {
-  profiles?: Record<string, { gameDir?: unknown }>
-}
-
-/** Game folders the player pointed an installation at, as the official launcher and those like it record them. */
-async function listProfileGameDirs(minecraftDir: string): Promise<string[]> {
-  try {
-    const saved = await readJsonIfExists<LauncherProfiles>(join(minecraftDir, 'launcher_profiles.json'))
-    return Object.values(saved?.profiles ?? {}).flatMap(({ gameDir }) => (typeof gameDir === 'string' ? [gameDir] : []))
-  } catch (error) {
-    console.warn('Perfis do launcher não lidos', error)
-    return []
-  }
-}
-
 /** The mods folders of the launchers players usually play packs with, in their default places. */
 export async function listLauncherModFolders(): Promise<string[]> {
   const appData = process.env['APPDATA'] ?? join(homedir(), 'AppData', 'Roaming')
-  const minecraftDir = join(appData, '.minecraft')
+  const minecraftDir = join(appData, MINECRAFT_FOLDER)
   const prismDir = join(appData, 'PrismLauncher')
   const movedPrism = await findInstancesFolder(prismDir)
   const movedCurseForge = await findCurseForgeInstances(join(appData, 'CurseForge'))
@@ -63,7 +38,7 @@ export async function listLauncherModFolders(): Promise<string[]> {
     ...nested.flatMap((instance) => INSTANCE_GAME_FOLDERS.map((folder) => join(instance, folder))),
     ...flat,
     ...gdLauncher,
-    ...(await listProfileGameDirs(minecraftDir))
+    ...(await readLauncherProfiles(minecraftDir)).flatMap(({ gameDir }) => gameDir ? [gameDir] : [])
   ]
   return [...new Set(gameDirs.map((gameDir) => join(gameDir, MODS_FOLDER)))]
 }

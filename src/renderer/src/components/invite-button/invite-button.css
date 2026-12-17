@@ -8,3 +8,8 @@
 .invite-action > .error-message {
   flex: 1;
 }
+
+.invite-copy {
+  position: relative;
+  flex: none;
+}

@@ -17,13 +17,14 @@ const groupKey = ({ owner, name }: WorldRepo): string => `${owner}/${name}`.toLo
 
 export function summarizeGroupActivity(announcements: AnnouncedGroup[]): GroupActivity[] {
   const activityByGroup = new Map<string, GroupActivity>()
-  for (const { repo, activity, loginsInGame = [] } of announcements) {
+  for (const { repo, activity, login, loginsInGame = [] } of announcements) {
     if (!activity && loginsInGame.length === 0) continue
     const key = groupKey(repo)
     const previous = activityByGroup.get(key)
     activityByGroup.set(key, {
       repo,
       activity: activity ?? previous?.activity,
+      hostLogin: activity ? login : previous?.hostLogin,
       loginsInGame: [...new Set([...(previous?.loginsInGame ?? []), ...loginsInGame])]
     })
   }

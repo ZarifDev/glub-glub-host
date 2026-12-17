@@ -30,9 +30,23 @@ describe('switching servers', () => {
     })
 
     const host = { login: 'bia', playerName: 'Bia', radminIp: '26.1.2.3', acceptsClose: true, hasUnsentWorld: false, heartbeatAt: '' }
-    controller.rememberRemoteActivity(first.group, host)
+    controller.observeRemoteActivity(first.group)({
+      lock: { ...host, tunnel: { host: '127.0.0.1', port: 25566, key: 'bridge-key' } },
+      players: ['Bia'], isReachable: true, isStarting: false
+    })
+    const staleObservation = controller.observeRemoteActivity(first.group)
     controller.attach(first)
-    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({ isLookingForHost: true, lastKnownCloseAction: 'close' })
+    controller.attach(second)
+    const publicationsBeforeStaleObservation = publishStatus.mock.calls.length
+    staleObservation()
+    expect(publishStatus).toHaveBeenCalledTimes(publicationsBeforeStaleObservation)
+
+    controller.attach(first)
+    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({
+      phase: 'remote-host', isLookingForHost: true, lastKnownCloseAction: 'close', host, players: ['Bia']
+    })
+    expect(publishStatus.mock.lastCall?.[0].host?.tunnel).toBeUndefined()
+    expect(controller.isRemoteHostPresent).toBe(false)
     publishers?.publishStatus({
       ...IDLE_SESSION_STATUS,
       phase: 'remote-host',
@@ -48,6 +62,7 @@ describe('switching servers', () => {
     const firstRepo = { owner: first.group.owner, name: first.group.name }
     expect(publishStatus.mock.lastCall?.[0]).toMatchObject({
       repo: firstRepo,
+      phase: 'remote-host',
       isLookingForHost: true,
       lastKnownAvailability: 'open',
       lastKnownCloseAction: 'close',
@@ -63,5 +78,36 @@ describe('switching servers', () => {
     })
     publishers?.publishStatus(IDLE_SESSION_STATUS)
     expect(publishStatus.mock.lastCall?.[0].isHostStatusUnavailable).toBeUndefined()
+  })
+
+  it('keeps a local error visible after switching away and finding no remote host', () => {
+    const account = { login: 'ana', avatarUrl: '' }
+    const profile = { ...EMPTY_PROFILE, account }
+    const membership = (name: string): Membership => ({
+      profile, account,
+      credentials: { token: 'token', onUnauthorized: vi.fn() },
+      group: { owner: 'ana', name, radminNetwork: 'rede', radminPassword: '' }
+    })
+    const publishStatus = vi.fn<(status: SessionStatus) => void>()
+    let publishers: SessionPublishers | undefined
+    const controller = new SessionController({
+      availability: { read: vi.fn(async () => undefined), save: vi.fn(async () => undefined) },
+      publishStatus,
+      publishSyncStatus: vi.fn(),
+      createSession: (_membership, current) => {
+        publishers = current
+        return { isBusy: false, open: vi.fn(), close: vi.fn() } as unknown as PlaySession
+      }
+    })
+    const first = membership('mundo')
+    const error = { ...IDLE_SESSION_STATUS, phase: 'error', message: 'Pasta ausente', recovery: 'choose-minecraft-folder' } as const
+    controller.attach(first)
+    publishers?.publishStatus(error)
+    controller.attach(membership('casa'))
+    controller.observeRemoteActivity(first.group)()
+    controller.attach(first)
+    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({ ...error, isLookingForHost: true })
+    publishers?.publishStatus(IDLE_SESSION_STATUS)
+    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({ ...error, isLookingForHost: false })
   })
 })

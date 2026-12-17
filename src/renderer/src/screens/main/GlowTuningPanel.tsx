@@ -14,7 +14,6 @@ import { useCopy } from '../../hooks/use-copy'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { GlowNumberField } from './GlowNumberField'
 import { readGlowClipboard, writeGlowClipboard } from './use-glow-profiles'
-import './glow-tuning.css'
 
 const FACTOR = { unit: '×', scale: 0.01, step: 0.05, min: 0 }
 const ANGLE = { unit: '°', scale: 1, step: 1 }

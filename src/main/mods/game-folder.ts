@@ -1,9 +1,7 @@
 import { basename, dirname, join } from 'node:path'
+import { INSTANCE_GAME_FOLDERS } from '../launcher/game-folders'
 import { pathExists } from '../storage/stored-file'
 import { MODS_FOLDER } from './pack-folders'
-
-// Launchers such as Prism keep the game one level inside the instance folder.
-const INSTANCE_GAME_FOLDERS = ['minecraft', '.minecraft']
 
 /** Accepts the game folder, its mods folder or a launcher's instance folder. */
 export async function findGameFolder(picked: string): Promise<string> {

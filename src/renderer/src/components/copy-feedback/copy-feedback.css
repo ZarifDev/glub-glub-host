@@ -1,0 +1,39 @@
+.copy-feedback {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% + var(--space-sm));
+  inset-inline-start: 50%;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--success);
+  color: var(--text-on-accent);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, var(--space-sm)) scale(var(--scale-tooltip-hidden));
+  transform-origin: center bottom;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.copy-feedback[data-placement='after'] {
+  inset-block: 50% auto;
+  inset-inline-start: calc(100% + var(--space-sm));
+  transform: translate(calc(-1 * var(--space-md)), -50%) scale(var(--scale-tooltip-hidden));
+  transform-origin: left center;
+}
+
+.copy-feedback[data-visible] {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-base) var(--ease-morph);
+}
+
+.copy-feedback[data-placement='after'][data-visible] {
+  transform: translate(0, -50%) scale(1);
+}

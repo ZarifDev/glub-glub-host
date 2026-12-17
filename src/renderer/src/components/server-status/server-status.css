@@ -194,11 +194,14 @@
 
 .server-hero-heading {
   min-width: 0;
+  margin-block-start: calc(-1 * var(--space-xs));
 }
 
 .server-hero .screen-title {
-  block-size: var(--size-action-min);
-  line-height: var(--size-action-min);
+  overflow: hidden;
+  line-height: var(--line-height-hero-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .server-hero-status {
@@ -214,7 +217,7 @@
   width: var(--size-server-hero-icon);
   height: var(--size-server-hero-icon);
   box-shadow: none;
-  transition: color var(--duration-server-icon-morph) var(--ease-standard);
+  transition: color var(--duration-icon-morph) var(--ease-standard);
 }
 
 .server-hero[data-appearance='neutral'] .server-hero-icon[data-asleep] {
@@ -237,12 +240,9 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .server-hero-icon > svg {
-    transition: opacity var(--duration-server-icon-morph) var(--ease-standard);
-  }
-
   .server-hero-icon[data-asleep] > svg {
     opacity: 0;
+    transition: opacity var(--duration-fast) var(--ease-standard) var(--duration-icon-morph);
   }
 
   .server-hero-asleep-animation {
@@ -252,7 +252,7 @@
     background: currentColor;
     mask: url('./server-asleep-animated.svg') center / contain no-repeat;
     scale: var(--scale-server-asleep);
-    animation: server-asleep-enter var(--duration-server-icon-morph) var(--ease-standard) both;
+    animation: server-asleep-enter var(--duration-fast) var(--ease-standard) var(--duration-icon-morph) both;
   }
 }
 
@@ -282,16 +282,21 @@
   color: var(--danger);
 }
 
-.server-hero-recovery {
+.server-hero-footer {
   display: flex;
-  inline-size: fit-content;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: end;
+  gap: var(--space-sm);
+  min-inline-size: 0;
+}
+
+.server-hero-recovery {
   max-inline-size: 100%;
-  margin-block-start: var(--space-md);
 }
 
 .server-hero-metadata {
   display: flex;
-  align-self: end;
   gap: var(--space-md);
   font-size: var(--font-size-caption);
   white-space: nowrap;

@@ -8,7 +8,7 @@ const minecraftDir = join(appData, '.minecraft')
 function environment(files: Record<string, string>, directories: string[]): SavesDirEnvironment {
   return {
     appData,
-    readText: async (path) => files[path],
+    readProfilesFile: async (path) => files[path] === undefined ? undefined : JSON.parse(files[path]),
     isDirectory: async (path) => directories.includes(path)
   }
 }
@@ -40,6 +40,19 @@ describe('detectSavesDir', () => {
   it('survives an unreadable profiles file', async () => {
     const env = environment({ [join(minecraftDir, 'launcher_profiles.json')]: '{' }, [minecraftDir])
     expect(await detectSavesDir(env)).toBe(join(minecraftDir, 'saves'))
+  })
+
+  it('uses a valid Store profile alongside malformed profile entries', async () => {
+    const modded = join('D:', 'Jogos', 'mod')
+    const env = environment({
+      [join(minecraftDir, 'launcher_profiles.json')]: JSON.stringify({
+        profiles: { empty: null, invalid: { gameDir: 123, lastUsed: true } }
+      }),
+      [join(minecraftDir, 'launcher_profiles_microsoft_store.json')]: JSON.stringify({
+        profiles: { recent: { gameDir: modded, lastUsed: '2026-05-01T00:00:00.000Z' } }
+      })
+    }, [minecraftDir, modded])
+    expect(await detectSavesDir(env)).toBe(join(modded, 'saves'))
   })
 })
 

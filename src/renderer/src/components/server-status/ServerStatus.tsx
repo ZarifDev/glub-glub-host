@@ -61,30 +61,33 @@ export function ServerStatus({ status, sync, title, actionError, recovery, glowP
         <p className="server-hero-feedback" role="status" aria-atomic="true" title={view.feedback}>
           <span className="motion-reveal" key={status.phase + ':' + view.appearance + ':' + view.tone}>{view.feedback}</span>
         </p>
-        {recovery && (
-          <div className="server-hero-recovery motion-reveal">
-            <Button
-              size="compact"
-              variant="secondary"
-              label={RECOVERY_LABELS[recovery.action]}
-              icon={RECOVERY_ICONS[recovery.action]}
-              isBusy={recovery.isBusy}
-              onClick={recovery.onClick}
-            />
-          </div>
-        )}
       </div>
       <div className="server-hero-status" aria-hidden="true">
         <ProgressRing isActive={!view.isStopped && view.showsProgress} fraction={view.fraction}>
           <ServerHeroIcon icon={view.icon} cutout={view.cutout} tone={view.tone} isAsleep={view.isStopped} isSpinning={view.isSpinning} />
         </ProgressRing>
       </div>
-      {view.players !== undefined && (
-        <div className="server-hero-metadata motion-reveal">
-          <span title="Jogadores online">
-            <FontAwesomeIcon icon={faUser} aria-label="Jogadores online" /> {view.players}
-          </span>
-          {view.startedAt && <span title="Horário de abertura"><FontAwesomeIcon icon={faClock} aria-label="Aberto às" /> {view.startedAt}</span>}
+      {(recovery || view.players !== undefined) && (
+        <div className="server-hero-footer">
+          {view.players !== undefined && (
+            <div className="server-hero-metadata motion-reveal">
+              <span title="Jogadores online">
+                <FontAwesomeIcon icon={faUser} aria-label="Jogadores online" /> {view.players}
+              </span>
+              {view.startedAt && <span title="Horário de abertura"><FontAwesomeIcon icon={faClock} aria-label="Aberto às" /> {view.startedAt}</span>}
+            </div>
+          )}
+          {recovery && (
+            <div className="server-hero-recovery motion-reveal">
+              <Button
+                size="compact"
+                label={RECOVERY_LABELS[recovery.action]}
+                icon={RECOVERY_ICONS[recovery.action]}
+                isBusy={recovery.isBusy}
+                onClick={recovery.onClick}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

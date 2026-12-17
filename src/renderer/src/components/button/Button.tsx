@@ -1,39 +1,43 @@
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { Spinner } from '../spinner/Spinner'
+import { faSpinner } from '@fortawesome/free-solid-svg-icons'
+import { MorphIcon } from '../morph-icon/MorphIcon'
 import { skipMouseFocus } from './skip-mouse-focus'
 import './button.css'
 
-type ButtonVariant = 'primary' | 'success' | 'secondary' | 'neutral-secondary' | 'success-secondary' | 'danger' | 'danger-secondary'
+type ButtonVariant = 'primary' | 'surface' | 'success' | 'secondary' | 'neutral-secondary' | 'success-secondary' | 'danger' | 'danger-secondary'
 
 interface ButtonProps {
   label: string
   icon?: IconDefinition
+  iconUrl?: string
   variant?: ButtonVariant
   size?: 'compact' | 'prominent'
   isBusy?: boolean
   isDisabled?: boolean
   isSubmit?: boolean
+  isPressed?: boolean
   onClick?: () => void
 }
 
-export function Button({ label, icon, variant = 'primary', size, isBusy, isDisabled, isSubmit, onClick }: ButtonProps) {
+export function Button({ label, icon, iconUrl, variant = 'primary', size, isBusy, isDisabled, isSubmit, isPressed, onClick }: ButtonProps) {
+  const showImage = !isBusy && Boolean(iconUrl)
+  const hasIcon = Boolean(isBusy || icon || iconUrl)
   return (
     <button
       className="button"
       data-variant={variant}
       data-size={size}
       data-busy={isBusy || undefined}
+      aria-pressed={isPressed}
       type={isSubmit ? 'submit' : 'button'}
       disabled={isDisabled || isBusy}
       onMouseDown={skipMouseFocus}
       onClick={onClick}
     >
-      {(isBusy || icon) && (
-        <span className="button-icon motion-reveal" key={isBusy ? 'pending' : icon?.iconName} aria-hidden="true">
-          {isBusy ? <Spinner /> : icon && <FontAwesomeIcon icon={icon} />}
-        </span>
-      )}
+      <span className="button-icon" data-image={showImage || undefined} data-empty={!hasIcon || undefined} aria-hidden="true">
+        <MorphIcon icon={isBusy ? faSpinner : icon} isSpinning={isBusy} />
+        {showImage && <img className="button-icon-image motion-reveal" key={iconUrl} src={iconUrl} alt="" />}
+      </span>
       <span className="button-label">{label}</span>
     </button>
   )

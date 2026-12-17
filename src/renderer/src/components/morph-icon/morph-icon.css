@@ -1,0 +1,8 @@
+.morph-icon {
+  display: inline-block;
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+  transform-origin: center;
+  vertical-align: middle;
+}

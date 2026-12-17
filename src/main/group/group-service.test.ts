@@ -48,7 +48,7 @@ function setUp(groups: Group[]) {
     loadCredentials: async () => CREDENTIALS,
     isSessionActive: () => false,
     isGroupInUse,
-    rememberRemoteActivity: vi.fn(),
+    observeRemoteActivity: vi.fn(() => vi.fn()),
     hasUnsentWorld,
     publishModUpload,
     publishJoinState: vi.fn()
@@ -70,7 +70,7 @@ describe('group activity', () => {
     }
     const client = GitHubClient.forRepo(other, CREDENTIALS)
     const lease = new HostLease({ client, login: 'dono', isServing: async () => false })
-    vi.spyOn(lease, 'findRemoteHost')
+    const findRemoteHost = vi.spyOn(lease, 'findRemoteHost')
       .mockResolvedValueOnce(lock)
       .mockResolvedValueOnce(lock)
       .mockResolvedValueOnce({ ...lock, radminIp: NO_SERVER_ADDRESS })
@@ -78,7 +78,8 @@ describe('group activity', () => {
     vi.mocked(createGroupLease).mockReturnValue(lease)
     vi.mocked(fetchOnlinePlayers).mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('timeout'))
 
-    await expect(service.getGroupActivity(other)).resolves.toBe('open')
+    await expect(Promise.all([service.getGroupActivity(other), service.getGroupActivity(other)])).resolves.toEqual(['open', 'open'])
+    expect(findRemoteHost).toHaveBeenCalledOnce()
     await expect(service.getGroupActivity(other)).resolves.toBe('unreachable')
     await expect(service.getGroupActivity(other)).resolves.toBe('transferring')
     await expect(service.getGroupActivity(other)).resolves.toBe('closed')

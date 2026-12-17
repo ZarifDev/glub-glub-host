@@ -46,39 +46,44 @@
 }
 
 .server-item-status {
+  --server-status-ring-width: var(--size-outline);
   flex: none;
   width: var(--size-status-dot);
   height: var(--size-status-dot);
   border-radius: var(--radius-pill);
-  transition: background-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-  box-shadow: inset 0 0 0 var(--size-outline) var(--surface-action-primary);
+  box-shadow: inset 0 0 0 var(--server-status-ring-width) var(--server-status-color, var(--surface-action-primary));
+  transition: box-shadow var(--duration-icon-morph) var(--ease-standard);
 }
 
 .server-item-active .server-item-status {
-  background: var(--surface-action-primary);
-}
-
-.server-item-status[data-activity]:not([data-activity='closed']) {
-  box-shadow: none;
+  --server-status-ring-width: calc(var(--size-status-dot) / 2);
 }
 
 .server-item-status[data-activity='open'] {
-  background: var(--online);
+  --server-status-color: var(--online);
 }
 
 .server-item-status[data-activity='unreachable'] {
-  background: var(--warning);
+  --server-status-color: var(--warning);
 }
 
 .server-item-status[data-activity='starting'],
+.server-item-status[data-activity='looking'],
+.server-item-status[data-activity='backup'],
 .server-item-status[data-activity='transferring'] {
-  background: var(--accent);
-  animation: server-activity-pulse var(--duration-indeterminate) ease-in-out infinite;
+  --server-status-color: var(--accent);
 }
 
+.server-item-status[data-activity='error'],
 .server-item-status[data-activity='stopping'] {
-  background: var(--danger);
-  animation: server-activity-pulse var(--duration-indeterminate) ease-in-out infinite;
+  --server-status-color: var(--danger);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .server-item-status:is([data-activity='starting'], [data-activity='looking'], [data-activity='backup'],
+    [data-activity='transferring'], [data-activity='stopping']) {
+    animation: server-activity-pulse var(--duration-indeterminate) var(--ease-standard) infinite;
+  }
 }
 
 @keyframes server-activity-pulse {

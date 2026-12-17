@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { readJsonIfExists, writeJsonAtomic } from '../storage/stored-file'
-import { LAUNCHER_PROFILE_FILES } from '../world/saves-dir'
+import { LAUNCHER_PROFILE_FILES } from '../launcher/official-profiles'
 
 export interface GameProfile {
   key: string

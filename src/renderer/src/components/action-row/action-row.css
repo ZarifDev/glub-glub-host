@@ -22,4 +22,9 @@
 .action-row-trailing {
   flex: none;
   font-size: var(--size-icon-sm);
+  transition: display var(--duration-icon-morph) allow-discrete;
+}
+
+.action-row-trailing[data-empty] {
+  display: none;
 }

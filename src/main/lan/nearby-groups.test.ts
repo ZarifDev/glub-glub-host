@@ -9,11 +9,11 @@ describe('summarizeGroupActivity', () => {
     const second = repo('outro', 'casa')
     const member = { radminNetwork: 'rede', playerName: 'Bia', isOwner: false }
     expect(summarizeGroupActivity([
-      { ...member, repo: first, activity: 'open', loginsInGame: ['bia'] },
+      { ...member, repo: first, login: 'bia', activity: 'open', loginsInGame: ['bia'] },
       { ...member, repo: first },
       { ...member, repo: second, activity: 'starting' }
     ])).toEqual([
-      { repo: first, activity: 'open', loginsInGame: ['bia'] },
+      { repo: first, activity: 'open', hostLogin: 'bia', loginsInGame: ['bia'] },
       { repo: second, activity: 'starting', loginsInGame: [] }
     ])
   })

@@ -1,5 +1,7 @@
 import type { LocalProfile, WorldRepo } from './contract'
 
+export const repoKey = ({ owner, name }: WorldRepo): string => `${owner}/${name}`.toLowerCase()
+
 export const isSameRepo = (repo: WorldRepo, other: WorldRepo): boolean =>
   repo.owner.toLowerCase() === other.owner.toLowerCase() && repo.name.toLowerCase() === other.name.toLowerCase()
 

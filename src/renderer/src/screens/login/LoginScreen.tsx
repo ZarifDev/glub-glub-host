@@ -1,9 +1,10 @@
 import { faArrowUpRightFromSquare, faCheck, faCopy } from '@fortawesome/free-solid-svg-icons'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useEffect } from 'react'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
 import { skipMouseFocus } from '../../components/button/skip-mouse-focus'
+import { CopyFeedback } from '../../components/copy-feedback/CopyFeedback'
+import { MorphIcon } from '../../components/morph-icon/MorphIcon'
 import { StepScreen } from '../../components/step-screen/StepScreen'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { useCopy } from '../../hooks/use-copy'
@@ -47,13 +48,15 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: () => void }) {
         </>
       }
     >
-      <button className="login-code" type="button" aria-label="Copiar código" onMouseDown={skipMouseFocus} onClick={() => void copy(deviceLogin.userCode)}>
-        <span className="login-code-text">{deviceLogin.userCode}</span>
-        <FontAwesomeIcon className="login-code-icon" icon={isCopied ? faCheck : faCopy} data-copied={isCopied || undefined} />
-        <span className="login-code-tooltip" role="status" data-visible={isCopied || undefined}>
-          Copiado
-        </span>
-      </button>
+      <div className="login-code-control">
+        <button className="login-code" type="button" aria-label="Copiar código" onMouseDown={skipMouseFocus} onClick={() => void copy(deviceLogin.userCode)}>
+          <span className="login-code-text">{deviceLogin.userCode}</span>
+          <span className="login-code-icon" data-copied={isCopied || undefined}>
+            <MorphIcon icon={isCopied ? faCheck : faCopy} />
+          </span>
+        </button>
+        <CopyFeedback isCopied={isCopied} placement="after" />
+      </div>
     </StepScreen>
   )
 }

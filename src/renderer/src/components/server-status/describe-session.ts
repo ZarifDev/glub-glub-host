@@ -34,9 +34,12 @@ export function describeSession(status: SessionStatus): SessionView {
         status.lastKnownAvailability === 'closed' ? 'Último estado: parado' : undefined
       return { icon: faTriangleExclamation, tone: 'warning', title: 'Consulta indisponível', detail }
     }
-    if (status.lastKnownAvailability === 'open') return { icon: faServer, tone: 'success', title: 'Servidor aberto' }
-    const title = status.lastKnownAvailability === 'closed' ? STOPPED_TITLE : 'Servidor'
-    return { icon: faServer, tone: 'muted', title }
+    if (phase === 'remote-host') return describeRemoteHost(status)
+    if (phase !== 'error') {
+      if (status.lastKnownAvailability === 'open') return { icon: faServer, tone: 'success', title: 'Servidor aberto' }
+      if (status.lastKnownAvailability === 'closed') return { icon: faServer, tone: 'muted', title: STOPPED_TITLE }
+      return { icon: faSpinner, tone: 'accent', title: 'Buscando servidor', isSpinning: true }
+    }
   }
   switch (phase) {
     case 'idle':
@@ -64,10 +67,10 @@ function describeRemoteHost(status: SessionStatus): SessionView {
   const { host, players } = status
   const hostName = host?.playerName ?? 'outro jogador'
   const activity = describeRemoteActivity(status)
-  if (activity === 'transferring') return { icon: faCloudArrowUp, tone: 'accent', title: 'Enviando', detail: `${hostName} está enviando o mundo` }
+  if (activity === 'transferring') return { icon: faCloudArrowUp, tone: 'accent', title: 'Enviando', detail: host && `${hostName} está enviando o mundo` }
   if (activity === 'stopping') return { icon: faSpinner, tone: 'danger', title: 'Parando', isSpinning: true }
   if (activity === 'starting') return { icon: faSpinner, tone: 'accent', title: 'Abrindo servidor', detail: `${hostName} está abrindo o servidor`, isSpinning: true }
-  const serverOf = `Servidor de ${hostName}`
+  const serverOf = host ? `Servidor de ${hostName}` : undefined
   const address = host?.radminIp
   if (activity === 'unreachable') {
     return { icon: faTriangleExclamation, tone: 'warning', title: 'Sem resposta', detail: serverOf, address }

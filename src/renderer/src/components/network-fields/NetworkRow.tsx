@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { KeyboardEvent } from 'react'
 import { useCopy } from '../../hooks/use-copy'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
+import { MorphIcon } from '../morph-icon/MorphIcon'
 
 interface NetworkRowProps {
   label: string
@@ -71,7 +72,7 @@ interface RowActionProps {
 function RowAction({ icon, label, isCopied, isDestructive, isDisabled, onClick }: RowActionProps) {
   return (
     <button className={`network-row-action${isDestructive ? ' tone-danger' : ''}`} type="button" aria-label={label} title={label} disabled={isDisabled} data-copied={isCopied || undefined} onMouseDown={skipMouseFocus} onClick={onClick}>
-      <FontAwesomeIcon icon={icon} />
+      <MorphIcon icon={icon} />
     </button>
   )
 }

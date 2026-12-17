@@ -31,3 +31,12 @@
 .icon-button[data-variant='prominent']:hover:not(:disabled) {
   background: var(--accent-hover);
 }
+
+.icon-button[data-variant='surface'] {
+  background: var(--surface-action-primary);
+  color: var(--text-primary);
+}
+
+.icon-button[data-variant='surface']:hover:not(:disabled) {
+  background: linear-gradient(var(--surface-hover), var(--surface-hover)), var(--surface-action-primary);
+}

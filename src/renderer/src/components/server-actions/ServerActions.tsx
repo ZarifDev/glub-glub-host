@@ -1,9 +1,9 @@
-import { faBan, faBox, faChevronDown, faNetworkWired, faPowerOff, faStop } from '@fortawesome/free-solid-svg-icons'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faBan, faNetworkWired, faStop } from '@fortawesome/free-solid-svg-icons'
 import type { HostingMode, SessionStatus, SyncStatus } from '../../../../shared/contract'
 import { describeRemoteActivity, isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { Button } from '../button/Button'
 import { describeLocalTransfer } from '../server-status/local-transfer'
+import { ServerLaunchAction } from './ServerLaunchAction'
 import './server-actions.css'
 
 interface ServerActionsProps {
@@ -13,6 +13,7 @@ interface ServerActionsProps {
   isPlayBusy: boolean
   isStopBusy: boolean
   isCancelBusy: boolean
+  isSimulating: boolean
   onPlay: (mode: HostingMode) => void
   onStop: () => void
   onCancelTransfer: () => void
@@ -20,21 +21,11 @@ interface ServerActionsProps {
   onClose: () => void
 }
 
-export function ServerActions({ status, sync, isPlayBlocked, isPlayBusy, isStopBusy, isCancelBusy, onPlay, onStop, onCancelTransfer, canClose, onClose }: ServerActionsProps) {
+export function ServerActions({ status, sync, isPlayBlocked, isPlayBusy, isStopBusy, isCancelBusy, isSimulating, onPlay, onStop, onCancelTransfer, canClose, onClose }: ServerActionsProps) {
   const isLooking = isHostStatusPending(status)
   const isRemote = status.phase === 'remote-host' || (isLooking && status.lastKnownAvailability === 'open')
   const transfer = describeLocalTransfer(status, sync)
   const showsSessionActions = isRemote || isActivePhase(status.phase) || Boolean(transfer)
-
-  if (!showsSessionActions) {
-    const isDisabled = isLooking || isPlayBusy || isPlayBlocked
-    return (
-      <div className="server-actions motion-reveal" key="start">
-        <Button size="prominent" label="Ligar Servidor" icon={faPowerOff} variant="success" isDisabled={isDisabled} onClick={() => onPlay('server')} />
-        <Button size="prominent" label="Abrir LAN" icon={faNetworkWired} variant="success-secondary" isDisabled={isDisabled} onClick={() => onPlay('lan')} />
-      </div>
-    )
-  }
 
   const remoteActivity = describeRemoteActivity(status)
   const canCloseRemote = Boolean(status.host?.radminIp && status.host.acceptsClose)
@@ -47,18 +38,19 @@ export function ServerActions({ status, sync, isPlayBlocked, isPlayBusy, isStopB
   else if (isClosing) stopLabel = 'Parando'
   else if (isPreparing) stopLabel = 'Cancelar abertura'
   const canStop = isRemote ? canClose && canCloseRemote && !isLooking && !isPlayBusy : ['checking', 'starting', 'hosting'].includes(status.phase)
+  const canOpenLauncher = !isSimulating && !isLooking && !transfer && !isClosing &&
+    (status.phase === 'hosting' || (isRemote && remoteActivity === 'open'))
+  const isPlayDisabled = isLooking || isPlayBusy || isPlayBlocked
+  const start = showsSessionActions ? undefined : { isDisabled: isPlayDisabled, onClick: () => onPlay('server') }
+  const sessionAction = transfer
+    ? { label: transfer.cancelLabel, icon: faBan, isBusy: isCancelBusy, onClick: onCancelTransfer }
+    : { label: stopLabel, icon: faStop, isDisabled: !canStop, isBusy: isStopBusy || isClosing, onClick: isRemote ? onClose : onStop }
+  const lanAction = { label: 'Abrir LAN', icon: faNetworkWired, isDisabled: isPlayDisabled, onClick: () => onPlay('lan') }
 
   return (
     <div className="server-actions">
-      <div className="server-actions-launcher" title="Abertura pelo launcher ainda indisponível">
-        <Button size="prominent" label="Abrir no launcher" icon={faBox} isDisabled />
-        <span aria-hidden="true"><FontAwesomeIcon icon={faChevronDown} /></span>
-      </div>
-      {transfer ? (
-        <Button size="prominent" label={transfer.cancelLabel} icon={faBan} variant="danger-secondary" isBusy={isCancelBusy} onClick={onCancelTransfer} />
-      ) : (
-        <Button size="prominent" label={stopLabel} icon={faStop} variant="danger-secondary" isDisabled={!canStop} isBusy={isStopBusy || isClosing} onClick={isRemote ? onClose : onStop} />
-      )}
+      <ServerLaunchAction canOpen={canOpenLauncher} start={start} />
+      <Button size="prominent" variant={showsSessionActions ? 'danger-secondary' : 'success-secondary'} {...(showsSessionActions ? sessionAction : lanAction)} />
     </div>
   )
 }

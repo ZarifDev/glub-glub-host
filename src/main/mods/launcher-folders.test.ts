@@ -23,10 +23,12 @@ describe('listLauncherModFolders', () => {
     ]
     for (const folder of instances) await mkdir(folder, { recursive: true })
     const custom = join(home, 'meu jogo')
+    const customStore = join(home, 'outro jogo')
     await writeFile(join(appData, '.minecraft', 'launcher_profiles.json'), JSON.stringify({ profiles: { x: { gameDir: custom } } }))
+    await writeFile(join(appData, '.minecraft', 'launcher_profiles_microsoft_store.json'), JSON.stringify({ profiles: { y: { gameDir: customStore } } }))
 
     const folders = await listLauncherModFolders()
-    for (const folder of [...instances.slice(0, 4), join(instances[4], 'minecraft'), custom]) expect(folders).toContain(join(folder, 'mods'))
+    for (const folder of [...instances.slice(0, 4), join(instances[4], 'minecraft'), custom, customStore]) expect(folders).toContain(join(folder, 'mods'))
     await rm(home, { recursive: true })
   })
 })

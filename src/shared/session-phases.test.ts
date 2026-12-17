@@ -14,7 +14,7 @@ describe('server activity', () => {
 
   it('keeps opening and stopping visible over simultaneous transfers', () => {
     expect(describeServerActivity({ phase: 'checking' }, 'up-to-date')).toBe('starting')
-    expect(describeServerActivity({ phase: 'downloading' }, 'downloading')).toBe('starting')
+    expect(describeServerActivity({ phase: 'downloading' }, 'downloading')).toBe('transferring')
     expect(describeServerActivity({ phase: 'starting' }, 'up-to-date')).toBe('starting')
     expect(describeServerActivity({ phase: 'stopping' }, 'uploading')).toBe('stopping')
     expect(describeServerActivity({ phase: 'remote-host', isHostStarting: true }, 'checking')).toBe('starting')
@@ -22,11 +22,13 @@ describe('server activity', () => {
 
   it('is closed when nothing runs or moves', () => {
     expect(describeServerActivity({ phase: 'idle' }, 'up-to-date')).toBe('closed')
-    expect(describeServerActivity({ phase: 'error' }, 'checking')).toBe('closed')
+    expect(describeServerActivity({ phase: 'error' }, 'checking')).toBe('error')
+    expect(describeServerActivity({ phase: 'saving', isBackingUp: true }, 'checking')).toBe('backup')
   })
 
   it('uses the saved availability only while looking for the host', () => {
     expect(describeServerActivity({ phase: 'idle', isLookingForHost: true, lastKnownAvailability: 'open' }, 'checking')).toBe('open')
+    expect(describeServerActivity({ phase: 'idle', isLookingForHost: true }, 'checking')).toBe('looking')
     expect(describeServerActivity({ phase: 'idle', lastKnownAvailability: 'open' }, 'up-to-date')).toBe('closed')
   })
 

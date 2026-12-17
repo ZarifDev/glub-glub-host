@@ -12,7 +12,7 @@ describe('describeSession', () => {
   it('shows the saved availability while looking for the host', () => {
     expect(describeWith({ isLookingForHost: true, lastKnownAvailability: 'open' })).toMatchObject({ title: 'Servidor aberto', tone: 'success' })
     expect(describeWith({ isLookingForHost: true, lastKnownAvailability: 'closed' })).toMatchObject({ title: 'Servidor parado', tone: 'muted' })
-    expect(describeWith({ isLookingForHost: true })).toMatchObject({ title: 'Servidor', tone: 'muted' })
+    expect(describeWith({ isLookingForHost: true })).toMatchObject({ title: 'Buscando servidor', tone: 'accent', isSpinning: true })
   })
 
   it('keeps the saved state without a spinner after a failed lookup', () => {
@@ -41,5 +41,11 @@ describe('describeSession', () => {
 
   it('mostra o encerramento que o anfitrião anuncia', () => {
     expect(describeWith({ phase: 'remote-host', host, advertisedActivity: 'stopping' })).toMatchObject({ title: 'Parando', tone: 'danger' })
+  })
+
+  it('shows the known host and closing phase while the new selection is confirmed', () => {
+    expect(describeWith({
+      phase: 'remote-host', host, isLookingForHost: true, lastKnownAvailability: 'open', advertisedActivity: 'stopping'
+    })).toMatchObject({ title: 'Parando', tone: 'danger' })
   })
 })

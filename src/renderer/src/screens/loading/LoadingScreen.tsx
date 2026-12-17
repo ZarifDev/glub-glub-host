@@ -1,7 +1,8 @@
+import { faSpinner } from '@fortawesome/free-solid-svg-icons'
 import { Button } from '../../components/button/Button'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
+import { MorphIcon } from '../../components/morph-icon/MorphIcon'
 import { Screen } from '../../components/screen/Screen'
-import { Spinner } from '../../components/spinner/Spinner'
 import './loading-screen.css'
 
 interface LoadingScreenProps {
@@ -22,7 +23,7 @@ export function LoadingScreen({ errorMessage, onRetry }: LoadingScreenProps) {
         )
       }
     >
-      {!errorMessage && <Spinner className="loading-screen-spinner tone-muted" />}
+      <MorphIcon className="loading-screen-spinner tone-muted" icon={errorMessage ? undefined : faSpinner} isSpinning={!errorMessage} />
     </Screen>
   )
 }

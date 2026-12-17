@@ -1,10 +1,9 @@
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
-import { faChevronRight } from '@fortawesome/free-solid-svg-icons'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faChevronRight, faSpinner } from '@fortawesome/free-solid-svg-icons'
 import type { ReactNode } from 'react'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { IconBadge, type Tone } from '../icon-badge/IconBadge'
-import { Spinner } from '../spinner/Spinner'
+import { MorphIcon } from '../morph-icon/MorphIcon'
 import './action-row.css'
 
 interface ActionRowProps {
@@ -30,11 +29,7 @@ export function ActionRow(props: ActionRowProps) {
       <span className={`action-row-label${tone === 'danger' ? ' tone-danger' : ''}`}>{label}</span>
       {detail && <span className="action-row-detail">{detail}</span>}
       {actionText && <span className="action-row-text">{actionText}</span>}
-      {isBusy ? (
-        <Spinner className="action-row-trailing tone-muted" />
-      ) : (
-        !actionText && <FontAwesomeIcon className="action-row-trailing tone-muted" icon={trailingIcon} />
-      )}
+      <MorphIcon className="action-row-trailing tone-muted" icon={isBusy ? faSpinner : actionText ? undefined : trailingIcon} isSpinning={isBusy} />
     </button>
   )
 }

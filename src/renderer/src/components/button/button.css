@@ -20,7 +20,30 @@
 }
 
 .button-icon {
+  display: grid;
   flex: none;
+  place-items: center;
+  transition: display var(--duration-icon-morph) allow-discrete;
+}
+
+.button-icon[data-empty] {
+  display: none;
+}
+
+.button-icon > * {
+  grid-area: 1 / 1;
+}
+
+.button-icon[data-image] > .morph-icon {
+  opacity: 0;
+}
+
+.button-icon-image {
+  --motion-travel: 0px;
+  display: block;
+  inline-size: var(--size-icon-md);
+  block-size: var(--size-icon-md);
+  object-fit: contain;
 }
 
 .button-label {
@@ -50,6 +73,15 @@
 .button[data-variant='primary'] {
   --button-fill: var(--accent);
   --button-hover: var(--accent-hover);
+}
+
+.button[data-variant='surface'] {
+  background: var(--surface-action-primary);
+  color: var(--text-primary);
+}
+
+.button[data-variant='surface']:hover:not(:disabled) {
+  background: linear-gradient(var(--surface-hover), var(--surface-hover)), var(--surface-action-primary);
 }
 
 .button[data-variant='success'] {

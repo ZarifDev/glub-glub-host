@@ -15,4 +15,16 @@ describe('state sent to the screens', () => {
 
     expect(seen).toEqual(['idle', 'hosting'])
   })
+
+  it('replays the last status of every server when opening a screen', () => {
+    type Update = { repo: string; phase: string }
+    let send: (value: Update) => void = () => undefined
+    const subscribe = keepLatest<Update>((receive) => (send = receive), ({ repo }) => repo)
+    send({ repo: 'mundo', phase: 'checking' })
+    send({ repo: 'casa', phase: 'open' })
+    send({ repo: 'mundo', phase: 'error' })
+    const seen: Update[] = []
+    subscribe((update) => seen.push(update))()
+    expect(seen).toEqual([{ repo: 'mundo', phase: 'error' }, { repo: 'casa', phase: 'open' }])
+  })
 })

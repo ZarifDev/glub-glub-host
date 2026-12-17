@@ -1,6 +1,8 @@
-import type { Group } from '../../../../shared/contract'
-import type { ServerActivity } from '../../../../shared/session-phases'
+import type { Group, GroupActivity } from '../../../../shared/contract'
+import { describeServerActivity, type ServerActivity } from '../../../../shared/session-phases'
 import { useGroupActivity } from '../../hooks/use-group-activity'
+import { useSessionSnapshot, withAnnouncedActivity } from '../../hooks/use-session-status'
+import { useSyncStatus } from '../../hooks/use-sync-status'
 import { useServerSummary } from '../../hooks/use-server-summary'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ServerAvatars } from './ServerAvatars'
@@ -14,6 +16,9 @@ const ACTIVITY_LABEL: Record<ServerActivity, string> = {
   open: 'Aberto',
   stopping: 'Parando',
   transferring: 'Sincronizando',
+  backup: 'Criando backup',
+  error: 'Erro',
+  looking: 'Buscando servidor',
   unreachable: 'Sem resposta'
 }
 
@@ -22,7 +27,7 @@ interface ServerItemProps {
   accountLogin: string
   isActive: boolean
   activity?: ServerActivity
-  observedActivity?: ServerActivity
+  observed?: GroupActivity
   activityRefresh: number
   summaryRefresh: number
   loginsInGame: string[]
@@ -32,9 +37,12 @@ interface ServerItemProps {
   onSelect: () => void
 }
 
-export function ServerItem({ server, accountLogin, isActive, activity, observedActivity, activityRefresh, summaryRefresh, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
-  const groupActivity = useGroupActivity(server, !isActive, activityRefresh, observedActivity)
-  const shownActivity = activity ?? groupActivity
+export function ServerItem({ server, accountLogin, isActive, activity, observed, activityRefresh, summaryRefresh, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
+  const groupActivity = useGroupActivity(server, !isActive, activityRefresh, observed?.activity)
+  const status = withAnnouncedActivity(useSessionSnapshot(server), observed)
+  const sync = useSyncStatus(server)
+  const cachedActivity = describeServerActivity(status, sync.phase)
+  const shownActivity = activity ?? (cachedActivity === 'looking' ? groupActivity ?? cachedActivity : cachedActivity)
   const { info, members } = useServerSummary(server, accountLogin, pictureKey, summaryRefresh)
   const hasMods = info ? info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
@@ -49,7 +57,7 @@ export function ServerItem({ server, accountLogin, isActive, activity, observedA
     >
       <span className="server-item-title">
         <span className="server-item-name">{server.name}</span>
-        <span className="server-item-status" data-activity={shownActivity} role="img" aria-label={shownActivity ? ACTIVITY_LABEL[shownActivity] : 'Status indisponível'} />
+        <span className="server-item-status" data-activity={shownActivity} role="img" aria-label={ACTIVITY_LABEL[shownActivity]} />
       </span>
       <span className="server-item-detail">{info ? `${info.minecraftVersion} - ${kind}` : kind}</span>
       {members && <ServerAvatars members={members} loginsInGame={loginsInGame} />}

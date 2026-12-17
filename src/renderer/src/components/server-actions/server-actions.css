@@ -5,25 +5,73 @@
   gap: var(--space-md);
 }
 
-.server-actions-launcher {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--size-field-compact);
-  align-items: stretch;
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  background: var(--surface-action-primary);
+.server-launch-action {
+  min-inline-size: 0;
 }
 
-.server-actions-launcher .button,
-.server-actions-launcher > span {
-  background: transparent;
-  color: var(--text-primary);
-  opacity: var(--opacity-disabled);
+.launcher-control {
+  anchor-name: --launcher-control;
 }
 
-.server-actions-launcher > span {
+.launcher-control[data-with-picker] {
   display: grid;
-  place-items: center;
-  box-shadow: inset var(--size-border) 0 var(--surface-track);
+  grid-template-columns: minmax(0, 1fr) var(--size-action-min);
+  gap: var(--size-outline);
+}
+
+.launcher-control[data-with-picker] > .button {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.launcher-control > .icon-button {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
   font-size: var(--size-icon-sm);
+}
+
+.launcher-picker {
+  position: fixed;
+  position-anchor: --launcher-control;
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  inline-size: anchor-size(width);
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-xs);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-stage);
+  color: var(--text-primary);
+  opacity: 0;
+  translate: 0 calc(-1 * var(--motion-travel));
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    translate var(--duration-fast) var(--ease-standard),
+    display var(--duration-fast) allow-discrete,
+    overlay var(--duration-fast) allow-discrete;
+}
+
+.launcher-picker:popover-open {
+  display: grid;
+  gap: var(--space-xs);
+  opacity: 1;
+  translate: none;
+}
+
+@starting-style {
+  .launcher-picker:popover-open {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--motion-travel));
+  }
+}
+
+.launcher-picker > .button {
+  justify-content: flex-start;
+  --button-radius: var(--radius-sm);
+}
+
+.launcher-picker > .button[aria-pressed='true'] {
+  color: var(--accent);
 }

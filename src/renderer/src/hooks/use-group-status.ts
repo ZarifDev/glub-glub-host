@@ -1,16 +1,39 @@
-import { useLayoutEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import type { WorldRepo } from '../../../shared/contract'
-import { isSameRepo } from '../../../shared/world-repo'
+import { repoKey } from '../../../shared/world-repo'
+
+export function createGroupStatusStore<Status extends { repo?: WorldRepo }>(
+  listen: (listener: (status: Status) => void) => () => void
+) {
+  const states = new Map<string, Status>()
+  const listenersByGroup = new Map<string, Set<() => void>>()
+  let unsubscribe: (() => void) | undefined
+
+  const subscribe = (key: string, listener: () => void) => {
+    const listeners = listenersByGroup.get(key) ?? new Set<() => void>()
+    listeners.add(listener)
+    listenersByGroup.set(key, listeners)
+    unsubscribe ??= listen((status) => {
+      if (!status.repo) return
+      const updatedKey = repoKey(status.repo)
+      states.set(updatedKey, status)
+      listenersByGroup.get(updatedKey)?.forEach((changed) => changed())
+    })
+    return () => {
+      listeners.delete(listener)
+      if (!listeners.size) listenersByGroup.delete(key)
+      if (listenersByGroup.size) return
+      unsubscribe?.()
+      unsubscribe = undefined
+    }
+  }
+  return { subscribe, get: (key: string) => states.get(key) }
+}
 
 export function useGroupStatus<Status extends { repo?: WorldRepo }>(
-  repo: WorldRepo,
-  subscribe: (listener: (status: Status) => void) => () => void,
-  initialStatus: Status
+  repo: WorldRepo, store: ReturnType<typeof createGroupStatusStore<Status>>, initialStatus: Status
 ): Status {
-  const { owner, name } = repo
-  const [status, setStatus] = useState(initialStatus)
-  useLayoutEffect(() => subscribe((next) => {
-    if (next.repo && isSameRepo(next.repo, { owner, name })) setStatus(next)
-  }), [owner, name, subscribe])
-  return status.repo && isSameRepo(status.repo, repo) ? status : initialStatus
+  const key = repoKey(repo)
+  const subscribe = useCallback((listener: () => void) => store.subscribe(key, listener), [store, key])
+  return useSyncExternalStore(subscribe, () => store.get(key) ?? initialStatus)
 }

@@ -1,12 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { GlubGlubHostApi } from '../shared/contract'
+import type { GlubGlubHostApi, SessionStatus, SyncStatus, WorldRepo } from '../shared/contract'
 import { IpcChannel } from '../shared/ipc-channels'
+import { repoKey } from '../shared/world-repo'
 import { keepLatest } from './latest-value'
 
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
 
-const subscribeState = <Payload>(channel: string) =>
-  keepLatest<Payload>((receive) => void ipcRenderer.on(channel, (_event, payload: Payload) => receive(payload)))
+const subscribeState = <Payload>(channel: string, keyOf?: (payload: Payload) => string) =>
+  keepLatest<Payload>((receive) => void ipcRenderer.on(channel, (_event, payload: Payload) => receive(payload)), keyOf)
+
+const statusKey = ({ repo }: { repo?: WorldRepo }) => repo ? repoKey(repo) : ''
 
 /** For what happens rather than what is: a screen opened later must not hear it. */
 function subscribeEvent<Payload>(channel: string): (listener: (payload: Payload) => void) => () => void {
@@ -58,6 +61,8 @@ const api: GlubGlubHostApi = {
   getGroupInfo: (repo) => invoke(IpcChannel.getGroupInfo, repo),
   getGroupActivity: (repo) => invoke(IpcChannel.getGroupActivity, repo),
   runChecks: () => invoke(IpcChannel.runChecks),
+  listLauncherShortcuts: () => invoke(IpcChannel.listLauncherShortcuts),
+  openLauncher: (launcher) => invoke(IpcChannel.openLauncher, launcher),
   play: ({ owner, name }, mode) => invoke(IpcChannel.play, { owner, name }, mode),
   stop: ({ owner, name }) => invoke(IpcChannel.stop, { owner, name }),
   closeRemoteServer: ({ owner, name }, { login, startedAt }) => invoke(IpcChannel.closeRemoteServer, { owner, name }, { login, startedAt }),
@@ -97,8 +102,8 @@ const api: GlubGlubHostApi = {
   startWindowResize: (edge) => invoke(IpcChannel.startWindowResize, edge),
   stopWindowResize: () => invoke(IpcChannel.stopWindowResize),
   onProfile: subscribeState(IpcChannel.profile),
-  onStatus: subscribeState(IpcChannel.sessionStatus),
-  onSyncStatus: subscribeState(IpcChannel.syncStatus),
+  onStatus: subscribeState<SessionStatus>(IpcChannel.sessionStatus, statusKey),
+  onSyncStatus: subscribeState<SyncStatus>(IpcChannel.syncStatus, statusKey),
   onNearbyGroups: subscribeState(IpcChannel.nearbyGroups),
   onPresence: subscribeState(IpcChannel.presence),
   onGroupActivity: subscribeState(IpcChannel.groupActivity),

@@ -42,6 +42,8 @@ import { useGlowProfiles } from './use-glow-profiles'
 import { useServerPreview } from './use-server-preview'
 import './main-screen.css'
 
+if (import.meta.env.DEV) void import('./server-preview.css')
+
 export type MainView = 'home' | 'mods' | 'world' | 'backups' | 'members' | 'settings'
 const usePreview = import.meta.env.DEV ? useServerPreview : () => undefined
 
@@ -184,9 +186,7 @@ function MainContent(props: MainScreenProps) {
     case 'members':
       return <MembersScreen group={group} isOwner={isOwner} isSessionActive={isRemovalBlocked} onLeftGroup={onProfileChanged} onBack={goHome} />
     case 'settings':
-      return (
-        <SettingsScreen update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
-      )
+      return <SettingsScreen update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
     case 'home':
       break
   }
@@ -236,6 +236,7 @@ function MainContent(props: MainScreenProps) {
         isPlayBusy={!demo && isBusy}
         isStopBusy={!demo && stopAction.isBusy}
         isCancelBusy={!demo && cancelAction.isBusy}
+        isSimulating={Boolean(demo)}
         onPlay={demo ? demo.play : (mode) => void play(mode)}
         onStop={demo ? demo.stop : () => void stop()}
         onCancelTransfer={demo ? () => demo.choose('idle') : () => void cancelTransfer()}

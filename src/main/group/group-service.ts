@@ -5,7 +5,6 @@ import type {
   GroupInfo,
   GroupMember,
   GroupSettings,
-  HostLock,
   JoinState,
   LocalProfile,
   ModLoader,
@@ -26,7 +25,7 @@ import type { ServerActivity } from '../../shared/session-phases'
 import { createGroupLease, isHostActive, readLock } from '../session/host-lease'
 import { RouteChooser } from '../session/route-choice'
 import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
-import { findActiveGroup, canManage, isOwnedBy, isSameRepo } from '../../shared/world-repo'
+import { findActiveGroup, canManage, isOwnedBy, isSameRepo, repoKey } from '../../shared/world-repo'
 import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
 import { findLatestRelease } from '../mods/curseforge-pack'
 import { isComparableSignature, readModsSignature } from '../mods/mods-signature'
@@ -42,7 +41,7 @@ import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
 import { GitHubClient, type GitHubCredentials } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
-import { SESSION_ACTIVE_MESSAGE } from '../session/session-controller'
+import { SESSION_ACTIVE_MESSAGE, type RemoteActivityObservation } from '../session/session-controller'
 import type { RadminNetworks } from '../setup/radmin-network'
 import { pictureOf } from '../../shared/picture'
 import { SerialQueue } from '../storage/serial-queue'
@@ -102,7 +101,7 @@ export interface GroupServiceDeps {
   publishModsProgress(progress: TransferProgress | undefined): void
   isSessionActive(): boolean
   isGroupInUse(): boolean
-  rememberRemoteActivity(repo: WorldRepo, lock?: HostLock): void
+  observeRemoteActivity(repo: WorldRepo): (view?: RemoteActivityObservation) => void
   resetSyncState(repo: WorldRepo): Promise<void>
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
   /** The folder in use first, then any other that still holds backups. */
@@ -140,6 +139,7 @@ export class GroupService {
   private readonly profileQueue = new SerialQueue()
   // Every write of the mod list reads it first, so two at once would undo one another.
   private readonly modsQueue = new SerialQueue()
+  private readonly activityChecks = new Map<string, Promise<ServerActivity>>()
 
   constructor(private readonly deps: GroupServiceDeps) {}
 
@@ -285,9 +285,12 @@ export class GroupService {
   async switchGroup(repo: WorldRepo): Promise<void> {
     this.assertNoActiveSession()
     if (this.isPublishingMods) throw new Error(MODS_BUSY_MESSAGE)
-    const { groups } = await this.deps.profiles.load()
-    if (!groups.some((group) => isSameRepo(group, repo))) throw new Error(UNKNOWN_GROUP_MESSAGE)
-    await this.deps.profiles.update((profile) => ({ ...profile, activeGroup: { owner: repo.owner, name: repo.name } }))
+    await this.deps.profiles.update((profile) => {
+      this.assertNoActiveSession()
+      if (this.isPublishingMods) throw new Error(MODS_BUSY_MESSAGE)
+      if (!profile.groups.some((group) => isSameRepo(group, repo))) throw new Error(UNKNOWN_GROUP_MESSAGE)
+      return { ...profile, activeGroup: { owner: repo.owner, name: repo.name } }
+    })
   }
 
   async leaveGroup(repo: WorldRepo): Promise<void> {
@@ -663,21 +666,42 @@ export class GroupService {
   }
 
   async getGroupActivity(repo: WorldRepo): Promise<ServerActivity> {
-    const { credentials, group, profile } = await this.requireGroup(repo)
+    const membership = await this.requireGroup(repo)
+    const key = `${membership.profile.account.login.toLowerCase()}/${repoKey(membership.group)}`
+    const pending = this.activityChecks.get(key)
+    if (pending) return pending
+    const check = this.readGroupActivity(membership).finally(() => this.activityChecks.delete(key))
+    this.activityChecks.set(key, check)
+    return check
+  }
+
+  private async readGroupActivity({ credentials, group, profile }: SignedIn & { group: Group }): Promise<ServerActivity> {
+    const observe = this.deps.observeRemoteActivity(group)
     const lease = createGroupLease(GitHubClient.forRepo(group, credentials), profile.account.login)
-    const lock = await lease.findRemoteHost()
+    const lock = await lease.findRemoteHost().catch((error: unknown) => {
+      console.warn('Atividade do grupo não lida', error)
+      return 'unavailable' as const
+    })
+    if (lock === 'unavailable') {
+      observe(lock)
+      return 'unreachable'
+    }
     if (!lock) {
-      this.deps.rememberRemoteActivity(group)
+      observe()
       return 'closed'
     }
-    if (isUploadLock(lock)) return 'transferring'
+    if (isUploadLock(lock)) {
+      observe({ lock, players: [], isReachable: true, isStarting: false })
+      return 'transferring'
+    }
     if (lock.closeRequestedBy) {
-      this.deps.rememberRemoteActivity(group, lock)
+      observe({ lock, players: [], isReachable: true, isStarting: false })
       return 'stopping'
     }
     const route = await new RouteChooser().find(lock).catch(() => undefined)
-    if (!route) return isRecentHostStart(lock) ? 'starting' : 'unreachable'
-    this.deps.rememberRemoteActivity(group, lock)
+    const isStarting = !route && isRecentHostStart(lock)
+    observe({ lock, players: route?.players ?? [], isReachable: Boolean(route), isStarting })
+    if (!route) return isStarting ? 'starting' : 'unreachable'
     return 'open'
   }
 

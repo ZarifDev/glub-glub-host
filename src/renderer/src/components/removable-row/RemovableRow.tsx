@@ -36,7 +36,9 @@ export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, 
       {detail && <span className="removable-row-detail">{detail}</span>}
       {mark && (
         <button className="removable-row-mark" type="button" role="checkbox" aria-checked={mark.isOn} onMouseDown={skipMouseFocus} onClick={() => mark.onChange(!mark.isOn)}>
-          <span className="removable-row-checkbox">{mark.isOn && <FontAwesomeIcon icon={faCheck} />}</span>
+          <span className="removable-row-checkbox" aria-hidden="true">
+            <FontAwesomeIcon className="removable-row-checkmark" icon={faCheck} />
+          </span>
           {mark.label}
         </button>
       )}

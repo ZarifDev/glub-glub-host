@@ -14,6 +14,8 @@ export function useCopy() {
     try {
       await hostApi.copyText(text)
     } catch (error) {
+      clearTimeout(timeoutRef.current)
+      setIsCopied(false)
       setErrorMessage(describeError(error))
       return
     }

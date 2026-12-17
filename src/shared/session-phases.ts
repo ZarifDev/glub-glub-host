@@ -13,7 +13,7 @@ export const isHostStatusPending = (status: HostLookupStatus): boolean =>
   Boolean(status.isLookingForHost || status.isHostStatusUnavailable)
 
 export type HostedActivity = 'open' | 'starting' | 'stopping' | 'transferring'
-export type ServerActivity = ServerAvailability | HostedActivity | 'unreachable'
+export type ServerActivity = ServerAvailability | HostedActivity | 'unreachable' | 'looking' | 'backup' | 'error'
 
 export function describeHostedActivity(phase: SessionPhase): HostedActivity | undefined {
   if (phase === 'stopping') return 'stopping'
@@ -35,15 +35,18 @@ export function describeRemoteActivity(status: RemoteActivityStatus): HostedActi
 }
 
 export function describeServerActivity(
-  status: Pick<SessionStatus, 'phase' | 'lastKnownAvailability'> & HostLookupStatus & RemoteActivityStatus,
+  status: Pick<SessionStatus, 'phase' | 'lastKnownAvailability' | 'isBackingUp' | 'recovery'> & HostLookupStatus & RemoteActivityStatus,
   syncPhase: SyncPhase
 ): ServerActivity {
   const hosted = describeHostedActivity(status.phase)
+  if (status.phase === 'error' || (status.phase === 'saving' && status.recovery)) return 'error'
+  if (status.phase === 'downloading') return 'transferring'
   if (hosted === 'stopping' || hosted === 'starting') return hosted
+  if (status.isBackingUp) return 'backup'
+  if (status.isHostStatusUnavailable) return 'unreachable'
   const remote = status.phase === 'remote-host' ? describeRemoteActivity(status) : undefined
   if (remote && remote !== 'open') return remote
-  if (status.isHostStatusUnavailable) return 'unreachable'
-  if (status.isLookingForHost) return status.lastKnownAvailability ?? 'closed'
+  if (status.isLookingForHost) return remote ?? status.lastKnownAvailability ?? 'looking'
   if (TRANSFER_SYNC_PHASES.includes(syncPhase)) return 'transferring'
   return hosted ?? remote ?? 'closed'
 }

@@ -8,6 +8,7 @@
   --space-md: 16px;
   --space-lg: 24px;
   --space-xl: 32px;
+  --space-server-stage: var(--space-xl);
 
   --size-titlebar: 64px;
   --size-window-control-width: 46px;
@@ -30,7 +31,7 @@
   --size-icon-lg: 28px;
   --size-icon-xl: 36px;
   --size-icon-badge: 56px;
-  --size-server-hero: 184px;
+  --size-server-hero: 208px;
   --size-server-hero-status: calc(var(--size-state-badge) + var(--space-lg));
   --size-server-hero-icon: 64px;
   --scale-server-asleep: calc(100 / 61);
@@ -79,6 +80,7 @@
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
   --line-height-message: 1.4;
+  --line-height-hero-title: 1.125;
   --letter-spacing-title: -0.02em;
   --letter-spacing-code: 0.08em;
   --letter-spacing-caption: 0.04em;
@@ -91,12 +93,12 @@
   --motion-travel: var(--space-sm);
   --duration-fast: 120ms;
   --duration-base: 240ms;
-  --duration-server-icon-morph: 400ms;
+  --duration-icon-morph: 400ms;
   --duration-indeterminate: 1200ms;
   --duration-morph: 360ms;
   --duration-morph-trail: 560ms;
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-server-icon-morph: sine.inOut;
+  --ease-icon-morph: sine.inOut;
   --ease-morph: cubic-bezier(0.3, 1.2, 0.5, 1);
   --blur-material: blur(32px) saturate(180%);
 
@@ -195,7 +197,7 @@
     --motion-travel: 0px;
     --duration-fast: 0ms;
     --duration-base: 0ms;
-    --duration-server-icon-morph: 0ms;
+    --duration-icon-morph: 0ms;
     --duration-indeterminate: 0ms;
     --duration-morph: 0ms;
     --duration-morph-trail: 0ms;

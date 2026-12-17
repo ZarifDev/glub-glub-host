@@ -1,35 +1,46 @@
-import { faCircleCheck, faCloudArrowDown, faFolder, faSpinner, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faCircleCheck, faCloudArrowDown, faFolder, faSpinner, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { MorphSVGPlugin } from 'gsap/MorphSVGPlugin'
 import { expect, it, vi } from 'vitest'
-import { HERO_ICON_VIEWBOX_SIZE, prepareHeroIconMorph, serverHeroIconPath } from './server-hero-icon-shape'
+import { COLLAPSED_ICON_PATH, getIconPath, ICON_VIEWBOX_SIZE, prepareIconMorph } from './icon-path'
 
 it('centers Font Awesome outlines of different proportions in the same viewBox', () => {
   for (const icon of [faCircleCheck, faCloudArrowDown, faFolder, faSpinner]) {
-    const segments = MorphSVGPlugin.stringToRawPath(serverHeroIconPath(icon))
+    const segments = MorphSVGPlugin.stringToRawPath(getIconPath(icon))
     expect(segments.length).toBeGreaterThan(0)
     for (const coordinate of segments.flat()) {
       expect(coordinate).toBeGreaterThanOrEqual(0)
-      expect(coordinate).toBeLessThanOrEqual(HERO_ICON_VIEWBOX_SIZE)
+      expect(coordinate).toBeLessThanOrEqual(ICON_VIEWBOX_SIZE)
     }
   }
 })
 
 it('keeps the folder cutout as part of the shape passed to MorphSVG', () => {
-  const folder = MorphSVGPlugin.stringToRawPath(serverHeroIconPath(faFolder))
-  const missingFolder = serverHeroIconPath(faFolder, faXmark)
+  const folder = MorphSVGPlugin.stringToRawPath(getIconPath(faFolder))
+  const missingFolder = getIconPath(faFolder, faXmark)
   expect(MorphSVGPlugin.stringToRawPath(missingFolder).length).toBeGreaterThan(folder.length)
 
-  const [from, to] = MorphSVGPlugin.normalizeStrings(missingFolder, serverHeroIconPath(faCircleCheck), { shapeIndex: 'auto' })
+  const [from, to] = MorphSVGPlugin.normalizeStrings(missingFolder, getIconPath(faCircleCheck), { shapeIndex: 'auto' })
   expect(MorphSVGPlugin.stringToRawPath(from).totalPoints).toBe(MorphSVGPlugin.stringToRawPath(to).totalPoints)
 })
 
+it('normalizes an icon to and from a collapsed outline', () => {
+  const check = getIconPath(faCheck)
+  for (const [from, to] of [[COLLAPSED_ICON_PATH, check], [check, COLLAPSED_ICON_PATH]]) {
+    const pair = prepareIconMorph(from, to)
+    expect(pair).toHaveLength(2)
+    const outlines = pair!.map((path) => MorphSVGPlugin.stringToRawPath(path).totalPoints)
+    expect(outlines[0]).toBeGreaterThan(0)
+    expect(outlines[0]).toBe(outlines[1])
+  }
+})
+
 it('reuses settled path pairs and retargets an interrupted tween from the visible contour', async () => {
-  const initial = serverHeroIconPath(faCircleCheck)
-  const incoming = serverHeroIconPath(faCloudArrowDown)
-  const final = serverHeroIconPath(faFolder, faXmark)
-  const pair = prepareHeroIconMorph(initial, incoming)
-  expect(prepareHeroIconMorph(initial, incoming)).toBe(pair)
-  expect(prepareHeroIconMorph(undefined, incoming)).toBeUndefined()
+  const initial = getIconPath(faCircleCheck)
+  const incoming = getIconPath(faCloudArrowDown)
+  const final = getIconPath(faFolder, faXmark)
+  const pair = prepareIconMorph(initial, incoming)
+  expect(prepareIconMorph(initial, incoming)).toBe(pair)
+  expect(prepareIconMorph(undefined, incoming)).toBeUndefined()
 
   const attributes = new Map([['d', initial]])
   const path = {
@@ -41,7 +52,7 @@ it('reuses settled path pairs and retargets an interrupted tween from the visibl
   }
   vi.stubGlobal('document', {})
   vi.stubGlobal('window', { document })
-  const { gsap } = await import('./server-hero-morph')
+  const { gsap } = await import('./morph-engine')
   try {
     const first = gsap.to(path, { paused: true, morphSVG: { shape: incoming, precompile: pair } })
     first.progress(0.4)

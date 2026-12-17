@@ -33,3 +33,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.window-control svg path {
+  vector-effect: non-scaling-stroke;
+}

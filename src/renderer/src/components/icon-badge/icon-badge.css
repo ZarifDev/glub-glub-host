@@ -6,6 +6,7 @@
   height: var(--size-icon-badge);
   border-radius: var(--radius-pill);
   font-size: var(--size-icon-lg);
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .icon-badge[data-tone='accent'] {

@@ -29,17 +29,22 @@
   flex: none;
   align-items: center;
   gap: var(--space-xl);
-  padding: var(--space-md) var(--screen-gutter) 0;
+  /* O rótulo centralizado já ganha recuo dentro da área clicável. */
+  padding-block-start: calc(var(--screen-gutter) - var(--space-md));
+  padding-inline: var(--screen-gutter);
 }
 
 .group-navigation button {
+  display: grid;
   flex: none;
+  align-items: center;
   min-height: var(--size-action-min);
   padding: 0;
   border-radius: var(--radius-sm);
   color: var(--text-inactive-tab);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-message);
   white-space: nowrap;
 }
 
@@ -56,7 +61,7 @@
 }
 
 .main-screen[data-home] .screen-body {
-  padding-top: var(--space-md);
+  padding-top: var(--space-lg);
 }
 
 .main-screen[data-home]:has(.server-invite) .screen-body {

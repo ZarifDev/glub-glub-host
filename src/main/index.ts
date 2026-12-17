@@ -125,8 +125,8 @@ function startApp(): void {
   }
   const sessions = new SessionController({
     availability: new ServerAvailabilityStore(getServerAvailabilityPath()),
-    publishStatus: (status) => events.send(IpcChannel.sessionStatus, status),
-    publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status),
+    publishStatus: (status) => events.send(IpcChannel.sessionStatus, status, status.repo),
+    publishSyncStatus: (status) => events.send(IpcChannel.syncStatus, status, status.repo),
     createSession: ({ profile, group, account, credentials }, publishers) => {
       // The session of the group being left no longer answers for the address it listed.
       restoreServerList().catch((error: unknown) => console.warn('Lista do Multijogador não restaurada', error))
@@ -215,7 +215,7 @@ function startApp(): void {
     installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),
     isSessionActive: () => sessions.isActive || sessions.isCarryingGame,
     isGroupInUse: () => sessions.isActive || sessions.isRemoteHostPresent || sessions.isCarryingGame,
-    rememberRemoteActivity: (repo, lock) => sessions.rememberRemoteActivity(repo, lock),
+    observeRemoteActivity: (repo) => sessions.observeRemoteActivity(repo),
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
     backupsDirsOf: async (repo) => [...new Set([backupsDirFor(repo, await readSettings()), defaultBackupsDir(repo)])],

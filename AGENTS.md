@@ -72,6 +72,7 @@ Linguagem visual da Apple (HIG): títulos grandes, listas agrupadas, cantos arre
 ## Publicação
 
 - Publicar uma versão, inclusive por tag que dispara o workflow de release, só quando o usuário pedir explicitamente essa publicação.
+- O switch Modo dev, a simulação e seus controles de edição ficam restritos à execução em desenvolvimento. A build de produção deve excluí-los e aplicar os presets padrão por estado.
 
 ## Testes do agente
 

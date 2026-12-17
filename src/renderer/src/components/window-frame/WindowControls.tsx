@@ -1,17 +1,18 @@
+import { useMemo } from 'react'
 import { hostApi } from '../../app/glub-glub-host'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
+import { centerIconPath } from '../morph-icon/icon-path'
+import { MorphIcon } from '../morph-icon/MorphIcon'
 import './window-controls.css'
 
+const WINDOW_ICON_SIZE = 10
+const WINDOW_ICON_ORIGIN = 3
+const WINDOW_ICON_BOUNDS = { width: WINDOW_ICON_SIZE, height: WINDOW_ICON_SIZE, x: WINDOW_ICON_ORIGIN, y: WINDOW_ICON_ORIGIN }
 const ICON_SHAPES = {
-  minimize: <path d="M3 8h10" />,
-  maximize: <rect x="3" y="3" width="10" height="10" rx="2" />,
-  restore: (
-    <>
-      <rect x="3" y="5" width="8" height="8" rx="2" />
-      <path d="M6 3h5a2 2 0 0 1 2 2v5" />
-    </>
-  ),
-  close: <path d="M3 3l10 10M13 3L3 13" />
+  minimize: 'M3 8h10',
+  maximize: 'M5 3h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
+  restore: 'M5 5h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM6 3h5a2 2 0 0 1 2 2v5',
+  close: 'M3 3l10 10M13 3L3 13'
 }
 
 interface WindowControlProps {
@@ -21,11 +22,10 @@ interface WindowControlProps {
 }
 
 function WindowControl({ shape, label, onClick }: WindowControlProps) {
+  const outline = useMemo(() => centerIconPath(ICON_SHAPES[shape], WINDOW_ICON_BOUNDS), [shape])
   return (
     <button className="window-control" type="button" aria-label={label} onMouseDown={skipMouseFocus} onClick={onClick}>
-      <svg viewBox="3 3 10 10" aria-hidden="true">
-        {ICON_SHAPES[shape]}
-      </svg>
+      <MorphIcon outline={outline} />
     </button>
   )
 }

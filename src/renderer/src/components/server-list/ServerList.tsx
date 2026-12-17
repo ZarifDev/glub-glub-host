@@ -1,7 +1,8 @@
+import { useMemo } from 'react'
 import type { Group, GroupActivity, WorldRepo } from '../../../../shared/contract'
 import type { ServerActivity } from '../../../../shared/session-phases'
 import { MS_PER_MINUTE } from '../../../../shared/initial-states'
-import { isSameRepo } from '../../../../shared/world-repo'
+import { isSameRepo, repoKey } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { useSubscription } from '../../hooks/use-subscription'
 import { useVisibleRefresh } from '../../hooks/use-visible-refresh'
@@ -28,6 +29,7 @@ interface ServerListProps {
 
 export function ServerList({ servers, accountLogin, selectedServer, selectedActivity, isLocalSession, loginsInGame, pictureKey, isDisabled, onSelect }: ServerListProps) {
   const groups = useSubscription(hostApi.onGroupActivity, NO_GROUP_ACTIVITY)
+  const activityByGroup = useMemo(() => new Map(groups.map((group) => [repoKey(group.repo), group])), [groups])
   const activityRefresh = useVisibleRefresh(ACTIVITY_REFRESH_INTERVAL_MS)
   const summaryRefresh = useVisibleRefresh(SUMMARY_REFRESH_INTERVAL_MS)
   const selectedIndex = servers.findIndex((server) => isSameRepo(server, selectedServer))
@@ -36,19 +38,17 @@ export function ServerList({ servers, accountLogin, selectedServer, selectedActi
       {selectedIndex >= 0 && <ServerHighlight activeIndex={selectedIndex} itemCount={servers.length} />}
       {servers.map((server, index) => {
         const isActive = index === selectedIndex
-        const observed = groups.find(({ repo }) => isSameRepo(repo, server))
+        const observed = activityByGroup.get(repoKey(server))
         const localActivity = isActive ? selectedActivity : undefined
         const isLocal = isActive && isLocalSession
-        const observedActivity = observed?.activity
-        const activity = localActivity ?? observedActivity
         return (
           <ServerItem
             key={`${accountLogin}/${server.owner}/${server.name}`}
             server={server}
             accountLogin={accountLogin}
             isActive={isActive}
-            activity={activity}
-            observedActivity={observedActivity}
+            activity={localActivity}
+            observed={observed}
             activityRefresh={activityRefresh}
             summaryRefresh={summaryRefresh}
             loginsInGame={isLocal ? loginsInGame : localActivity === 'closed' ? NO_LOGINS : observed?.loginsInGame ?? (isActive ? loginsInGame : NO_LOGINS)}

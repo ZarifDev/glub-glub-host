@@ -8,6 +8,7 @@ export interface WorldRepo {
 export interface GroupActivity {
   repo: WorldRepo
   activity?: HostedActivity
+  hostLogin?: string
   loginsInGame: string[]
 }
 
@@ -105,6 +106,13 @@ export interface ServerOptions {
 
 /** A dedicated server, or the host's own game opening the world to LAN. */
 export type HostingMode = 'server' | 'lan'
+
+export type MinecraftLauncher = 'prism' | 'curseforge' | 'minecraft'
+
+export interface LauncherShortcut {
+  launcher: MinecraftLauncher
+  iconUrl?: string
+}
 
 export interface HostLock {
   login: string
@@ -432,6 +440,8 @@ export interface GlubGlubHostApi {
   checkForUpdate(): Promise<boolean>
   openLogsFolder(): Promise<void>
   runChecks(): Promise<CheckItem[]>
+  listLauncherShortcuts(): Promise<LauncherShortcut[]>
+  openLauncher(launcher: MinecraftLauncher): Promise<void>
   play(repo: WorldRepo, mode?: HostingMode): Promise<void>
   stop(repo: WorldRepo): Promise<void>
   /** Asks whoever hosts to close the server; only the owner and operators are obeyed. */

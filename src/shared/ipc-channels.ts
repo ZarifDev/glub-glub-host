@@ -42,6 +42,8 @@ export const IpcChannel = {
   getGroupInfo: 'group:get-info',
   getGroupActivity: 'group:get-activity',
   runChecks: 'checks:run',
+  listLauncherShortcuts: 'launcher:list',
+  openLauncher: 'launcher:open',
   play: 'session:play',
   stop: 'session:stop',
   closeRemoteServer: 'session:close-remote',

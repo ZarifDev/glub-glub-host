@@ -43,10 +43,10 @@
   border-top-left-radius: var(--size-server-curve);
   background: var(--surface-stage);
   --screen-width: none;
-  --screen-gutter: var(--space-xl);
-  --screen-top: var(--space-lg);
+  --screen-gutter: var(--space-server-stage);
+  --screen-top: var(--space-server-stage);
   --screen-body-top: var(--space-xl);
-  --screen-footer-bottom: var(--space-xl);
+  --screen-footer-bottom: var(--space-server-stage);
 }
 
 .server-profile {
@@ -62,22 +62,4 @@
 
 .server-profile:hover {
   opacity: var(--opacity-hover);
-}
-
-.server-dev-mode {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  margin-inline-start: var(--space-md);
-  -webkit-app-region: no-drag;
-}
-
-.server-dev-mode .toggle-row {
-  min-block-size: var(--size-sidebar-profile);
-  padding: 0;
-  gap: var(--space-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--font-size-caption);
-  white-space: nowrap;
 }

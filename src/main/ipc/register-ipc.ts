@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, LocalProfile, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, LocalProfile, MinecraftLauncher, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { LoginFlow } from '../account/login-flow'
@@ -12,6 +12,7 @@ import { backupsDirFor } from '../app/backups-dir'
 import type { AutoUpdate } from '../app/auto-update'
 import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
+import { listLauncherShortcuts, openLauncher } from '../launcher/launcher-service'
 import { listInstalledPacks } from '../mods/installed-packs'
 import type { SessionController } from '../session/session-controller'
 import { changeAutoSync, changeBackupLimit, changeBackupsDir, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
@@ -192,6 +193,8 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.deleteLocalBackup, (_event, repo: WorldRepo, name: string) => groups.deleteLocalBackup(repo, name))
 
   handle(IpcChannel.runChecks, () => runChecks(() => deps.worldLocation.findSavesDir()))
+  handle(IpcChannel.listLauncherShortcuts, () => listLauncherShortcuts())
+  handle(IpcChannel.openLauncher, (_event, launcher: MinecraftLauncher) => openLauncher(launcher))
   handle(IpcChannel.play, (_event, repo: WorldRepo, mode?: HostingMode) => sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server'))
   handle(IpcChannel.stop, (_event, repo: WorldRepo) => sessions.stop(repo))
   handle(IpcChannel.closeRemoteServer, (_event, repo: WorldRepo, host: Pick<HostLock, 'login' | 'startedAt'>) => sessions.closeRemoteServer(repo, host))
