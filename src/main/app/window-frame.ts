@@ -1,17 +1,16 @@
 import { ipcMain, screen, type BrowserWindow, type Rectangle } from 'electron'
 import type { WindowResizeEdge, WindowState } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
-import { WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from './main-window'
+import { MINIMUM_WINDOW_SIZE, type WindowPlacement } from './window-placement'
 import { resizedBounds } from './window-resize'
 
 const RESIZE_INTERVAL_MS = 16
-const MINIMUM_SIZE = { width: WINDOW_MIN_WIDTH, height: WINDOW_MIN_HEIGHT }
 
 const isSameBounds = (first: Rectangle, second: Rectangle): boolean =>
   first.x === second.x && first.y === second.y && first.width === second.width && first.height === second.height
 
 /** The window has no native frame, so minimize, maximize, close and edge resizing come from the app. */
-export function registerWindowFrame(window: BrowserWindow, publishState: (state: WindowState) => void): void {
+export function registerWindowFrame(window: BrowserWindow, startsMaximized: boolean, publishState: (state: WindowState) => void): () => WindowPlacement {
   let restoreBounds: Rectangle | undefined
   let resizeTimer: NodeJS.Timeout | undefined
 
@@ -42,7 +41,7 @@ export function registerWindowFrame(window: BrowserWindow, publishState: (state:
     const startCursor = screen.getCursorScreenPoint()
     resizeTimer = setInterval(() => {
       const cursor = screen.getCursorScreenPoint()
-      window.setBounds(resizedBounds(startBounds, edge, cursor.x - startCursor.x, cursor.y - startCursor.y, MINIMUM_SIZE))
+      window.setBounds(resizedBounds(startBounds, edge, cursor.x - startCursor.x, cursor.y - startCursor.y, MINIMUM_WINDOW_SIZE))
     }, RESIZE_INTERVAL_MS)
   }
 
@@ -52,6 +51,8 @@ export function registerWindowFrame(window: BrowserWindow, publishState: (state:
   ipcMain.handle(IpcChannel.startWindowResize, (_event, edge: WindowResizeEdge) => startResize(edge))
   ipcMain.handle(IpcChannel.stopWindowResize, stopResize)
 
+  if (startsMaximized) toggleMaximize()
+
   // Dragging a maximized window by its title bar moves it off the work area, so it is no longer maximized.
   window.on('move', () => {
     if (restoreBounds && !isSameBounds(window.getBounds(), screen.getDisplayMatching(window.getBounds()).workArea)) {
@@ -60,4 +61,8 @@ export function registerWindowFrame(window: BrowserWindow, publishState: (state:
   })
   window.on('blur', stopResize)
   window.on('closed', stopResize)
+  return () => {
+    const { width, height } = restoreBounds ?? window.getNormalBounds()
+    return { width, height, isMaximized: restoreBounds !== undefined }
+  }
 }

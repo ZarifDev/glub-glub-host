@@ -22,6 +22,7 @@ it('releases allocated resources when the shader program cannot link', () => {
     attachShader: vi.fn(),
     linkProgram: vi.fn(),
     getProgramParameter: vi.fn(() => false),
+    getProgramInfoLog: vi.fn(() => 'Falha simulada'),
     deleteShader: vi.fn(),
     deleteProgram: vi.fn(),
     deleteBuffer: vi.fn()

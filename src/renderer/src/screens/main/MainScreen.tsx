@@ -1,12 +1,10 @@
-import { faFlask, faTrashCan } from '@fortawesome/free-solid-svg-icons'
+import { faTrashCan } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CheckItem, GitHubAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile, RecoveryAction, UpdateState } from '../../../../shared/contract'
 import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
-import { ActionRow } from '../../components/action-row/ActionRow'
 import { BackupLimitSelect } from '../../components/backup-limit-select/BackupLimitSelect'
-import { Button } from '../../components/button/Button'
 import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { GroupTitle } from '../../components/group-title/GroupTitle'
@@ -22,7 +20,9 @@ import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { ServerNotices } from '../../components/server-status/ServerNotices'
 import { ServerStatus } from '../../components/server-status/ServerStatus'
+import { describeServerHero } from '../../components/server-status/describe-server-hero'
 import { describeLocalTransfer } from '../../components/server-status/local-transfer'
+import { resolveServerGlow, resolveServerGlowTuning } from '../../components/server-status/server-glow-states'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
 import { VersionSelect } from '../../components/version-select/VersionSelect'
 import { useAsyncAction } from '../../hooks/use-async-action'
@@ -35,11 +35,15 @@ import { ModsScreen } from '../mods/ModsScreen'
 import { ServerOptionsFields } from '../server/ServerOptionsFields'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
-import { PREVIEW_STATES } from './preview-states'
+import { GlowTuningPanel } from './GlowTuningPanel'
+import { GlowStateSelection } from './GlowStateSelection'
+import { canPreviewSession, PREVIEW_STATES } from './preview-states'
+import { useGlowProfiles } from './use-glow-profiles'
 import { useServerPreview } from './use-server-preview'
 import './main-screen.css'
 
 export type MainView = 'home' | 'mods' | 'world' | 'backups' | 'members' | 'settings'
+const usePreview = import.meta.env.DEV ? useServerPreview : () => undefined
 
 interface MainScreenProps {
   group: Group
@@ -48,6 +52,7 @@ interface MainScreenProps {
   update: UpdateState
   minecraftVersions?: string[]
   view: MainView
+  isDevMode?: boolean
   onViewChange: (view: MainView) => void
   joinRequests: JoinRequest[]
   checks: CheckItem[]
@@ -68,7 +73,7 @@ export function MainScreen(props: MainScreenProps) {
   const scrollArea = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (scrollArea.current) scrollArea.current.scrollTop = 0
-  }, [props.view])
+  }, [props.view, props.isDevMode])
 
   return (
     <div className="main-screen" data-home={props.view === 'home' || undefined}>
@@ -82,13 +87,13 @@ export function MainScreen(props: MainScreenProps) {
         </nav>
       )}
       <div className="main-screen-scroll" data-with-tabs={hasGroupNavigation || undefined} ref={scrollArea}>
-        <MainContent {...props} revealHero={() => scrollArea.current?.scrollTo({ top: 0 })} />
+        <MainContent {...props} />
       </div>
     </div>
   )
 }
 
-function MainContent(props: MainScreenProps & { revealHero: () => void }) {
+function MainContent(props: MainScreenProps) {
   const { group, account, profile, update, minecraftVersions, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
   const status = useSessionStatus(group)
@@ -104,9 +109,13 @@ function MainContent(props: MainScreenProps & { revealHero: () => void }) {
   const isHostPending = isHostStatusPending(status)
   const isRemovalBlocked = isBusy || isSessionActive || status.phase === 'remote-host' ||
     (isHostPending && status.lastKnownAvailability !== 'closed')
-  const canPreview = view === 'home' && !isRemovalBlocked && !describeLocalTransfer(status, sync)
-  const preview = useServerPreview(profile.playerName, canPreview)
-  const demo = preview.snapshot
+  const canPreview = import.meta.env.DEV && Boolean(props.isDevMode) && view === 'home' && !isBusy && canPreviewSession(status, sync)
+  const demo = usePreview(profile.playerName, canPreview)
+  const snapshot = demo?.snapshot
+  const { profiles: glowProfiles, stateProfiles, enabledStates, setGlowEnabled, setStateProfile, saveError: glowSaveError } = useGlowProfiles()
+  const demoState = import.meta.env.DEV && snapshot ? describeServerHero(snapshot.status, snapshot.sync).glowState : undefined
+  const glowAppearance = demoState && resolveServerGlow(demoState, enabledStates)
+  const glowTuning = glowAppearance && demoState ? resolveServerGlowTuning(demoState, glowProfiles, stateProfiles) : undefined
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const play = (mode?: HostingMode) => run(() => hostApi.play(group, mode))
@@ -130,9 +139,9 @@ function MainContent(props: MainScreenProps & { revealHero: () => void }) {
   const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage
   const heroMessage = recoveryAction.errorMessage ?? (heroCheck ? describeCheckProblem(heroCheck) : recovery ? status.message : actionError)
   const heroRecovery = demo
-    ? demo.status.recovery && {
-      action: demo.status.recovery,
-      onClick: () => demo.status.recovery === 'retry' ? preview.play('server') : preview.choose('idle')
+    ? demo.snapshot.status.recovery && {
+      action: demo.snapshot.status.recovery,
+      onClick: () => demo.snapshot.status.recovery === 'retry' ? demo.play('server') : demo.choose('idle')
     }
     : recovery && { action: recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(recovery) }
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
@@ -201,40 +210,54 @@ function MainContent(props: MainScreenProps & { revealHero: () => void }) {
           onCancel={() => setClosingHost(undefined)}
         />
       )}
-      {demo && preview.isConfirming && (
+      {import.meta.env.DEV && demo?.isConfirming && (
         <ConfirmDialog
           title="Fechar servidor simulado?"
           warning="A prévia vai passar pelos estados de encerramento e envio."
           confirmLabel="Fechar"
-          onConfirm={preview.stop}
-          onCancel={() => preview.setIsConfirming(false)}
+          onConfirm={demo.stop}
+          onCancel={() => demo.setIsConfirming(false)}
         />
       )}
       <ServerStatus
-        status={demo?.status ?? status}
-        sync={demo?.sync ?? sync}
+        status={snapshot?.status ?? status}
+        sync={snapshot?.sync ?? sync}
         actionError={demo ? undefined : heroMessage}
         recovery={heroRecovery}
+        glowProfiles={glowProfiles}
+        glowStateProfiles={stateProfiles}
+        glowSelection={enabledStates}
         title={<GroupTitle name={group.name} isEditable={!demo && isOwner && !isRemovalBlocked} isBusy={isBusy || isHostPending} onRename={rename} />}
       />
       <ServerActions
-        status={demo?.status ?? status}
-        sync={demo?.sync ?? sync}
+        status={snapshot?.status ?? status}
+        sync={snapshot?.sync ?? sync}
         isPlayBlocked={!demo && isRadminMissing}
         isPlayBusy={!demo && isBusy}
         isStopBusy={!demo && stopAction.isBusy}
         isCancelBusy={!demo && cancelAction.isBusy}
-        onPlay={demo ? preview.play : (mode) => void play(mode)}
-        onStop={demo ? preview.stop : () => void stop()}
-        onCancelTransfer={demo ? () => preview.choose('idle') : () => void cancelTransfer()}
+        onPlay={demo ? demo.play : (mode) => void play(mode)}
+        onStop={demo ? demo.stop : () => void stop()}
+        onCancelTransfer={demo ? () => demo.choose('idle') : () => void cancelTransfer()}
         canClose={Boolean(demo) || isManager}
-        onClose={demo ? () => preview.setIsConfirming(true) : () => setClosingHost(status.host)}
+        onClose={demo ? () => demo.setIsConfirming(true) : () => setClosingHost(status.host)}
       />
-      {demo && (
+      {import.meta.env.DEV && demo && (
         <ListGroup title="Simulação" hasFields>
-          <SelectRow label="Estado simulado" options={[...PREVIEW_STATES]} value={preview.state} onChange={preview.choose} />
-          <Button label="Sair da simulação" variant="danger-secondary" size="compact" onClick={preview.exit} />
+          <SelectRow label="Estado simulado" options={[...PREVIEW_STATES]} value={demo.state} onChange={demo.choose} />
+          <GlowStateSelection enabledStates={enabledStates} onChange={setGlowEnabled} />
+          {!glowAppearance && <ErrorMessage message={glowSaveError} />}
         </ListGroup>
+      )}
+      {import.meta.env.DEV && demoState && glowAppearance && glowTuning && (
+        <GlowTuningPanel
+          key={demoState}
+          appearance={glowAppearance}
+          tuning={glowTuning}
+          saveError={glowSaveError}
+          onChange={(tuning) => setStateProfile(demoState, tuning)}
+          onReset={() => setStateProfile(demoState, resolveServerGlowTuning(demoState))}
+        />
       )}
       <fieldset className="server-settings" disabled={Boolean(demo)}>
         <div className="host-settings">
@@ -254,10 +277,6 @@ function MainContent(props: MainScreenProps & { revealHero: () => void }) {
           </div>
         </details>
       </fieldset>
-      {canPreview && !demo && <ActionRow label="Simular servidor" icon={faFlask} onClick={() => {
-        preview.enter()
-        props.revealHero()
-      }} />}
       {!demo && <ServerNotices status={status} sync={sync} onCopyAddress={() => void joinNetwork()} />}
       {!demo && recovery && <ErrorMessage message={actionError} />}
       {!demo && isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}

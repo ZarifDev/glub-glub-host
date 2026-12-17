@@ -5,12 +5,12 @@ import { describeServerHero } from './describe-server-hero'
 const idle: SessionStatus = { phase: 'idle', players: [], loginsInGame: [] }
 
 describe('describeServerHero', () => {
-  it('keeps the neutral frame for stopped servers, startup errors and host lookup warnings', () => {
+  it('keeps error and lookup status feedback when their gradients are enabled', () => {
     expect(describeServerHero(idle, { phase: 'retrying' }, 'Pasta do Minecraft não encontrada')).toMatchObject({
-      appearance: 'neutral', isStopped: false, tone: 'danger', feedback: 'Pasta do Minecraft não encontrada'
+      appearance: 'stopping', isStopped: false, tone: 'danger', feedback: 'Pasta do Minecraft não encontrada'
     })
-    expect(describeServerHero({ ...idle, phase: 'error' }, { phase: 'disabled' }).appearance).toBe('neutral')
-    expect(describeServerHero({ ...idle, isHostStatusUnavailable: true }, { phase: 'disabled' }).appearance).toBe('neutral')
+    expect(describeServerHero({ ...idle, phase: 'error' }, { phase: 'disabled' }).glowState).toBe('error')
+    expect(describeServerHero({ ...idle, isHostStatusUnavailable: true }, { phase: 'disabled' }).glowState).toBe('unavailable')
   })
 
   it('uses the open appearance with host and players despite a stale sync status', () => {
@@ -31,8 +31,10 @@ describe('describeServerHero', () => {
   })
 
   it('distinguishes a backup on disk from world transfer and remote upload', () => {
-    expect(describeServerHero({ ...idle, phase: 'saving', isBackingUp: true }, { phase: 'disabled' }).appearance).toBe('neutral')
-    expect(describeServerHero({ ...idle, phase: 'remote-host', advertisedActivity: 'transferring' }, { phase: 'disabled' }).appearance).toBe('transfer')
+    expect(describeServerHero({ ...idle, phase: 'saving', isBackingUp: true }, { phase: 'disabled' })).toMatchObject({
+      glowState: 'backup', showsProgress: false
+    })
+    expect(describeServerHero({ ...idle, phase: 'remote-host', advertisedActivity: 'transferring' }, { phase: 'disabled' }).glowState).toBe('uploading')
   })
 
   it('uses the stopping appearance for local and remote servers', () => {

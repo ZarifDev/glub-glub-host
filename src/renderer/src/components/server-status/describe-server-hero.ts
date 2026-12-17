@@ -5,6 +5,7 @@ import { describeTransferProgress } from '../../format/format-bytes'
 import { formatTime } from '../../format/format-moment'
 import { describeSession } from './describe-session'
 import { describeLocalTransfer } from './local-transfer'
+import { resolveServerGlow, type ServerGlowState } from './server-glow-states'
 
 export function describeServerHero(status: SessionStatus, sync: SyncStatus, actionError?: string, recovery = status.recovery) {
   const session = describeSession(status)
@@ -25,11 +26,15 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
     ? describeTransferProgress(transfer.source === 'session' ? status.progress : sync.progress)
     : undefined
   const isUploading = status.phase === 'saving' || isRemoteTransfer || (transfer?.source === 'sync' && sync.phase === 'uploading')
-  let appearance = 'neutral'
-  if (isStopping) appearance = 'stopping'
-  else if (isTransferring) appearance = 'transfer'
-  else if (isStarting) appearance = 'starting'
-  else if (isOpen) appearance = 'open'
+  const glowState: ServerGlowState = isError ? 'error'
+    : isStopping ? 'stopping'
+    : isTransferring ? (isUploading ? 'uploading' : 'downloading')
+    : isStarting ? (status.phase === 'checking' ? 'preparing' : 'starting')
+    : isOpen ? 'open'
+    : status.isBackingUp ? 'backup'
+    : status.isHostStatusUnavailable || remoteActivity === 'unreachable' ? 'unavailable'
+    : status.isLookingForHost && !isStopped ? 'lookup'
+    : 'idle'
   let icon = session.icon
   if (isStopping || isStarting) icon = faSpinner
   else if (isTransferring) icon = isUploading ? faCloudArrowUp : faCloudArrowDown
@@ -47,7 +52,8 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
   } else if (isOpen && hostName && !actionError) feedback = `Aberto por ${hostName}`
 
   return {
-    appearance,
+    appearance: resolveServerGlow(glowState) ?? 'neutral',
+    glowState,
     feedback,
     icon,
     cutout: icon === faFolder ? faXmark : undefined,

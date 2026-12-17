@@ -1,20 +1,17 @@
 import { BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
+import { MINIMUM_WINDOW_SIZE, type WindowPlacement } from './window-placement'
 
-const WINDOW_WIDTH = 920
-const WINDOW_HEIGHT = 720
-export const WINDOW_MIN_WIDTH = 800
-export const WINDOW_MIN_HEIGHT = 600
 const TRANSPARENT = '#00000000'
 export const APP_TITLE = 'Glub Glub Host'
 
 /** Frameless and transparent so the app draws its own rounded corners; resizing comes from window-frame.ts. */
-export function createMainWindow(): BrowserWindow {
+export function createMainWindow({ width, height }: WindowPlacement): BrowserWindow {
   const window = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: WINDOW_HEIGHT,
-    minWidth: WINDOW_MIN_WIDTH,
-    minHeight: WINDOW_MIN_HEIGHT,
+    width,
+    height,
+    minWidth: MINIMUM_WINDOW_SIZE.width,
+    minHeight: MINIMUM_WINDOW_SIZE.height,
     title: APP_TITLE,
     show: false,
     autoHideMenuBar: true,

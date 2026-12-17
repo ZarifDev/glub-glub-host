@@ -1,4 +1,4 @@
-import { app, Menu, type BrowserWindow } from 'electron'
+import { app, Menu, screen, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import type { Group, LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
 import { IDLE_SESSION_STATUS, IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
@@ -9,7 +9,7 @@ import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
 import { TokenStore } from './account/token-store'
 import { backupsDirFor, defaultBackupsDir } from './app/backups-dir'
-import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath } from './app/app-paths'
+import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath, getWindowPlacementPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { findMissingMods } from './mods/missing-mods'
 import { notifyModsChanged } from './app/mods-notifier'
@@ -24,6 +24,7 @@ import { syncAllGroupsOnce } from './app/login-sync'
 import { ensureFirewallRules } from './app/firewall'
 import { createMainWindow } from './app/main-window'
 import { registerWindowFrame } from './app/window-frame'
+import { loadWindowPlacement, saveWindowPlacement } from './app/window-placement'
 import { GroupService } from './group/group-service'
 import { readMemberProfiles } from './group/member-profiles'
 import { registerIpc } from './ipc/register-ipc'
@@ -285,9 +286,12 @@ function startApp(): void {
     loginSync?.abort.abort()
     await loginSync?.done
     Menu.setApplicationMenu(null)
-    const window = createMainWindow()
+    const placementPath = getWindowPlacementPath()
+    const placement = await loadWindowPlacement(placementPath, screen.getPrimaryDisplay().workAreaSize)
+    const window = createMainWindow(placement)
     mainWindow = window
-    registerWindowFrame(window, (state) => events.send(IpcChannel.windowState, state))
+    const readPlacement = registerWindowFrame(window, placement.isMaximized, (state) => events.send(IpcChannel.windowState, state))
+    window.on('close', () => saveWindowPlacement(placementPath, readPlacement()))
     window.webContents.on('did-finish-load', () => events.replay())
     window.on('focus', () => autoUpdate.checkOnFocus())
     guardClose(window, {

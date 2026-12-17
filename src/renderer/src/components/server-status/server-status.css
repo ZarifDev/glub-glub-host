@@ -22,6 +22,18 @@
   initial-value: transparent;
 }
 
+@property --hero-fallback-phase {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0turn;
+}
+
+@property --hero-fallback-morph-phase {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0turn;
+}
+
 .server-notices {
   display: flex;
   flex: none;
@@ -41,6 +53,33 @@
 }
 
 .server-hero {
+  --hero-deformation: var(--hero-fallback-deformation, 1);
+  --hero-fallback-reach: calc(var(--server-mesh-fallback-drift) * var(--hero-deformation) / (1 + var(--hero-deformation)));
+  --hero-travel-angle: calc(var(--hero-fallback-phase) + var(--hero-fallback-direction, 0deg));
+  --hero-fallback-horizontal: calc(var(--hero-fallback-reach) * cos(var(--hero-travel-angle)));
+  --hero-fallback-vertical: calc(-1 * var(--hero-fallback-reach) * sin(var(--hero-travel-angle)));
+  --hero-shape-morph: calc(var(--hero-deformation) / (1 + var(--hero-deformation)) * sin(var(--hero-fallback-morph-phase)));
+  --hero-shape-width: calc(var(--hero-shape-scale) * (0.45 + 0.55 * var(--hero-fallback-stretch, 1)) * (1 + var(--hero-shape-morph) * 0.28));
+  --hero-shape-height: calc(var(--hero-shape-scale) * (1 - var(--hero-shape-morph) * 0.24));
+  --hero-shape-scale: calc(0.35 + 0.65 * var(--hero-fallback-size, 1));
+  --hero-shape-center: calc(100% + (var(--hero-fallback-position, 0.76) - 0.76) * 100%);
+  --hero-shape-lean: calc(sin(var(--hero-fallback-tilt, 0deg)) * 30%);
+  --hero-crest-center: calc(50% + var(--hero-fallback-vertical) + var(--hero-shape-lean));
+  --hero-travel-center: calc(var(--hero-shape-center) + var(--hero-fallback-horizontal));
+  --hero-halo-scale: calc(1 + var(--hero-fallback-softness, 0) * 0.45);
+  --hero-saturation: var(--hero-fallback-saturation, 1);
+  --hero-chroma: var(--hero-fallback-color, 0);
+  --hero-warmth: calc(var(--hero-chroma) * var(--hero-fallback-warmth, 0));
+  --hero-cool-share: calc(72% * var(--hero-chroma) / (3 + var(--hero-chroma)));
+  --hero-warm-share: calc(60% * var(--hero-warmth) / (5 + var(--hero-warmth)));
+  --hero-crest-mix: color-mix(in oklab, var(--hero-crest), var(--hero-cool, var(--hero-crest)) var(--hero-cool-share));
+  --hero-light-mix: color-mix(in oklab, var(--hero-light), var(--hero-warm, var(--hero-light)) var(--hero-warm-share));
+  --hero-crest-color: oklch(from var(--hero-crest-mix) l calc(c * var(--hero-saturation)) h);
+  --hero-light-color: oklch(from var(--hero-light-mix) l calc(c * var(--hero-saturation)) h);
+  --hero-halo-color: color-mix(in oklab, var(--hero-crest-color) calc(var(--hero-fallback-softness, 0) * 40%), transparent);
+  --hero-edge-inset: calc(var(--server-mesh-edge-range) * var(--hero-edge-definition, 0));
+  --hero-edge-start: calc(var(--server-mesh-core) + var(--hero-edge-inset));
+  --hero-edge-end: calc(100% - var(--hero-edge-inset));
   position: relative;
   isolation: isolate;
   display: grid;
@@ -54,19 +93,30 @@
   padding: var(--space-lg);
   border-radius: var(--radius-lg);
   overflow: clip;
-  background-color: var(--hero-ambient);
+  background-color: oklch(from var(--hero-ambient) l calc(c * var(--hero-saturation)) h);
   background-image:
     radial-gradient(
       ellipse var(--server-mesh-shade-width) var(--server-mesh-shade-height) at left bottom in oklab,
-      var(--hero-backdrop) var(--server-mesh-core), transparent
+      oklch(from var(--hero-backdrop) l calc(c * var(--hero-saturation)) h) var(--server-mesh-core), transparent
     ),
     radial-gradient(
-      ellipse var(--server-mesh-light-width) var(--server-mesh-light-height) at right top in oklab,
-      var(--hero-light) var(--server-mesh-core), var(--server-mesh-light-falloff), transparent
+      ellipse calc(var(--server-mesh-light-radius) * var(--hero-shape-width))
+        calc(var(--server-mesh-light-radius) * var(--hero-shape-height))
+        at var(--hero-travel-center)
+          calc(var(--hero-fallback-vertical) - var(--hero-shape-lean)) in oklab,
+      var(--hero-light-color) var(--hero-edge-start), transparent var(--hero-edge-end)
     ),
     radial-gradient(
-      ellipse var(--server-mesh-crest-width) var(--server-mesh-crest-height) at right center in oklab,
-      var(--hero-crest) var(--server-mesh-core), transparent
+      ellipse calc(var(--server-mesh-crest-radius) * var(--hero-shape-width))
+        calc(var(--server-mesh-crest-radius) * var(--hero-shape-height))
+        at var(--hero-travel-center) var(--hero-crest-center) in oklab,
+      var(--hero-crest-color) var(--hero-edge-start), transparent var(--hero-edge-end)
+    ),
+    radial-gradient(
+      ellipse calc(var(--server-mesh-crest-radius) * var(--hero-shape-width) * var(--hero-halo-scale))
+        calc(var(--server-mesh-crest-radius) * var(--hero-shape-height) * var(--hero-halo-scale))
+        at var(--hero-travel-center) var(--hero-crest-center) in oklab,
+      var(--hero-halo-color), transparent
     );
   box-shadow: inset 0 0 0 var(--size-outline) var(--server-hero-outline, var(--surface-action-primary));
   transition: --hero-backdrop var(--duration-base) var(--ease-standard),
@@ -92,13 +142,26 @@
   .server-hero-glow[data-ready]:not([data-appearance='neutral']) {
     opacity: 1;
   }
+
+  .server-hero[data-glow-motion]:has(.server-hero-glow[data-fallback]) {
+    animation:
+      hero-fallback-drift calc(var(--duration-server-mesh-fallback) / max(var(--hero-fallback-speed), 0.01))
+        linear infinite var(--hero-fallback-travel-playback),
+      hero-fallback-morph calc(var(--duration-server-mesh-fallback) / max(var(--hero-fallback-morph-speed), 0.01))
+        linear infinite var(--hero-fallback-morph-playback);
+  }
 }
 
-.server-hero-asleep {
-  inline-size: var(--size-server-hero-icon);
-  block-size: var(--size-server-hero-icon);
-  background: var(--surface-action-primary);
-  mask: url('./server-asleep.svg') center / contain no-repeat;
+@keyframes hero-fallback-drift {
+  to {
+    --hero-fallback-phase: 1turn;
+  }
+}
+
+@keyframes hero-fallback-morph {
+  to {
+    --hero-fallback-morph-phase: 1turn;
+  }
 }
 
 .server-hero:not([data-appearance='neutral']) {
@@ -147,18 +210,53 @@
 }
 
 .server-hero-status .icon-badge[data-size='state'] {
+  position: relative;
   width: var(--size-server-hero-icon);
   height: var(--size-server-hero-icon);
   box-shadow: none;
+  transition: color var(--duration-base) var(--ease-standard);
+}
+
+.server-hero[data-appearance='neutral'] .server-hero-icon[data-asleep] {
+  color: var(--surface-action-primary);
 }
 
 .server-hero-status .icon-badge svg {
   inline-size: 100%;
   block-size: 100%;
+  overflow: visible;
+  transform-origin: center;
 }
 
 .server-hero-status .progress-ring {
-  --progress-ring-inset: calc(-1 * var(--space-sm));
+  --progress-ring-inset: calc(-1 * var(--space-md));
+}
+
+.server-hero-asleep-animation {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .server-hero-icon > svg {
+    transition: opacity var(--duration-base) var(--ease-standard);
+  }
+
+  .server-hero-icon[data-asleep] > svg {
+    opacity: 0;
+  }
+
+  .server-hero-asleep-animation {
+    position: absolute;
+    inset: 0;
+    display: block;
+    background: currentColor;
+    mask: url('./server-asleep-animated.svg') center / contain no-repeat;
+    animation: server-asleep-enter var(--duration-base) var(--ease-standard) both;
+  }
+}
+
+@keyframes server-asleep-enter {
+  from { opacity: 0; }
 }
 
 .server-hero:not([data-appearance='neutral']) :is(.icon-badge[data-size='state'], .group-title-pencil) {

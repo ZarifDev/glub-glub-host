@@ -41,8 +41,13 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   const groupKey = group && `${group.owner}/${group.name}`
   // The view belongs to the group it was opened in, so switching servers goes back home.
   const [openedView, setOpenedView] = useState<{ groupKey?: string; view: MainView }>({ view: 'home' })
+  const [devGroupKey, setDevGroupKey] = useState<string>()
   const view = openedView.groupKey === groupKey ? openedView.view : 'home'
-  const setView = (next: MainView) => setOpenedView({ groupKey, view: next })
+  const setView = (next: MainView) => {
+    setOpenedView({ groupKey, view: next })
+    if (import.meta.env.DEV && next !== 'home') setDevGroupKey(undefined)
+  }
+  const isDevMode = import.meta.env.DEV && Boolean(groupKey && devGroupKey === groupKey)
 
   useEffect(() => setGroupStep(undefined), [groupKey])
   // Closing only hides the window, so opening the app again would otherwise show the screen it was left on.
@@ -51,6 +56,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
       hostApi.onWindowHidden(() => {
         setGroupStep(undefined)
         setOpenedView({ view: 'home' })
+        if (import.meta.env.DEV) setDevGroupKey(undefined)
       }),
     []
   )
@@ -83,6 +89,13 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
         activeServer={group}
         onChooseGroupStep={setGroupStep}
         onProfileChanged={onProfileChanged}
+        devMode={import.meta.env.DEV ? {
+          isOn: isDevMode,
+          onChange: (enabled) => {
+            setDevGroupKey(enabled ? groupKey : undefined)
+            if (enabled) setView('home')
+          }
+        } : undefined}
       >
         <MainScreen
           key={groupKey}
@@ -93,6 +106,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
           minecraftVersions={minecraftVersions}
           view={view}
           onViewChange={setView}
+          isDevMode={isDevMode}
           joinRequests={joinRequests}
           checks={checks}
           onRefreshChecks={onRefreshChecks}

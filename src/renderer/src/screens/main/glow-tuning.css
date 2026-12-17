@@ -1,0 +1,116 @@
+.glow-tuning-notice,
+.glow-tuning-reduced-motion {
+  display: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .main-screen:has(.server-hero-glow[data-fallback]) .glow-tuning-notice {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow-tuning-reduced-motion {
+    display: block;
+  }
+
+  .glow-tuning-field:is([data-motion-only], [data-webgl-only]) {
+    display: none;
+  }
+}
+
+.glow-tuning-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm) var(--space-md);
+}
+
+.glow-tuning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.glow-tuning-feedback {
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.glow-tuning-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--text-primary);
+  font-size: var(--font-size-caption);
+}
+
+.main-screen:has(.server-hero-glow[data-fallback]) .glow-tuning-field[data-webgl-only] {
+  display: none;
+}
+
+:is(.glow-tuning-field, .glow-tuning-color):has(input:disabled) {
+  opacity: var(--opacity-disabled);
+}
+
+.glow-tuning-field > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.glow-number-field {
+  display: flex;
+  min-block-size: var(--size-field-compact);
+  border-radius: var(--radius-sm);
+  background: var(--surface-field);
+}
+
+.glow-number-field > input {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: var(--space-sm);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+.glow-number-field > input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.glow-number-drag {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding-inline: var(--space-sm);
+  color: var(--text-muted);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.glow-number-field:has(input:disabled) .glow-number-drag {
+  cursor: default;
+}
+
+.glow-tuning-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  font-size: var(--font-size-caption);
+}
+
+.glow-tuning-color > input {
+  inline-size: var(--size-avatar);
+  block-size: var(--size-avatar-compact);
+  padding: 0;
+  cursor: pointer;
+}

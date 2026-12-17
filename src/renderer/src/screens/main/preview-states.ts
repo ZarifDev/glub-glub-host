@@ -1,5 +1,7 @@
 import type { HostLock, SessionStatus, SyncStatus } from '../../../../shared/contract'
 import { IDLE_SESSION_STATUS } from '../../../../shared/initial-states'
+import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
+import { describeLocalTransfer } from '../../components/server-status/local-transfer'
 
 export const PREVIEW_STATES = [
   { value: 'idle', label: 'Desligado' },
@@ -21,6 +23,11 @@ export const PREVIEW_STATES = [
 ] as const
 
 export type PreviewState = (typeof PREVIEW_STATES)[number]['value']
+
+export function canPreviewSession(status: SessionStatus, sync: SyncStatus): boolean {
+  return !isActivePhase(status.phase) && status.phase !== 'remote-host' &&
+    (!isHostStatusPending(status) || status.lastKnownAvailability === 'closed') && !describeLocalTransfer(status, sync)
+}
 
 const PREVIEW_WORLD_BYTES = 128 * 1024 * 1024
 const EXAMPLE_REMOTE_ADDRESS = '192.0.2.1'

@@ -8,18 +8,19 @@ const PROGRESS_REFRESH_MS = 150
 const EXAMPLE_COMPLETION = 0.46
 const STOP_SEQUENCE: PreviewState[] = ['stopping', 'backup', 'saving', 'idle']
 
-export function useServerPreview(playerName: string, isHome: boolean) {
+export function useServerPreview(playerName: string, isEnabled: boolean) {
   const [sequence, setSequence] = useState<PreviewState[]>([])
   const [completion, setCompletion] = useState(EXAMPLE_COMPLETION)
   const [isConfirming, setIsConfirming] = useState(false)
   const [startedAt, setStartedAt] = useState('')
-  const state = isHome ? sequence[0] : undefined
+  const state = isEnabled ? sequence[0] : undefined
 
   useEffect(() => {
-    if (isHome) return
-    setSequence([])
     setIsConfirming(false)
-  }, [isHome])
+    setCompletion(EXAMPLE_COMPLETION)
+    setSequence(isEnabled ? ['idle'] : [])
+    if (isEnabled) setStartedAt(new Date().toISOString())
+  }, [isEnabled])
 
   useEffect(() => {
     if (!state || sequence.length < 2) return
@@ -46,14 +47,6 @@ export function useServerPreview(playerName: string, isHome: boolean) {
     setCompletion(EXAMPLE_COMPLETION)
     setSequence([chosen.value])
   }
-  const enter = () => {
-    setStartedAt(new Date().toISOString())
-    choose('idle')
-  }
-  const exit = () => {
-    setSequence([])
-    setIsConfirming(false)
-  }
   const play = (mode: HostingMode) => {
     setStartedAt(new Date().toISOString())
     setCompletion(0)
@@ -65,15 +58,13 @@ export function useServerPreview(playerName: string, isHome: boolean) {
     setSequence(state === 'checking' || state === 'starting' ? ['idle'] : STOP_SEQUENCE)
   }
 
-  return {
+  return state ? {
     state,
-    snapshot: state ? previewSnapshot(state, playerName, startedAt, completion) : undefined,
+    snapshot: previewSnapshot(state, playerName, startedAt, completion),
     isConfirming,
     setIsConfirming,
-    enter,
-    exit,
     choose,
     play,
     stop
-  }
+  } : undefined
 }

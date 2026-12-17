@@ -63,3 +63,21 @@
 .server-profile:hover {
   opacity: var(--opacity-hover);
 }
+
+.server-dev-mode {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin-inline-start: var(--space-md);
+  -webkit-app-region: no-drag;
+}
+
+.server-dev-mode .toggle-row {
+  min-block-size: var(--size-sidebar-profile);
+  padding: 0;
+  gap: var(--space-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
