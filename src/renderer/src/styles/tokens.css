@@ -91,6 +91,7 @@
   --motion-travel: var(--space-sm);
   --duration-fast: 120ms;
   --duration-base: 240ms;
+  --duration-server-icon-morph: 400ms;
   --duration-indeterminate: 1200ms;
   --duration-morph: 360ms;
   --duration-morph-trail: 560ms;
@@ -194,6 +195,7 @@
     --motion-travel: 0px;
     --duration-fast: 0ms;
     --duration-base: 0ms;
+    --duration-server-icon-morph: 0ms;
     --duration-indeterminate: 0ms;
     --duration-morph: 0ms;
     --duration-morph-trail: 0ms;

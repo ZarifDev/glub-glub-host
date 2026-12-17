@@ -214,7 +214,7 @@
   width: var(--size-server-hero-icon);
   height: var(--size-server-hero-icon);
   box-shadow: none;
-  transition: color var(--duration-base) var(--ease-standard);
+  transition: color var(--duration-server-icon-morph) var(--ease-standard);
 }
 
 .server-hero[data-appearance='neutral'] .server-hero-icon[data-asleep] {
@@ -238,7 +238,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .server-hero-icon > svg {
-    transition: opacity var(--duration-base) var(--ease-standard);
+    transition: opacity var(--duration-server-icon-morph) var(--ease-standard);
   }
 
   .server-hero-icon[data-asleep] > svg {
@@ -252,7 +252,7 @@
     background: currentColor;
     mask: url('./server-asleep-animated.svg') center / contain no-repeat;
     scale: var(--scale-server-asleep);
-    animation: server-asleep-enter var(--duration-base) var(--ease-standard) both;
+    animation: server-asleep-enter var(--duration-server-icon-morph) var(--ease-standard) both;
   }
 }
 

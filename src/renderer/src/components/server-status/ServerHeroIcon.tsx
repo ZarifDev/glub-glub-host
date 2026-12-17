@@ -59,7 +59,7 @@ export function ServerHeroIcon({ icon, cutout, tone, isAsleep, isSpinning }: Ser
       frame = undefined
       const target = latest
       const styles = getComputedStyle(svg)
-      const duration = durationMs(styles, '--duration-base')
+      const duration = durationMs(styles, '--duration-server-icon-morph')
       if (reducedMotion.matches || !duration || failedEngine) {
         morph?.kill()
         cancelRotation()

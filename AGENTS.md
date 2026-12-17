@@ -69,6 +69,10 @@ Linguagem visual da Apple (HIG): títulos grandes, listas agrupadas, cantos arre
 - Título curto em português, linha em branco, e a lista do que mudou.
 - Sem linha `Co-Authored-By` nem qualquer assinatura de ferramenta. O hook `.githooks/commit-msg` remove a linha se ela aparecer; num clone novo, ativar com `git config core.hooksPath .githooks`.
 
+## Publicação
+
+- Publicar uma versão, inclusive por tag que dispara o workflow de release, só quando o usuário pedir explicitamente essa publicação.
+
 ## Testes do agente
 
 - Durante alterações e testes, nunca fechar nem reiniciar um servidor em uso, seja local ou remoto.

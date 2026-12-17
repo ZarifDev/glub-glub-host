@@ -2,6 +2,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faCloudArrowUp,
   faDownload,
+  faFloppyDisk,
   faServer,
   faSpinner,
   faTriangleExclamation
@@ -51,7 +52,7 @@ export function describeSession(status: SessionStatus): SessionView {
     case 'remote-host':
       return describeRemoteHost(status)
     case 'saving':
-      return { icon: faCloudArrowUp, tone: 'accent', title: 'Salvando', detail: message }
+      return { icon: status.isBackingUp ? faFloppyDisk : faCloudArrowUp, tone: 'accent', title: 'Salvando', detail: message }
     case 'stopping':
       return { icon: faSpinner, tone: 'accent', title: 'Parando', detail: message, isSpinning: true }
     case 'error':

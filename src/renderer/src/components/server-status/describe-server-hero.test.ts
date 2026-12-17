@@ -32,9 +32,11 @@ describe('describeServerHero', () => {
 
   it('distinguishes a backup on disk from world transfer and remote upload', () => {
     expect(describeServerHero({ ...idle, phase: 'saving', isBackingUp: true }, { phase: 'disabled' })).toMatchObject({
-      glowState: 'backup', showsProgress: false
+      glowState: 'backup', showsProgress: false, icon: { iconName: 'floppy-disk' }
     })
-    expect(describeServerHero({ ...idle, phase: 'remote-host', advertisedActivity: 'transferring' }, { phase: 'disabled' }).glowState).toBe('uploading')
+    expect(describeServerHero({ ...idle, phase: 'remote-host', advertisedActivity: 'transferring' }, { phase: 'disabled' })).toMatchObject({
+      glowState: 'uploading', icon: { iconName: 'cloud-arrow-up' }
+    })
   })
 
   it('uses the stopping appearance for local and remote servers', () => {
