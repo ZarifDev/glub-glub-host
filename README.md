@@ -42,13 +42,13 @@ O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Mem
 
 ## Sincronização
 
-**Por evento** confere o grupo ao abrir o app, trocar de grupo, hospedar ou detectar uma mudança de anfitrião. Enquanto outra pessoa hospeda, você joga no servidor dela. A cópia local é atualizada depois que o anfitrião termina o envio. Escolha um intervalo se quiser verificações periódicas adicionais.
+**Por evento**, o padrão, confere o grupo ao abrir o app, trocar de grupo, hospedar ou detectar uma mudança de anfitrião. Enquanto outra pessoa hospeda, você joga no servidor dela. A cópia local é atualizada depois que o anfitrião termina o envio. As verificações por intervalo são **experimentais**: escolha um em **Servidor > Sincronização de mundos** só se precisar.
 
 Na LAN, aguarde o app mostrar o nome do mundo. Reabra **Um jogador** para atualizar a lista. O nome do mundo pode ser diferente do nome do grupo.
 
 ## Desempenho
 
-Grupos novos começam com **7 chunks de visão e 4 de simulação**. Em um grupo antigo, use **Servidor > Desempenho > Perfil leve > Aplicar**. A mudança vale na próxima abertura do servidor ou da LAN. A simulação menor pode pausar plantações e fornalhas distantes. Ajuste os dois valores separadamente se precisar.
+Grupos novos começam com **7 chunks de visão e 7 de simulação**. Mobs fora da simulação ficam parados, mesmo visíveis. Mude os dois valores em **Servidor > Desempenho**: menos chunks pesam menos no PC de quem hospeda. A mudança vale na próxima abertura do servidor ou da LAN.
 
 ## Deu errado?
 

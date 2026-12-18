@@ -19,10 +19,10 @@ const settings = { minecraftVersion: '1.20.1', radminNetwork: 'grupo', radminPas
 const custom = { ...DEFAULT_SERVER_OPTIONS, viewDistance: 12, simulationDistance: 8, isLanSimulationAdaptive: true }
 
 it.each([
-  [undefined, { ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4 }],
+  [undefined, { ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 7 }],
   [settings, undefined],
   [{ ...settings, minecraftVersion: '1.19.4', isOnlineMode: false, serverOptions: custom }, custom]
-] as const)('sets lightweight distances only for a fresh group (%j)', async (previous, expected) => {
+] as const)('sets default distances only for a fresh group (%j)', async (previous, expected) => {
   vi.mocked(readGroupSettings).mockResolvedValueOnce(previous)
   const repo = { mode: 'existing', repo: { owner: 'ana', name: 'grupo' } } as const
   await createGroup({ ...settings, repo }, 'ana', { token: 'teste', onUnauthorized: vi.fn() })

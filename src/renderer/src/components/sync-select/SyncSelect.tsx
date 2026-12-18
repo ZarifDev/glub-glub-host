@@ -10,7 +10,7 @@ const DISABLED_VALUE = 'disabled'
 
 const SYNC_OPTIONS = [
   { value: DISABLED_VALUE, label: 'Por evento' },
-  ...rangeOptions(MIN_SYNC_INTERVAL_MINUTES, MAX_SYNC_INTERVAL_MINUTES, (minutes) => `A cada ${minutes} min`)
+  ...rangeOptions(MIN_SYNC_INTERVAL_MINUTES, MAX_SYNC_INTERVAL_MINUTES, (minutes) => `${minutes} min (experimental)`)
 ]
 
 interface SyncSelectProps {

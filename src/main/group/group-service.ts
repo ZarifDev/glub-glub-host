@@ -18,7 +18,7 @@ import type {
   WorldRepo,
   PendingMod
 } from '../../shared/contract'
-import { DEFAULT_SERVER_OPTIONS } from '../../shared/initial-states'
+import { DEFAULT_SERVER_OPTIONS, withoutLegacyDistances } from '../../shared/initial-states'
 import { describeError } from '../../shared/describe-error'
 import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import type { ServerActivity } from '../../shared/session-phases'
@@ -713,7 +713,7 @@ export class GroupService {
       minecraftVersion: settings.minecraftVersion,
       loader: settings.mods?.loader,
       isOnlineMode: settings.isOnlineMode ?? true,
-      serverOptions: { ...DEFAULT_SERVER_OPTIONS, ...settings.serverOptions },
+      serverOptions: withoutLegacyDistances({ ...DEFAULT_SERVER_OPTIONS, ...settings.serverOptions }),
       mods: settings.mods && {
         name: settings.mods.name ?? (await this.localPackName(group, settings.mods)),
         count: settings.mods.files.filter((file) => !file.isAdded).length,

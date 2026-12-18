@@ -6,6 +6,7 @@ import { MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
+import { freeMemoryMb } from '../minecraft/memory-budget'
 import { chunkDistances, MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
 import { gameKey, type LanAgent, type LanGame, type StartLanAgent } from './lan-agent'
@@ -178,7 +179,7 @@ export class LanWorld implements HostedServer {
         const cpuLabel = Number(cpu) >= 0 ? `, CPU ${cpu}%` : ''
         const coresLabel = Number(processors) > 0 ? `, processadores lógicos ${processors}` : ''
         const workersLabel = Number(parallelism) > 0 ? `, workers ativos/alvo ${active}/${parallelism}` : ''
-        console.log(`LAN: tick médio ${tick} ms${peakLabel}${gcLabel}${cpuLabel}${coresLabel}${workersLabel}, fila ${queue} ms, visão ${view}, simulação ${simulation}, sobrecarga ${overloaded ? 'sim' : 'não'}`)
+        console.log(`LAN: tick médio ${tick} ms${peakLabel}${gcLabel}${cpuLabel}${coresLabel}${workersLabel}, fila ${queue} ms, RAM livre ${freeMemoryMb()} MB, visão ${view}, simulação ${simulation}, sobrecarga ${overloaded ? 'sim' : 'não'}`)
         this.lastLoadLog = Date.now()
         this.lastView = view
       }
@@ -193,10 +194,7 @@ export class LanWorld implements HostedServer {
 
   private async deliver(event: ServerLogEvent, gameDir: string, game?: LanGame): Promise<void> {
     if (this.isEnded || (this.holder && gameKey(gameDir) !== gameKey(this.holder))) return
-    if (event.kind === 'tick-delay') {
-      if (this.hostingGame) console.warn(`LAN: servidor atrasado ${event.millis} ms (${event.ticks} ticks)`)
-      return
-    }
+    if (event.kind === 'tick-delay' && !this.hostingGame) return
     if (event.kind === 'ready') {
       // A second launcher can open a copy with the same level name.
       const isOpen = await isWorldOpen(this.worldDir)

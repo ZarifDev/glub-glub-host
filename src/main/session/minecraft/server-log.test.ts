@@ -35,6 +35,12 @@ describe('parseServerLine', () => {
     expect(parseServerLine(line)).toEqual({ kind: 'connected', playerName: 'Ana', address: '::1' })
   })
 
+  it('reads how far behind the server fell, but not from chat', () => {
+    const message = "Can't keep up! Is the server overloaded? Running 2500ms or 50 ticks behind"
+    expect(parseServerLine(`[18dez.2026 10:00:00.000] [Server thread/WARN] [net.minecraft.server.MinecraftServer/]: ${message}`)).toEqual({ kind: 'tick-delay', millis: 2500, ticks: 50 })
+    expect(parseServerLine(`[12:00:00] [Server thread/INFO]: <Bob> ${message}`)).toBeUndefined()
+  })
+
   it('notices a server that gave up while starting', () => {
     const line = '[11dez.2026 01:06:41.852] [main/ERROR] [net.minecraft.server.Main/FATAL]: Failed to start the minecraft server'
     expect(parseServerLine(line)).toEqual({ kind: 'failure', failure: 'boot-failed' })

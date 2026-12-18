@@ -193,6 +193,19 @@ describe('what the player feels', { timeout: 60_000 }, () => {
     expect(tunnel).toBeLessThan(terrainBytes)
   })
 
+  it('keeps a crowded fight responsive on an upload that only fits it once', async () => {
+    const uploadBytesPerMs = 190
+    const fightBytes = 7 * 1024
+    const [friend] = await evening(1, uploadBytesPerMs)
+    await pause(900)
+    await play([friend], 80, {}, fightBytes)
+    const { typical, worst } = felt(friend)
+    process.stdout.write(`MEDIDA combate: ${friend.state.sent} bytes, ${friend.tunnel.downloadBytes()} pelo túnel, ${typical}/${worst} ms (tipico/pior)\n`)
+    expect(friend.matches()).toBe(true)
+    expect(friend.tunnel.downloadBytes()).toBeLessThan(friend.state.sent / 2)
+    expect(worst).toBeLessThan(400)
+  })
+
   it('avoids duplicating a terrain burst with a single guest', async () => {
     const uploadBytesPerMs = 2000
     const terrainBytes = 3 * 1024 * 1024

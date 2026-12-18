@@ -22,7 +22,7 @@ import { createGroupLease, type HostLease } from './host-lease'
 import type { StartLanAgent } from './lan/lan-agent'
 import { LanWorld } from './lan/lan-world'
 import type { HostedServer } from './minecraft/hosted-server'
-import { serverMemoryMb } from './minecraft/memory-budget'
+import { freeMemoryMb, serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
 import { MINECRAFT_PORT, prepareServerFiles } from './minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
@@ -460,6 +460,10 @@ export class PlaySession {
   }
 
   private onServerEvent(logged: ServerLogEvent, runDir: string): void {
+    if (logged.kind === 'tick-delay') {
+      console.warn(`Servidor atrasado ${logged.millis} ms (${logged.ticks} ticks), RAM livre ${freeMemoryMb()} MB`)
+      return
+    }
     // Whoever came through the bridge is told apart by the address they came from, not by localhost.
     const event = logged.kind === 'connected' ? { ...logged, address: peerAddressOf(logged.address) } : logged
     if (event.kind === 'connected') this.addressByPlayer.set(event.playerName, event.address)

@@ -16,6 +16,8 @@ const HEARTBEAT_MS = 1_000
 // A receipt sent at once goes out just ahead of the reply, and a relay then holds the reply behind it.
 const RECEIPT_DELAY_MS = 200
 const BULK_BYTES = 8 * 1024
+// Sent twice, a crowded fight may not fit in the upload. A larger copy delays the receipts and then calls for more copies.
+const RACED_BYTES_PER_BEAT = 16 * 1024
 const MIN_PEER_WINDOW = 2 * BULK_BYTES
 const LOCAL_READ_BYTES = 64 * 1024
 const INITIAL_RECEIPT_WAIT_MS = 260
@@ -58,7 +60,7 @@ interface PathState {
 }
 
 /**
- * Small frames race on both paths. Bulk traffic gets a head start on the direct path.
+ * Light traffic races on both paths. Bulk or sustained traffic gets a head start on the direct path.
  * Only the peer's cumulative receipt can retire bytes from the replay queue.
  */
 export class MultipathLink {
@@ -77,6 +79,7 @@ export class MultipathLink {
   private lastReceipt = 0
   private fallback?: NodeJS.Timeout
   private raceUntil = 0
+  private racedBytes = 0
   private receiptWait = INITIAL_RECEIPT_WAIT_MS
   private progressedAt = 0
   private bulkProgressAt = 0
@@ -162,16 +165,20 @@ export class MultipathLink {
   }
 
   private waitForDirect(): boolean {
-    if (this.isEnding || this.sent - this.confirmed < BULK_BYTES || Date.now() < this.raceUntil) return false
+    if (this.isEnding || Date.now() < this.raceUntil) return false
+    const canRace = this.racedBytes < RACED_BYTES_PER_BEAT
     // Several movement updates awaiting one receipt are still latency-sensitive.
-    if (this.confirmed >= this.lastBulkEnd) return false
+    if (canRace && this.confirmed >= this.lastBulkEnd) return false
     const lastDirectActivity = this.lastDirectActivity()
     if (!lastDirectActivity) return false
     const started = this.unconfirmed[0].queuedAt
     // A burst can take longer than one round trip on a shared upload. Bound the extension even if receipts trickle in.
     const deadline = Math.max(started + this.receiptWait, this.progressedAt + RECEIPT_MARGIN_MS)
     // A long transfer keeps its lead only while whole blocks are arriving.
-    const remaining = Math.max(Math.min(deadline, started + MAX_RECEIPT_WAIT_MS), this.bulkProgressAt + RECEIPT_MARGIN_MS) - Date.now()
+    const receiptDueAt = Math.max(Math.min(deadline, started + MAX_RECEIPT_WAIT_MS), this.bulkProgressAt + RECEIPT_MARGIN_MS)
+    // A direct path that still answers is slow, not lost: more copies would only fill the upload they share.
+    const waitUntil = canRace ? receiptDueAt : Math.max(receiptDueAt, lastDirectActivity + this.receiptWait)
+    const remaining = waitUntil - Date.now()
     if (remaining <= 0) {
       if (lastDirectActivity < started) this.raceUntil = Date.now() + RETRY_DIRECT_MS
       return false
@@ -190,6 +197,7 @@ export class MultipathLink {
       const chunk = this.chunkAt(Math.max(state.next, this.confirmed))
       if (!chunk) break
       path.write(chunk.packet)
+      if (state.isTunnel) this.racedBytes += chunk.packet.length
       state.next = chunk.end
     }
     if (this.isEnding && !state.isToldEnd && Math.max(state.next, this.confirmed) >= this.sent) {
@@ -214,6 +222,7 @@ export class MultipathLink {
     // After this app itself stalled or the PC slept, what the paths brought is still unread: not their silence.
     const isLate = Date.now() - this.beatAt > 2 * HEARTBEAT_MS
     this.beatAt = Date.now()
+    this.racedBytes = 0
     for (const [path, state] of this.paths) {
       if (isLate) state.heardAt = this.beatAt
       if (this.beatAt - state.heardAt > SILENT_PATH_MS) path.destroy()
@@ -239,7 +248,7 @@ export class MultipathLink {
     // Another path brought it first.
     if (position > this.received || position + payload.length <= this.received) return
     const fresh = position === this.received ? payload : payload.subarray(this.received - position)
-    if (fresh.length >= BULK_BYTES && this.paths.get(path)?.isTunnel) this.observeTunnelDelivery()
+    if (this.paths.get(path)?.isTunnel) this.observeTunnelDelivery()
     this.received = position + payload.length
     this.local.write(fresh)
     if (this.received - this.lastReceipt >= BULK_BYTES) this.sendReceipt()

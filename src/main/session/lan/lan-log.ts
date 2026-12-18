@@ -7,18 +7,15 @@ const GAME_LOG = join('logs', 'latest.log')
 const HEAD_BYTES = 64
 const READ_BYTES = 64 * 1024
 const MAX_LINE_LENGTH = 16 * 1024
-const TICK_DELAY = /^\[[^\]]+\] \[Server thread\/WARN\](?: \[[^\]]+\])?: Can't keep up! Is the server overloaded\? Running (\d+)ms or (\d+) ticks behind\s*$/
-const PLAYER_EVENTS = new Set<ServerLogEvent['kind']>(['connected', 'joined', 'left'])
+const FOLLOWED_EVENTS = new Set<ServerLogEvent['kind']>(['connected', 'joined', 'left', 'tick-delay'])
 export interface LanLogEvent {
   event: ServerLogEvent
   gameDir: string
 }
 
 export function parseGameLine(line: string): ServerLogEvent | undefined {
-  const delay = TICK_DELAY.exec(line)
-  if (delay) return { kind: 'tick-delay', millis: Number(delay[1]), ticks: Number(delay[2]) }
   const event = parseServerLine(line.trimEnd())
-  return event && PLAYER_EVENTS.has(event.kind) ? event : undefined
+  return event && FOLLOWED_EVENTS.has(event.kind) ? event : undefined
 }
 
 /** Follows the log of one game from where it stood, starting over when the game is opened again. */

@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ServerOptions } from '../../../shared/contract'
-import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
+import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE, withoutLegacyDistances } from '../../../shared/initial-states'
 import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
 import { protectEntityTicks } from './entity-ticks'
 
@@ -45,7 +45,7 @@ function serverOptionProperties(options: ServerOptions | undefined): Record<stri
 
 /** Always written, chosen or not, so a value left by an earlier run never outlives the group's choice. */
 export function chunkDistances(options: ServerOptions | undefined): Pick<ServerOptions, 'viewDistance' | 'simulationDistance'> {
-  const chosen = { ...DEFAULT_SERVER_OPTIONS, ...options }
+  const chosen = withoutLegacyDistances({ ...DEFAULT_SERVER_OPTIONS, ...options })
   return {
     viewDistance: isChunkDistance(chosen.viewDistance) ? chosen.viewDistance : DEFAULT_SERVER_OPTIONS.viewDistance,
     simulationDistance: isChunkDistance(chosen.simulationDistance) ? chosen.simulationDistance : DEFAULT_SERVER_OPTIONS.simulationDistance

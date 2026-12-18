@@ -3,9 +3,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
-import { prepareServerFiles, withServerProperty } from './server-files'
+import { chunkDistances, prepareServerFiles, withServerProperty } from './server-files'
 
 describe('dedicated server performance', () => {
+  it.each([
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4 }, 7],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4, areDistancesChosen: true }, 4],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 10, simulationDistance: 4 }, 4]
+  ])('raises only the old default simulation (%j)', (options, simulation) => {
+    expect(chunkDistances(options).simulationDistance).toBe(simulation)
+  })
+
   it.each([
     [undefined, 256],
     [-1, 256],
@@ -25,7 +33,7 @@ describe('dedicated server performance', () => {
       await prepareServerFiles(dir, true, undefined)
       const legacy = await readFile(path, 'utf8')
       expect(legacy).toContain('view-distance=7')
-      expect(legacy).toContain('simulation-distance=4')
+      expect(legacy).toContain('simulation-distance=7')
       expect(legacy.match(/network-compression-threshold=/g)).toHaveLength(1)
     } finally {
       await rm(dir, { recursive: true, force: true })

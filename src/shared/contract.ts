@@ -98,6 +98,8 @@ export interface ServerOptions {
   /** In chunks. */
   viewDistance: number
   simulationDistance: number
+  /** Saved once the group picks distances. Without it, 7 and 4 were the old default, not a choice. */
+  areDistancesChosen?: boolean
   isLanSimulationAdaptive?: boolean
   isLanTerrainPrefetchEnabled?: boolean
   /** Spare ways to the host, switched to without anyone noticing. Off, friends come by Radmin only. */

@@ -30,6 +30,7 @@ const CONNECTED_PATTERN = serverMessage(/([A-Za-z0-9_]{1,16})\[(?!local:)\/?\[?(
 const RELAYED_PATTERN = serverMessage(/Domain assigned: ([A-Za-z0-9.-]+)$/)
 const PORT_IN_USE_PATTERN = /FAILED TO BIND TO PORT/
 const BOOT_FAILED_PATTERN = serverMessage(/Failed to start the minecraft server$/)
+const TICK_DELAY_PATTERN = /^\[[^\]]+\] \[Server thread\/WARN\](?: \[[^\]]+\])?: Can't keep up! Is the server overloaded\? Running (\d+)ms or (\d+) ticks behind\s*$/
 const OUT_OF_MEMORY_PATTERN = /OutOfMemoryError|Could not reserve enough space|Invalid maximum heap size/
 
 export function parseServerLine(line: string): ServerLogEvent | undefined {
@@ -41,6 +42,8 @@ export function parseServerLine(line: string): ServerLogEvent | undefined {
   if (PORT_IN_USE_PATTERN.test(line)) return { kind: 'failure', failure: 'port-in-use' }
   if (OUT_OF_MEMORY_PATTERN.test(line)) return { kind: 'failure', failure: 'out-of-memory' }
   if (BOOT_FAILED_PATTERN.test(line)) return { kind: 'failure', failure: 'boot-failed' }
+  const delay = TICK_DELAY_PATTERN.exec(line)
+  if (delay) return { kind: 'tick-delay', millis: Number(delay[1]), ticks: Number(delay[2]) }
   const relay = RELAYED_PATTERN.exec(line)
   if (relay) return { kind: 'relayed', address: relay[1] }
   const connection = CONNECTED_PATTERN.exec(line)
