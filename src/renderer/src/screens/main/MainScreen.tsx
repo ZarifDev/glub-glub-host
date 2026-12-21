@@ -25,6 +25,7 @@ import { describeLocalTransfer } from '../../components/server-status/local-tran
 import { resolveServerGlow, resolveServerGlowTuning } from '../../components/server-status/server-glow-states'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
 import { VersionSelect } from '../../components/version-select/VersionSelect'
+import { useChunkDiagnosis } from '../../hooks/use-chunk-diagnosis'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useGroupInfo } from '../../hooks/use-group-info'
 import { useSessionStatus } from '../../hooks/use-session-status'
@@ -99,6 +100,7 @@ function MainContent(props: MainScreenProps) {
   const { group, account, profile, update, minecraftVersions, view, onViewChange: setView, joinRequests, checks, onRefreshChecks, onProfileChanged } = props
   const { settings } = profile
   const status = useSessionStatus(group)
+  const diagnosis = useChunkDiagnosis(status.phase === 'hosting' ? group : undefined)
   const sync = useSyncStatus(group)
   const groupInfo = useGroupInfo(group, account.login)
   const { isBusy, errorMessage, run } = useAsyncAction()
@@ -186,7 +188,7 @@ function MainContent(props: MainScreenProps) {
     case 'members':
       return <MembersScreen group={group} isOwner={isOwner} isSessionActive={isRemovalBlocked} onLeftGroup={onProfileChanged} onBack={goHome} />
     case 'settings':
-      return <SettingsScreen update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
+      return <SettingsScreen diagnosis={diagnosis} update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
     case 'home':
       break
   }

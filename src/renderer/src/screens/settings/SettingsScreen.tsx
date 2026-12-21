@@ -1,4 +1,4 @@
-import { faFileLines, faFolderOpen, faRightLeft, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
+import { faStopwatch, faFileLines, faFolderOpen, faRightLeft, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import type { GitHubAccount, LocalProfile, UpdateState } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
@@ -11,6 +11,7 @@ import { ListGroup } from '../../components/list-group/ListGroup'
 import { ProfileSection } from '../../components/profile-section/ProfileSection'
 import { Screen } from '../../components/screen/Screen'
 import { ToggleRow } from '../../components/toggle-row/ToggleRow'
+import type { useChunkDiagnosis } from '../../hooks/use-chunk-diagnosis'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 
@@ -20,6 +21,7 @@ const loadAppVersion = () => hostApi.getAppVersion()
 
 interface SettingsScreenProps {
   account: GitHubAccount
+  diagnosis: ReturnType<typeof useChunkDiagnosis>
   profile: LocalProfile
   update: UpdateState
   isSessionActive: boolean
@@ -27,7 +29,7 @@ interface SettingsScreenProps {
   onBack: () => void
 }
 
-export function SettingsScreen({ account, profile, update, isSessionActive, onAccountSwitched, onBack }: SettingsScreenProps) {
+export function SettingsScreen({ diagnosis, account, profile, update, isSessionActive, onAccountSwitched, onBack }: SettingsScreenProps) {
   const { settings } = profile
   const { isBusy, errorMessage, run } = useAsyncAction()
   const { value: appVersion } = useLoadedValue(loadAppVersion)
@@ -68,9 +70,19 @@ export function SettingsScreen({ account, profile, update, isSessionActive, onAc
         <ToggleRow label="Abrir com o Windows" isOn={settings.opensAtLogin} onChange={(isOn) => void run(() => hostApi.setOpensAtLogin(isOn))} />
         <InfoRow label="Versão" value={appVersion} />
         <AppUpdate update={update} isBlocked={isSessionActive} />
+        {(diagnosis.record || diagnosis.isBusy) && (
+          <ActionRow
+            label={diagnosis.isBusy ? 'Diagnóstico em curso' : 'Diagnosticar chunks'}
+            detail="JFR · 60 s"
+            icon={faStopwatch}
+            isBusy={diagnosis.isBusy}
+            onClick={() => void diagnosis.record?.()}
+          />
+        )}
+        {diagnosis.report && <InfoRow label="Salvo nos registros" value={diagnosis.report} />}
         <ActionRow label="Abrir registros" icon={faFileLines} trailingIcon={faFolderOpen} onClick={() => void run(() => hostApi.openLogsFolder())} />
       </ListGroup>
-      <ErrorMessage message={errorMessage} />
+      <ErrorMessage message={diagnosis.errorMessage ?? errorMessage} />
     </Screen>
   )
 }

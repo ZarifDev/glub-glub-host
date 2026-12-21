@@ -34,6 +34,7 @@ import { LanAnnouncer } from './lan/lan-announcer'
 import { killOrphanServer } from './session/minecraft/orphan-server'
 import { MINECRAFT_PORT } from './session/minecraft/server-files'
 import { findGoneGroups, keepServerListed, listedNameOf, listServerInGames, unlistServerInGames } from './session/minecraft/server-list'
+import { ChunkDiagnostics } from './session/minecraft/chunk-diagnostics'
 import { PlaySession } from './session/play-session'
 import { membershipOf, SessionController } from './session/session-controller'
 import { ServerAvailabilityStore } from './session/server-availability'
@@ -270,6 +271,11 @@ function startApp(): void {
 
   const isAnsweringScreen = registerIpc({
     getWindow: () => mainWindow,
+    diagnostics: new ChunkDiagnostics({
+      bin: join(lanAgentDir, LAN_ATTACHER, 'bin'),
+      reader: join(lanAgentDir, LAN_ATTACHER, 'report'),
+      logs: getLogsDir()
+    }),
     profiles,
     loginFlow,
     groups,

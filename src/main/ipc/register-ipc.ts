@@ -10,6 +10,7 @@ import { pickPhoto } from '../account/pick-photo'
 import type { ProfileStore } from '../account/profile-store'
 import { backupsDirFor } from '../app/backups-dir'
 import type { AutoUpdate } from '../app/auto-update'
+import type { ChunkDiagnostics } from '../session/minecraft/chunk-diagnostics'
 import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
 import { listLauncherShortcuts, openLauncher } from '../launcher/launcher-service'
@@ -34,6 +35,7 @@ export interface IpcDeps {
   profiles: ProfileStore
   loginFlow: LoginFlow
   groups: GroupService
+  diagnostics: ChunkDiagnostics
   sessions: SessionController
   autoUpdate: AutoUpdate
   worldLocation: WorldLocation
@@ -196,6 +198,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.listLauncherShortcuts, () => listLauncherShortcuts())
   handle(IpcChannel.openLauncher, (_event, launcher: MinecraftLauncher) => openLauncher(launcher))
   handle(IpcChannel.play, (_event, repo: WorldRepo, mode?: HostingMode) => sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server'))
+  handle(IpcChannel.diagnoseChunks, (_event, repo: WorldRepo) => deps.diagnostics.record(() => sessions.diagnosticPid(repo)))
   handle(IpcChannel.stop, (_event, repo: WorldRepo) => sessions.stop(repo))
   handle(IpcChannel.closeRemoteServer, (_event, repo: WorldRepo, host: Pick<HostLock, 'login' | 'startedAt'>) => sessions.closeRemoteServer(repo, host))
   handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())

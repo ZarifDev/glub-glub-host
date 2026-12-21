@@ -95,6 +95,12 @@ O app confere a versão e os arquivos de cliente que o instalador do Forge ident
 - Entrada no Multijogador e cópia de mods em launchers além do oficial (CurseForge, Modrinth, ATLauncher, GDLauncher).
 - Auditoria de segurança: adiada.
 
+## Diagnóstico de chunks
+
+Enquanto hospeda localmente, use **Ajustes > Diagnosticar chunks** e explore por 60 segundos. Em **Abrir registros**, a pasta `JFR-*` contém `chunks.jfr` e `resumo.txt`. Compare uma passagem por terreno conhecido com outra por terreno novo. Anote o horário das travadas. O resumo usa UTC.
+
+O app usa o PID do processo dedicado ou do jogo que abriu a LAN. A JVM precisa aceitar `jcmd` e oferecer JFR. A coleta é manual e pode ter custo. Eventos de geração ausentes não provam que a geração foi rápida. A gravação pode conter dados locais. Revise o resumo antes de compartilhá-lo.
+
 ## Verificar e publicar
 
 ```

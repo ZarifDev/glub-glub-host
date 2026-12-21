@@ -78,8 +78,12 @@ describe('parseGameLine', () => {
 describe('the socket the games talk to', () => {
   it('tells the config only to who knows the token, then passes lines both ways', async () => {
     const heard: string[] = []
+    let host: LanGame | undefined
     await writeFile(join(root, 'agente.jar'), 'jar')
-    const agent = await startLanAgent(join(root, 'agente.jar'), join(root, 'cache'), 'attacher')('config\tAmigos', (line) => heard.push(line))
+    const agent = await startLanAgent(join(root, 'agente.jar'), join(root, 'cache'), 'attacher')('config\tAmigos', (line, game) => {
+      host = game
+      heard.push(line)
+    })
     await agent.attachOpenGames()
     await agent.attachOpenGames()
     expect(attachCommands).toHaveLength(1)
@@ -93,6 +97,7 @@ describe('the socket the games talk to', () => {
     game.on('data', (data) => received.push(data.toString()))
     game.write(`${token}\nopen\n`)
     await expect.poll(() => heard).toEqual(['open'])
+    expect(host?.pid).toBe(7)
     agent.send('distances 7 4')
     await expect.poll(() => received.join('')).toBe('config\tAmigos\ndistances 7 4\n')
     game.write('game\tC:\\jogo\t\n')
@@ -282,9 +287,11 @@ describe('LanWorld', () => {
     const unrelated = vi.fn()
     try {
       agent.say('open', { folders: [gameKey(other)], send: unrelated })
-      const hosting: LanGame = { folders: [gameKey(host)], send: (line) => commands.push(line) }
+      expect(world.diagnosticPid).toBeUndefined()
+      const hosting: LanGame = { pid: 123, folders: [gameKey(host)], send: (line) => commands.push(line) }
       agent.say('open', hosting)
       await expect.poll(() => commands).toEqual(['distances 20 12', 'prefetch-terrain 20'])
+      expect(world.diagnosticPid).toBe(hosting.pid)
       agent.say('load\t72\t170\ttrue\t7\t4', hosting)
       expect(world.isOverloaded).toBe(true)
       agent.say('load\t25\t1\tfalse\t7\t4', { folders: [gameKey(other)], send: unrelated })

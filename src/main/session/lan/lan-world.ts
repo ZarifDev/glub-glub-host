@@ -115,6 +115,10 @@ export class LanWorld implements HostedServer {
     return this.isOpened
   }
 
+  get diagnosticPid(): number | undefined {
+    return this.isOpened && !this.isEnded ? this.hostingGame?.pid : undefined
+  }
+
   get isListed(): boolean {
     return this.holder !== undefined
   }

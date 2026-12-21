@@ -266,6 +266,12 @@ export class PlaySession {
     if (!this.isWorking) this.autoSync.resume()
   }
 
+  get diagnosticPid(): number | undefined {
+    const run = this.hosting
+    if (!run || run.isStopRequested || run.isLeaseLost) return undefined
+    return run.server.diagnosticPid
+  }
+
   /** Resolves once the server is down and the first upload attempt is over; failed uploads keep retrying. */
   async stop(): Promise<void> {
     await this.closeServer()

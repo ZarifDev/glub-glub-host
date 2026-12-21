@@ -26,6 +26,10 @@ export class MinecraftServerProcess implements HostedServer {
   private isShuttingDown = false
   private exitTimer?: NodeJS.Timeout
 
+  get diagnosticPid(): number | undefined {
+    return this.isReady && !this.isShuttingDown && this.child.exitCode === null && this.child.signalCode === null && !this.child.killed ? this.child.pid : undefined
+  }
+
   constructor(launch: ServerLaunch, onEvent: EventListener) {
     this.listeners.add(onEvent)
     this.child = spawn(launch.runtime.javaExecutable, serverArguments(launch), {

@@ -59,6 +59,7 @@ async function copyForGames(jarPath: string, cacheDir: string): Promise<string> 
 }
 
 export interface LanGame {
+  readonly pid?: number
   folders: string[]
   send(line: string): void
 }
@@ -74,7 +75,7 @@ export const startLanAgent =
   (jarPath: string, cacheDir: string, attacherJava: string): StartLanAgent =>
   async (config, onLine) => {
     const jar = await copyForGames(jarPath, cacheDir)
-    const token = randomBytes(TOKEN_BYTES).toString('hex')
+    const pendingGames = new Map<string, number>()
     /** Each game's socket, and the folders it may be playing from. */
     const games = new Map<Socket, LanGame>()
     const attached = new Set<number>()
@@ -93,8 +94,16 @@ export const startLanAgent =
             if (word === 'game') game.folders.push(...found.filter(Boolean).map(gameKey))
             return onLine(line, game)
           }
-          if (line !== token) return socket.destroy()
-          games.set(socket, { folders: [], send: (command) => socket.write(`${command}\n`) })
+          const pid = pendingGames.get(line)
+          if (!pid) return socket.destroy()
+          pendingGames.delete(line)
+          games.set(socket, {
+            get pid() {
+              return socket.destroyed ? undefined : pid
+            },
+            folders: [],
+            send: (command) => socket.write(`${command}\n`)
+          })
           socket.write(`${config}\n`)
         })
     })
@@ -108,6 +117,8 @@ export const startLanAgent =
     const attachAny = async (pid: number, gameJava: string, listedDir: string): Promise<void> => {
       const own = join(dirname(gameJava), 'java.exe')
       const javas = [...((await pathExists(join(dirname(own), ATTACH_LIBRARY))) ? [own] : []), attacherJava]
+      const token = randomBytes(TOKEN_BYTES).toString('hex')
+      pendingGames.set(token, pid)
       const failures: string[] = []
       for (const java of javas) {
         try {
@@ -117,6 +128,7 @@ export const startLanAgent =
           failures.push(`${java}: ${attachFailure(error)}`)
         }
       }
+      pendingGames.delete(token)
       throw new Error(failures.join(' | '))
     }
 

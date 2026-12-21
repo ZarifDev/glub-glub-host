@@ -7,7 +7,9 @@ class FakeJava extends EventEmitter {
   stdin = new PassThrough()
   stdout = new PassThrough()
   stderr = new PassThrough()
-  pid = undefined
+  pid = 123
+  exitCode = null
+  signalCode = null
   commands = ''
   isKilled = false
 
@@ -40,6 +42,16 @@ describe('MinecraftServerProcess.stop', () => {
     vi.useFakeTimers()
   })
   afterEach(() => vi.useRealTimers())
+
+  it('only offers the dedicated JVM for diagnostics while ready', async () => {
+    const server = startServer()
+    expect(server.diagnosticPid).toBeUndefined()
+    await java.print('Done (4.0s)! For help, type "help"')
+    expect(server.diagnosticPid).toBe(java.pid)
+    await java.print('Stopping server')
+    expect(server.diagnosticPid).toBeUndefined()
+    expect(java.commands).toBe('')
+  })
 
   it('ends Java at once while mods are still loading', async () => {
     await startServer().stop(60_000)
