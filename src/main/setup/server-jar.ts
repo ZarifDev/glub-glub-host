@@ -66,7 +66,7 @@ export async function ensureRuntime(
   const { javaMajorVersion } = await readServerRelease(minecraftVersion, signal)
   const javaExecutable = await ensureJava(javaMajorVersion, onJava, signal)
   onProgress(undefined, COPYING_MODS_MESSAGE)
-  await copyModsToServer(mods, syncPathsFor(serverDir).game, serverDir)
+  await copyModsToServer(mods, syncPathsFor(serverDir).game, serverDir, signal)
   // The relay is only a spare route: without it the server still opens on Radmin.
   if (isAutoSwitchOn(serverOptions)) {
     await addRelayMod(mods, minecraftVersion, serverDir, onServer, signal).catch((error: unknown) => {

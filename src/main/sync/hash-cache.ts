@@ -66,12 +66,13 @@ export class HashCache {
    * Whether `files` still hold the synced contents. A touched file of the same size is hashed; when its
    * content is unchanged the new stamp is kept, so it is not read again.
    */
-  async isUnchanged(files: LocalFiles): Promise<boolean> {
+  async isUnchanged(files: LocalFiles, signal?: AbortSignal): Promise<boolean> {
     if ([...this.entries.keys()].some((path) => !files.has(path))) return false
     for (const [path, file] of files) {
       const entry = this.entries.get(path)
       if (!entry || entry.size !== file.size) return false
       if (entry.mtimeMs === file.mtimeMs) continue
+      signal?.throwIfAborted()
       if (gitBlobSha(await file.read()) !== entry.sha) return false
       this.remember(path, file, entry.sha)
     }

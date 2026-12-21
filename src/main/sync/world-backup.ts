@@ -7,9 +7,12 @@ import { LEVEL_FILE, SESSION_LOCK_FILE } from '../world/world-files'
 import { backupDate, backupName, backupsToPrune } from './backup-retention'
 
 /** Minecraft's lock file belongs to the open world only; a copy holding it would look already open. */
-export const copyWorld = async (source: string, target: string): Promise<void> =>
+export const copyWorld = async (source: string, target: string, signal?: AbortSignal): Promise<void> =>
   // A world lent to a game is reached through a junction, which would be copied in its place.
-  cp(await realpath(source), target, { recursive: true, filter: (path) => basename(path) !== SESSION_LOCK_FILE })
+  cp(await realpath(source), target, { recursive: true, filter: (path) => {
+    signal?.throwIfAborted()
+    return basename(path) !== SESSION_LOCK_FILE
+  } })
 
 async function hasLevel(world: string): Promise<boolean> {
   try {
@@ -61,7 +64,7 @@ async function pruneBackups(dir: string, now: Date, limit: number): Promise<void
   }
 }
 
-export async function backupWorld(worldDir: string, backupsDir: string, now: Date, limit: number): Promise<void> {
+export async function backupWorld(worldDir: string, backupsDir: string, now: Date, limit: number, signal?: AbortSignal): Promise<void> {
   if (!(await pathExists(join(worldDir, LEVEL_FILE)))) return
   const source = await realpath(worldDir)
   if (!(await hasLevel(source))) return
@@ -81,7 +84,7 @@ export async function backupWorld(worldDir: string, backupsDir: string, now: Dat
   const marker = join(partial, WORK_MARKER)
   try {
     await writeFile(marker, '', { flag: 'wx' })
-    await copyWorld(source, join(partial, WORLD_FOLDER))
+    await copyWorld(source, join(partial, WORLD_FOLDER), signal)
     await rm(marker)
     if (!(await isBackupFolder(partial))) throw new Error('Cópia do mundo incompleta')
     await rename(partial, target)

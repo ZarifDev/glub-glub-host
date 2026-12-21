@@ -265,7 +265,7 @@ export class WorldSync {
     const facts: SyncFacts = {
       hasLocalWorld,
       hasRemoteWorld: remote ? remote.blobs.has(LEVEL_PATH) : true,
-      isLocalChanged: state.hasUnsentChanges || !(await cache.isUnchanged(local)),
+      isLocalChanged: state.hasUnsentChanges || !(await cache.isUnchanged(local, signal)),
       isRemoteMoved,
       isRemoteWorldChanged: remote !== undefined && isWorldChanged(remote.blobs, cache.syncedShas())
     }
@@ -288,7 +288,7 @@ export class WorldSync {
 
   async pull(signal: AbortSignal): Promise<void> {
     await this.assertWorldClosed()
-    if (await this.hasLocalChanges()) await this.backup()
+    if (await this.hasLocalChanges()) await this.backup(signal)
     const cache = (await this.loadCache()).fork()
     const head = await pullFiles(this.deps.client, await this.layout(), cache, this.deps.listener, signal)
     await cache.save(this.paths.hashCache)
@@ -305,8 +305,16 @@ export class WorldSync {
     await pullFiles(this.deps.client, layout, cache, this.deps.listener, signal, (path) => unrepaired.has(path))
   }
 
-  async markServerStarted(): Promise<void> {
-    await this.saveState({ ...(await this.readState()), hasUnsentChanges: true })
+  /** Answers whether the world was already owed, from before this server. */
+  async markServerStarted(): Promise<boolean> {
+    const state = await this.readState()
+    if (!state.hasUnsentChanges) await this.saveState({ ...state, hasUnsentChanges: true })
+    return state.hasUnsentChanges
+  }
+
+  /** For a server that ended before opening the world. A file changed after all is still found by its date. */
+  async forgetServerStart(): Promise<void> {
+    await this.saveState({ ...(await this.readState()), hasUnsentChanges: false })
   }
 
   /** Staged copies serve one upload only: the next one stages again from scratch. */
@@ -342,14 +350,15 @@ export class WorldSync {
     await assertClosed(await this.deps.resolveWorldDir())
   }
 
-  async backup(): Promise<void> {
+  async backup(signal?: AbortSignal): Promise<void> {
     const chosen = (await this.deps.readBackupsDir?.()) ?? this.paths.backups
     // A chosen folder can be on a drive that is gone, and the world is about to be replaced.
     for (const backupsDir of new Set([chosen, this.paths.backups])) {
       try {
-        await backupWorld(await this.deps.resolveWorldDir(), backupsDir, new Date(), await this.deps.readBackupLimit())
+        await backupWorld(await this.deps.resolveWorldDir(), backupsDir, new Date(), await this.deps.readBackupLimit(), signal)
         return
       } catch (error) {
+        if (signal?.aborted) throw error
         console.warn('Backup local não feito', backupsDir, error)
       }
     }

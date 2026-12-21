@@ -104,7 +104,7 @@ describe('installMods', () => {
 
   it('leaves client-only mods out of the server', async () => {
     await install(packOf(own, visual))
-    await copyModsToServer(packOf(own, visual), join(root, 'game'), join(root, 'server'))
+    await copyModsToServer(packOf(own, visual), join(root, 'game'), join(root, 'server'), new AbortController().signal)
     expect(await listMods('server')).toEqual(['own.jar'])
   })
 

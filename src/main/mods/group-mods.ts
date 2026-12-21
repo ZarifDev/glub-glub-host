@@ -23,6 +23,7 @@ import { unifyServerData } from './server-data'
 import { shareJarStorage } from './shared-jars'
 import { shareMarks } from './shared-marks'
 import { listedNameOf } from '../session/minecraft/server-list'
+import { untilAborted } from '../storage/until-aborted'
 import { removeLanFiles } from '../session/lan/lan-world'
 import { removeWorldLinks } from '../session/lan/lan-world-place'
 import { createLocalModFinder, listLauncherModFolders } from './local-mod-finder'
@@ -112,7 +113,7 @@ export class GroupMods {
   }
 
   /** For whoever plays from their own copy of the pack, in any launcher. */
-  private async syncLauncherCopies(pack: ModPack, game: string, members: PlayerProfile[]): Promise<{ hasChanged: boolean; gameDirs: string[] }> {
+  private async syncLauncherCopies(pack: ModPack, game: string, members: PlayerProfile[], signal: AbortSignal): Promise<{ hasChanged: boolean; gameDirs: string[] }> {
     let hasChanged = false
     const gameDirs: string[] = []
     try {
@@ -120,7 +121,8 @@ export class GroupMods {
       // Windows paths come in any casing. The app's own folders, this group's or another's, are installed whole.
       const unique = [...new Map(known.map((folder) => [folder.toLowerCase(), folder])).values()]
       const folders = unique.filter((folder) => !folder.toLowerCase().includes(APP_FOLDER_MARK))
-      for (const modsDir of await findPackCopies(pack, folders)) {
+      for (const modsDir of await untilAborted(signal, findPackCopies(pack, folders))) {
+        signal.throwIfAborted()
         gameDirs.push(dirname(modsDir))
         try {
           hasChanged = (await syncPackCopy(pack, join(game, MODS_FOLDER), modsDir)) || hasChanged
@@ -131,6 +133,7 @@ export class GroupMods {
         }
       }
     } catch (error) {
+      if (signal.aborted) throw error
       // These folders belong to the player, and trouble in one must not stop the app's own game from updating.
       console.warn('Instalações dos launchers não lidas', error)
     }
@@ -138,14 +141,15 @@ export class GroupMods {
   }
 
   /** Keybinds and the like follow the player from one launcher to another. */
-  private async shareSettings(gameDirs: string[]): Promise<void> {
+  private async shareSettings(gameDirs: string[], signal?: AbortSignal): Promise<void> {
     clearTimeout(this.settingsRetry)
     if (this.isClosed) return
+    if (signal?.aborted) return this.retrySettings(gameDirs)
     try {
       if (await isAnyGameRunning()) return this.retrySettings(gameDirs)
       // Before the copy between launchers, so what is copied is already whole.
       await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => console.warn('Mapas e itens salvos não juntados', error))
-      const shouldPause = async () => this.isClosed || isAnyGameRunning()
+      const shouldPause = async () => this.isClosed || Boolean(signal?.aborted) || isAnyGameRunning()
       if (!(await sharePlayerSettings(gameDirs, shouldPause)) || (await shouldPause())) return this.retrySettings(gameDirs)
       for (const dir of this.lanDirs) {
         if (await shouldPause()) return this.retrySettings(gameDirs)
@@ -195,7 +199,7 @@ export class GroupMods {
   async prepare({ isRequested, onProgress, signal }: ModsRun): Promise<void> {
     clearTimeout(this.settingsRetry)
     const { repo, credentials, serverDir, minecraftDir, prismDir, curseForgeDir, worldLocation } = this.deps
-    const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials))
+    const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials), signal)
     const pack = settings?.mods
     await worldLocation.setModded(repo, Boolean(pack))
     this.preparedPack = pack
@@ -210,9 +214,9 @@ export class GroupMods {
     const hasGameChanged = await installMods(pack, game, { repo, credentials }, onProgress, signal, findLocal)
     const id = prismInstanceId(repo)
     const memoryMb = serverMemoryMb(totalmem())
-    const members = await this.readMembers()
+    const members = await untilAborted(signal, this.readMembers())
     await this.shareSkins(game, members)
-    const copies = await this.syncLauncherCopies(pack, game, members)
+    const copies = await this.syncLauncherCopies(pack, game, members, signal)
     if (hasGameChanged || copies.hasChanged) this.deps.onModsChanged()
     const gameDirs = [game, ...copies.gameDirs]
     const officialFiles = await Promise.all(LAUNCHER_PROFILE_FILES.map((file) => pathExists(join(minecraftDir, file))))
@@ -265,11 +269,12 @@ export class GroupMods {
     }
     const updatedDirs = gameDirs.filter((dir) => !failedCopies.includes(dir))
     this.ownGameDirs = gameDirs.filter((dir) => dir.toLowerCase().includes(APP_FOLDER_MARK))
-    this.lanDirs = await this.findReadyGames(pack, updatedDirs)
+    this.lanDirs = await untilAborted(signal, this.findReadyGames(pack, updatedDirs))
     await removeLanFiles(gameDirs)
     // A shortcut left by a power cut would open the world with no app looking after it.
     await removeWorldLinks(await worldLocation.resolveWorldDir(repo), gameDirs)
-    await this.shareSettings(gameDirs)
+    await this.shareSettings(gameDirs, signal)
+    signal.throwIfAborted()
     this.shareJars(pack, updatedDirs.filter((dir) => dir === game || dir === prismGame || dir === curseForgeGame))
     // Without the official launcher there is nothing left to install into.
     if (!hasOfficialLauncher) return

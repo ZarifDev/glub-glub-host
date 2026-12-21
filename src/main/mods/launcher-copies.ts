@@ -14,6 +14,10 @@ const DISABLED_SUFFIX = '.disabled'
 // Other mods that do the same job under another id, which the game must not load next to the group's.
 const SUBSTITUTES: Record<string, string[]> = { offlineskins: ['offlineskins_reloaded'] }
 
+/** The jars this app put in a player's copy of the pack, by name: they are the group's, not the folder's own. */
+export const readPlacedMods = async (gameDir: string): Promise<Set<string>> =>
+  new Set((await readOwnJson<string[]>(join(gameDir, PLACED_RECORD))) ?? [])
+
 async function listJars(modsDir: string): Promise<string[]> {
   try {
     return (await readdir(modsDir)).filter((name) => name.toLowerCase().endsWith('.jar'))

@@ -1,9 +1,14 @@
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type { Group, LocalProfile } from '../../shared/contract'
+import { zipFolders } from '../mods/pack-archive'
+import { hashFile } from '../setup/download-file'
+import type { Group, LocalProfile, ModFile, ModPack } from '../../shared/contract'
 import { DEFAULT_SETTINGS, EMPTY_PROFILE } from '../../shared/initial-states'
 import { NO_SERVER_ADDRESS } from '../../shared/host-lock'
 import { listMembers } from './collaborators'
-import { createGroupLease, HostLease, readLock } from '../session/host-lease'
+import { createGroupLease, HostLease, readLock, isHostActive } from '../session/host-lease'
 import { fetchOnlinePlayers } from '../session/minecraft/server-list-ping'
 import { GitHubClient } from '../github/client'
 import { fetchRepoSummary } from '../github/repo-summary'
@@ -14,7 +19,8 @@ vi.mock('./collaborators', () => ({ listMembers: vi.fn() }))
 vi.mock('../session/host-lease', async (importOriginal) => ({
   ...await importOriginal<typeof import('../session/host-lease')>(),
   createGroupLease: vi.fn(),
-  readLock: vi.fn()
+  readLock: vi.fn(),
+  isHostActive: vi.fn(async () => false)
 }))
 vi.mock('../github/repo-summary', () => ({ fetchRepoSummary: vi.fn() }))
 vi.mock('../session/minecraft/server-list-ping', () => ({ fetchOnlinePlayers: vi.fn() }))
@@ -25,6 +31,8 @@ const group = (name: string, radminNetwork: string): Group => ({ owner: 'dono', 
 
 const EXISTING_MEMBER = { login: 'amigo', isOwner: false, isOperator: false } as const
 const CREDENTIALS = { token: 'token', onUnauthorized: () => undefined }
+
+let installedMods = ''
 
 function setUp(groups: Group[]) {
   let profile: LocalProfile = {
@@ -39,6 +47,9 @@ function setUp(groups: Group[]) {
   const isGroupInUse = vi.fn(() => false)
   const hasUnsentWorld = vi.fn(async () => false)
   const service = new GroupService({
+    installedModsDirOf: () => installedMods,
+    readLastServerMods: async () => ['do-pacote.jar', 'biblioteca.jar'],
+    publishModsProgress: () => undefined,
     profiles: {
       load: async () => profile,
       update: async (change: (current: LocalProfile) => LocalProfile) => (profile = change(profile))
@@ -217,5 +228,48 @@ describe('manual mod uploads', () => {
       throw new Error('write failed')
     })).rejects.toThrow('write failed')
     expect(service.isPublishingMods).toBe(false)
+  })
+})
+
+describe('mods the app put in the folder of the pack', () => {
+  it('sets apart again, unasked, those an earlier update took for the pack', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'pack-'))
+    await mkdir(join(folder, 'mods'))
+    installedMods = join(folder, 'mods')
+    const makeJar = async (id: string, needs?: string): Promise<ModFile> => {
+      const path = join(installedMods, `${id}.jar`)
+      await mkdir(join(folder, id, 'META-INF'), { recursive: true })
+      const needed = needs ? `\n[[dependencies.${id}]]\nmodId="${needs}"\nmandatory=true\nversionRange="[1,)"\n` : ''
+      await writeFile(join(folder, id, 'META-INF', 'mods.toml'), `[[mods]]\nmodId="${id}"\ndisplayName="${id}"\n${needed}`)
+      await zipFolders(join(folder, id), ['META-INF'], join(folder, `${id}.zip`))
+      await rename(join(folder, `${id}.zip`), path)
+      return { name: `${id}.jar`, sha1: (await hashFile(path, 'sha1'))!, size: (await stat(path)).size, url: 'https://x', isClientOnly: false }
+    }
+    const files = [await makeJar('do-pacote'), await makeJar('do-grupo', 'biblioteca'), await makeJar('biblioteca')]
+    await writeFile(join(folder, 'glub-glub-copied.json'), JSON.stringify(['do-grupo.jar', 'biblioteca.jar']))
+    const target: Group = { ...group('modpack', 'rede'), modsSource: { kind: 'folder', folder, loader: 'forge', signature: 'jars:antiga' } }
+    const { service } = setUp([target])
+    const mods: ModPack = { loader: 'forge', loaderVersion: '47.4.20', files }
+    let current = { ...target, minecraftVersion: '1.20.1', mods }
+    vi.mocked(requireGroupSettings).mockImplementation(async () => current)
+    vi.spyOn(service as unknown as { changeGroupSettings(change: object): Promise<void> }, 'changeGroupSettings').mockImplementation(async (change) => {
+      current = { ...current, ...change }
+    })
+
+    vi.spyOn(service as unknown as { findAddedModsUpdate(): Promise<undefined> }, 'findAddedModsUpdate').mockResolvedValue(undefined)
+    expect(await service.checkModsUpdate()).toBeUndefined()
+    vi.mocked(isHostActive).mockResolvedValueOnce(true)
+    await service.separateSwallowedMods()
+    expect(current.mods.files.some(({ isAdded }) => isAdded)).toBe(false)
+    await service.separateSwallowedMods()
+    expect(current.mods.files.map(({ name, isAdded, isDependency, isGameOnly }) => ({ name, isAdded, isDependency, isGameOnly }))).toEqual([
+      { name: 'do-pacote.jar' },
+      { name: 'do-grupo.jar', isAdded: true, isGameOnly: true },
+      { name: 'biblioteca.jar', isAdded: true, isDependency: true }
+    ])
+    expect(await service.checkModsUpdate()).toBeUndefined()
+
+    vi.mocked(requireGroupSettings).mockReset()
+    await rm(folder, { recursive: true })
   })
 })

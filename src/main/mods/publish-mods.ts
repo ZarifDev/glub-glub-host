@@ -22,6 +22,8 @@ export interface PublishRequest {
   repo: WorldRepo
   credentials: GitHubCredentials
   folder: string
+  /** Jars of the folder that are not of the pack, by name. */
+  skippedMods?: Set<string>
   loader: ModLoader
   minecraftVersion: string
   onProgress: ProgressListener
@@ -34,10 +36,10 @@ interface LocalJar {
   size: number
 }
 
-async function readJars(gameDir: string): Promise<LocalJar[]> {
+async function readJars(gameDir: string, skipped?: Set<string>): Promise<LocalJar[]> {
   const modsDir = join(gameDir, MODS_FOLDER)
   const entries = (await pathExists(modsDir)) ? await readdir(modsDir, { withFileTypes: true }) : []
-  const names = entries.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.jar')).map((entry) => entry.name)
+  const names = entries.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.jar') && !skipped?.has(entry.name)).map((entry) => entry.name)
   if (names.length === 0) throw new Error(noModsMessage(gameDir))
   return Promise.all(
     names.map(async (name) => {
@@ -88,10 +90,10 @@ async function uploadAll(jars: LocalJar[], extras: Archive | undefined, store: R
 }
 
 /** Mods on Modrinth are listed by address; only the rest is uploaded to the group's repository. */
-export async function publishMods({ repo, credentials, folder, loader, minecraftVersion, onProgress, signal }: PublishRequest): Promise<ModPack> {
+export async function publishMods({ repo, credentials, folder, skippedMods, loader, minecraftVersion, onProgress, signal }: PublishRequest): Promise<ModPack> {
   const gameDir = await findGameFolder(folder)
   signal.throwIfAborted()
-  const jars = await readJars(gameDir)
+  const jars = await readJars(gameDir, skippedMods)
   signal.throwIfAborted()
   const loaderVersion = (await readPackLoaderVersion(gameDir, loader)) ?? (await latestLoaderVersion(loader, minecraftVersion))
   const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG, signal)

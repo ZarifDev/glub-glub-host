@@ -29,6 +29,13 @@ describe('readModsSignature', () => {
     expect(await readModsSignature(game)).toBe(withMod)
   })
 
+  it('does not take what the app put there for news from the pack', async () => {
+    const before = await readModsSignature(game)
+    await writeFile(join(game, 'mods', 'do-grupo.jar'), 'b')
+    await writeFile(join(game, 'glub-glub-copied.json'), JSON.stringify(['do-grupo.jar']))
+    expect(await readModsSignature(game)).toBe(before)
+  })
+
   it('ignores folders the pack does not own', async () => {
     const before = await readModsSignature(game)
     await mkdir(join(game, 'saves'))

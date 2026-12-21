@@ -32,6 +32,12 @@ async function readCached(path: string, key: string): Promise<string[] | undefin
   }
 }
 
+/** The mods the server last opened with on this PC. */
+export async function readLastServerMods(serverDir: string): Promise<string[] | undefined> {
+  const cached = await readJsonIfExists<unknown>(syncPathsFor(serverDir).pickedServerMods).catch(() => undefined)
+  return isPickedMods(cached) ? cached.names : undefined
+}
+
 export async function pickServerModsCached(serverDir: string, files: ModFile[], read: ReadJarEntry, rejected: string[]): Promise<string[]> {
   const path = syncPathsFor(serverDir).pickedServerMods
   const key = keyOf(files, rejected)

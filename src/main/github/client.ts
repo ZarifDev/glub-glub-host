@@ -29,6 +29,8 @@ export interface RequestOptions {
   onRateLimitWait?(waitMs: number): void
   /** For GETs polled again and again: a 304 answer does not count against the rate limit. */
   isConditional?: boolean
+  /** How long each attempt may take; without it a connection that never answers holds the caller for minutes. */
+  timeoutMs?: number
 }
 
 interface ConditionalEntry {
@@ -53,6 +55,9 @@ export const hasStatus = (error: unknown, ...statuses: number[]): boolean =>
 /** The request may or may not have been applied: no response, or a server error. */
 export const isAmbiguousFailure = (error: unknown): boolean =>
   error instanceof GitHubConnectionError || (error instanceof GitHubError && isServerError(error.status))
+
+const limited = (signal: AbortSignal | undefined, timeoutMs: number): AbortSignal =>
+  AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeoutMs)])
 
 const backoffDelay = (attempt: number): number => FIRST_RETRY_DELAY_MS * 2 ** (attempt - 1)
 
@@ -135,7 +140,7 @@ export class GitHubClient {
   }
 
   private async send(method: string, path: string, accept: string, options: RequestOptions, etag?: string): Promise<Response> {
-    const { body, signal } = options
+    const { body, signal, timeoutMs } = options
     const isRetryable = options.isRetryable ?? method === 'GET'
     const init: RequestInit = {
       method,
@@ -153,7 +158,7 @@ export class GitHubClient {
       const canRetry = isRetryable && attempt < MAX_ATTEMPTS
       let response: Response
       try {
-        response = await fetch(API_ROOT + this.basePath + path, init)
+        response = await fetch(API_ROOT + this.basePath + path, timeoutMs ? { ...init, signal: limited(signal, timeoutMs) } : init)
       } catch (error) {
         if (signal?.aborted) throw error
         if (!canRetry) throw new GitHubConnectionError(NO_CONNECTION_MESSAGE, { cause: error })

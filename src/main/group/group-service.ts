@@ -8,6 +8,7 @@ import type {
   JoinState,
   LocalProfile,
   ModLoader,
+  ModFile,
   ModPack,
   ModsSource,
   ModsUpdate,
@@ -26,13 +27,14 @@ import { createGroupLease, isHostActive, readLock } from '../session/host-lease'
 import { RouteChooser } from '../session/route-choice'
 import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
 import { findActiveGroup, canManage, isOwnedBy, isSameRepo, repoKey } from '../../shared/world-repo'
-import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, type ModGroup } from '../mods/added-mods'
+import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, separateFromPack, type ModGroup } from '../mods/added-mods'
 import { findLatestRelease } from '../mods/curseforge-pack'
 import { isComparableSignature, readModsSignature } from '../mods/mods-signature'
 import { listPcMods } from '../mods/pc-mods'
 import { publishCurseForgePack, publishPackArchive } from '../mods/publish-curseforge'
 import { findNewerRelease, findPackFolder, packTitle, readInstalledModpack } from '../mods/detect-modpack'
 import { findGameFolder } from '../mods/game-folder'
+import { readPlacedMods } from '../mods/launcher-copies'
 import { listLauncherModFolders } from '../mods/local-mod-finder'
 import { detectPackLoader } from '../mods/pack-loader-version'
 import { ModUpload } from '../mods/mod-upload'
@@ -76,6 +78,8 @@ const NO_PACK_MESSAGE = 'O grupo não tem mods'
 
 interface PackRequest {
   signal: AbortSignal
+  /** What the group has now. */
+  current?: ModPack
   group: Group
   credentials: GitHubCredentials
   minecraftVersion: string
@@ -96,6 +100,7 @@ export interface GroupServiceDeps {
   modDigestCachePath: string
   pendingModsPathOf(repo: WorldRepo): string
   installedModsDirOf(repo: WorldRepo): string
+  readLastServerMods(repo: WorldRepo): Promise<string[] | undefined>
   /** Undefined once the upload is over. */
   publishModUpload(id: string | undefined): void
   publishModsProgress(progress: TransferProgress | undefined): void
@@ -125,6 +130,8 @@ interface PendingUpdate {
   update: ModsUpdate
   apply(): Promise<void>
 }
+
+const asAdded = (file: ModFile): ModFile => ({ ...file, isAdded: true })
 
 export class GroupService {
   private joinFlow?: JoinFlow
@@ -423,12 +430,16 @@ export class GroupService {
   }
 
   publishMods(folder: string, expected?: WorldRepo, upload?: ModUpload): Promise<void> {
-    return this.publishPack(async ({ group, credentials, minecraftVersion, onProgress, signal }) => {
+    return this.publishPack(async ({ group, credentials, minecraftVersion, current, onProgress, signal }) => {
       if (expected && !isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
-      const loader = await detectPackLoader(await findGameFolder(folder))
+      const gameDir = await findGameFolder(folder)
+      const loader = await detectPackLoader(gameDir)
       const signature = await readModsSignature(folder)
-      const mods = await publishMods({ repo: group, credentials, folder, loader, minecraftVersion, onProgress, signal })
-      return { mods, source: { kind: 'folder', folder, loader, signature } }
+      const placed = await readPlacedMods(gameDir)
+      const ofGroup = current?.files.filter((file) => placed.has(file.name)) ?? []
+      const skippedMods = new Set(ofGroup.map((file) => file.name))
+      const mods = await publishMods({ repo: group, credentials, folder, skippedMods, loader, minecraftVersion, onProgress, signal })
+      return { mods, source: { kind: 'folder', folder, loader, signature }, added: ofGroup.filter((file) => !file.isAdded).map(asAdded) }
     }, upload)
   }
 
@@ -447,11 +458,11 @@ export class GroupService {
     })
   }
 
-  private publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source?: ModsSource }>, upload?: ModUpload): Promise<void> {
+  private publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source?: ModsSource; added?: ModFile[] }>, upload?: ModUpload): Promise<void> {
     return this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods: current, onProgress, signal }) => {
-      const { mods, source } = await build({ group, credentials, minecraftVersion, onProgress, signal })
+      const { mods, source, added: separated = [] } = await build({ group, credentials, minecraftVersion, current, onProgress, signal })
       signal.throwIfAborted()
-      const added = current ? addedFiles(current) : []
+      const added = [...(current ? addedFiles(current) : []), ...separated]
       const composed = await composePack({ repo: group, credentials, minecraftVersion, installedModsDir, signal }, mods, added)
       upload?.commit()
       await this.changeGroupSettings({ mods: composed }, group)
@@ -623,10 +634,34 @@ export class GroupService {
     }
     if (source.kind === 'folder' && !isComparableSignature(source.signature)) {
       await this.rememberPackFolder(group, source.folder, source.loader)
-    } else if (source.kind === 'folder' && (await readModsSignature(source.folder)) !== source.signature) {
+    }
+    if (source.kind === 'folder' && isComparableSignature(source.signature) && (await readModsSignature(source.folder)) !== source.signature) {
       return { update: { version: 'Pasta alterada' }, apply: () => this.publishMods(source.folder, group) }
     }
     return undefined
+  }
+
+  /** Mods added to the group that an earlier version took for the pack's, for having put them in its folder. */
+  private async findSwallowedMods(group: Group, folder: string): Promise<ModFile[]> {
+    const placed = await readPlacedMods(await findGameFolder(folder))
+    if (placed.size === 0) return []
+    const { credentials } = await this.requireSignedIn()
+    const { mods } = await requireGroupSettings(GitHubClient.forRepo(group, credentials))
+    return mods?.files.filter((file) => !file.isAdded && placed.has(file.name)) ?? []
+  }
+
+  /** Undone without asking: the player never chose it. While a server is open it waits for the next look. */
+  async separateSwallowedMods(): Promise<void> {
+    const { group, profile, credentials } = await this.requireSignedIn()
+    if (group?.modsSource?.kind !== 'folder' || !canManage(group, profile.account.login) || this.isPublishingMods) return
+    const { folder } = group.modsSource
+    if ((await this.findSwallowedMods(group, folder)).length === 0 || (await this.isServerOpen(group, credentials))) return
+    const serverMods = await this.deps.readLastServerMods(group)
+    await this.changeAddedMods(async (target, pack) => {
+      if (!isSameRepo(target.repo, group)) throw new Error(GROUP_CHANGED_MESSAGE)
+      return separateFromPack(target, pack, await this.findSwallowedMods(group, folder), serverMods)
+    })
+    console.log('Mods adicionados separados do pack')
   }
 
   private async findAddedModsUpdate(group: Group): Promise<PendingUpdate | undefined> {

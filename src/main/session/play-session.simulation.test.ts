@@ -27,7 +27,9 @@ const world = vi.hoisted(() => ({
   servers: [] as FakeServerHandle[],
   bridges: { opened: 0, closed: 0, tunnels: 0 },
   /** The server's Java never finishes downloading. */
-  isRuntimeStuck: false
+  isRuntimeStuck: false,
+  /** Ends the wait of a step that cannot be interrupted, when one is held. */
+  crashCheck: undefined as Promise<boolean> | undefined
 }))
 
 interface FakeServerHandle {
@@ -154,11 +156,21 @@ class FakeGitHub {
   private sequence = 0
   head?: string
   isDown = false
+  /** Accepts the connection and never answers. */
+  isHanging = false
+  private readonly unanswered: (() => void)[] = []
+  dropConnections(): void {
+    this.isHanging = false
+    for (const drop of this.unanswered.splice(0)) drop()
+  }
   nextFault: () => Fault | undefined = () => undefined
   readonly violations: string[] = []
 
   readonly fetch = async (url: string, init: RequestInit): Promise<Response> => {
     if (this.isDown) throw new TypeError('offline')
+    if (this.isHanging) {
+      return new Promise((_, reject) => this.unanswered.push(() => reject(new TypeError('connection reset'))))
+    }
     const fault = this.nextFault()
     if (fault === 'offline') throw new TypeError('offline')
     if (fault === 'server-error') return this.json({ message: 'boom' }, 502)
@@ -252,6 +264,8 @@ class FakeGitHub {
 }
 
 interface Pc {
+  /** Everything the screen went through, in order. */
+  phases: SessionStatus['phase'][]
   /** What the app's agent holds with this PC's game. */
   agent?: { say(line: string): void; obey?: (line: string) => void }
   name: string
@@ -284,6 +298,7 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
   }
   let status: SessionStatus
   let isRelayModRemoved = false
+  let pc: Pc
   const session = new PlaySession({
     repo: { owner: 'amigos', name: 'mundo' },
     credentials: { token: 't', onUnauthorized: () => undefined },
@@ -294,7 +309,10 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
     readBackupLimit: async () => 1,
     readSyncIntervalMs: async () => 3_600_000,
     isAutoSyncEnabled: async () => false,
-    publishStatus: (next) => (status = next),
+    publishStatus: (next) => {
+      status = next
+      pc?.phases.push(next.phase)
+    },
     publishSyncStatus: () => undefined,
     loginAtAddress: () => undefined,
     readLoginsInGame: () => [],
@@ -321,9 +339,10 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
     ensureFirewallRules: async () => undefined,
     carryPlayerData: async () => undefined,
     killOrphanServer: async () => undefined,
-    rejectCrashingMods: async () => false
+    rejectCrashingMods: async () => world.crashCheck ?? false
   })
-  const pc: Pc = {
+  pc = {
+    phases: [],
     name,
     session,
     worldDir,
@@ -413,6 +432,7 @@ beforeEach(async () => {
   world.serving.clear()
   world.servers.length = 0
   world.isRuntimeStuck = false
+  world.crashCheck = undefined
   Object.assign(world.bridges, { opened: 0, closed: 0, tunnels: 0 })
   vi.stubGlobal('fetch', github.fetch)
   vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -678,7 +698,8 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
 
     await ana.until('idle')
     expect(ana.status().message).toBe('Fechado por bia')
-    expect(github.lock()).toBeUndefined()
+    // The world this PC never sent goes up in the background, under a lock of its own that ends with it.
+    await vi.waitFor(() => expect(github.lock()).toBeUndefined())
     expect(world.servers).toHaveLength(0)
   })
 
@@ -735,5 +756,85 @@ describe('stopping and quitting while another PC hosts', { timeout: 60_000 }, ()
     expect(github.lock()).toMatchObject({ login: 'ana' })
     expect(world.servers.every((server) => !server.commands.includes('stop'))).toBe(true)
     expect(github.violations).toEqual([])
+  })
+})
+
+describe('cancelling the opening', { timeout: 60_000 }, () => {
+  /** Hosted once, so the world is on GitHub and nothing is owed. */
+  const setUpSettled = async (): Promise<Pc> => {
+    const ana = await setUpPc('ana', true)
+    await hostServer(ana)
+    await stop(ana)
+    await vi.waitFor(() => expect(github.lock()).toBeUndefined())
+    return ana
+  }
+  const backups = async (pc: Pc) => readdir(syncPathsFor(join(root, pc.name, 'servidor')).backups).catch(() => [])
+
+  it.each(['server', 'lan'] as const)('neither copies nor sends a world the %s never opened', async (mode) => {
+    const ana = await setUpSettled()
+    const [head, copies] = [github.head, await backups(ana)]
+    ana.phases.length = 0
+
+    await ana.play(mode)
+    await ana.until('starting')
+    await stop(ana)
+
+    expect(ana.phases).not.toContain('saving')
+    expect(await backups(ana)).toEqual(copies)
+    expect(github.head).toBe(head)
+    await vi.waitFor(() => expect(github.lock()).toBeUndefined())
+  })
+
+  it('still sends what an earlier session owes', async () => {
+    const ana = await setUpPc('ana', true)
+    await hostServer(ana)
+    github.isDown = true
+    void ana.session.stop()
+    await ana.until('saving')
+    await ana.session.stop()
+    await ana.until('error')
+    github.isDown = false
+    await ana.play('server')
+    await ana.until('starting')
+    await stop(ana)
+    expect(history()).toEqual(['ana'])
+    expect(github.violations).toEqual([])
+  })
+
+  it('answers at once while a step is under way, and never goes back to opening', async () => {
+    const ana = await setUpSettled()
+    world.isRuntimeStuck = true
+    void ana.play('server')
+    await vi.waitFor(() => expect(github.lock()).toBeDefined())
+    const stopping = ana.session.stop()
+    expect(ana.status().phase).toBe('stopping')
+    ana.phases.length = 0
+    await stopping
+    expect(ana.phases).toEqual(['idle'])
+  })
+
+  it('does not wait for a GitHub that is out', async () => {
+    const ana = await setUpSettled()
+    await ana.play('server')
+    await ana.until('starting')
+    github.isHanging = true
+    await stop(ana)
+    github.dropConnections()
+  })
+
+  it('does not open again a server that crashed when stop came meanwhile', async () => {
+    const ana = await setUpSettled()
+    await ana.play('server')
+    await ana.until('starting')
+    const opened = world.servers.length
+    let answer!: (isRejected: boolean) => void
+    world.crashCheck = new Promise((resolve) => (answer = resolve))
+    server().exit('boot-failed', false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const stopping = ana.session.stop()
+    answer(true)
+    await stopping
+    await ana.until('idle')
+    expect(world.servers).toHaveLength(opened)
   })
 })

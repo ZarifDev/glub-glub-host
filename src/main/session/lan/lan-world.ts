@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ServerOptions } from '../../../shared/contract'
 import { MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
+import { untilAborted } from '../../storage/until-aborted'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
@@ -32,6 +33,7 @@ export interface LanLaunch {
   isOnlineMode: boolean
   options?: ServerOptions
   startAgent: StartLanAgent
+  signal?: AbortSignal
   onWorldListed?(levelName: string): void
   /** The games running now that may open the world. */
   findOpenGames?(reachedDirs?: string[]): Promise<string[]>
@@ -103,7 +105,8 @@ export class LanWorld implements HostedServer {
     const world = new LanWorld(worldDir, levelName, launch.onWorldListed, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
     try {
       world.agent = await launch.startAgent(config, (line, game) => world.hear(line, game))
-      await world.install()
+      const installing = world.install()
+      await (launch.signal ? untilAborted(launch.signal, installing) : installing)
     } catch (error) {
       await world.end()
       const isBusy = BUSY_FOLDER_CODES.has((error as NodeJS.ErrnoException).code ?? '')
@@ -145,6 +148,8 @@ export class LanWorld implements HostedServer {
   async stop(): Promise<void> {
     // Asked again while it stays open: a game still loading the world has not read the first one.
     for (let attempt = 0; attempt < STOP_ATTEMPTS && !this.isEnded && (await isWorldOpen(this.worldDir)); attempt++) {
+      // Opened a moment ago, before a look saw it: what was played has to be copied and sent.
+      this.isOpened = true
       this.sendCommand('stop')
       await Promise.race([this.exited, delay(STOP_RESEND_MS, undefined, { ref: false })])
     }
@@ -163,7 +168,7 @@ export class LanWorld implements HostedServer {
     // A game already open gets the world before the player is told to open it.
     await this.agent?.attachOpenGames().catch((error: unknown) => console.warn('Jogos abertos não conferidos', error))
     await this.lend()
-    this.schedulePoll()
+    if (!this.isEnded) this.schedulePoll()
   }
 
   /** Not awaited: loading into a game takes a moment, and the log and the world are watched meanwhile. */

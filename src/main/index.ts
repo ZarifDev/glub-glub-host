@@ -47,6 +47,7 @@ import { lanAgentCopyName, startLanAgent } from './session/lan/lan-agent'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
+import { readLastServerMods } from './mods/server-mods-cache'
 import { GAME_FOLDERS_RECORD, isAnyGameRunning } from './mods/running-games'
 import { findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
 import { findCurseForgeGameDir, renameCurseForgeInstance } from './mods/curseforge-instance'
@@ -213,6 +214,7 @@ function startApp(): void {
     publishModUpload: (id) => events.send(IpcChannel.modUpload, id),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
     pendingModsPathOf: (repo) => syncPathsFor(getServerDir(repo)).pendingMods,
+    readLastServerMods: (repo) => readLastServerMods(getServerDir(repo)),
     installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),
     isSessionActive: () => sessions.isActive || sessions.isCarryingGame,
     isGroupInUse: () => sessions.isActive || sessions.isRemoteHostPresent || sessions.isCarryingGame,
@@ -323,8 +325,11 @@ function startApp(): void {
     watchConnectivity(() => sessions.wakeSync())
     await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
     autoUpdate.start()
-    const refreshSettings = (): Promise<void> =>
-      groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
+    const refreshSettings = async (): Promise<void> => {
+      await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
+      if (!(await profiles.load()).account) return
+      await groups.separateSwallowedMods().catch((error) => console.warn('Mods adicionados não separados do pack', error))
+    }
     const sendPendingMods = async (): Promise<void> => {
       if (!(await profiles.load()).account) return
       if (await groups.sendPendingMods()) sessions.wakeSync()

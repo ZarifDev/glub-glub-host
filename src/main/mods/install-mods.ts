@@ -5,6 +5,7 @@ import type { GitHubCredentials } from '../github/client'
 import { downloadVerified, hashFile, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
+import { copyChangedFiles } from '../storage/copy-changed'
 import type { FindLocalMod } from './local-mod-finder'
 import { listArchiveFiles, unzipInto } from './pack-archive'
 import { EXTRA_FOLDERS, MODS_CHANGED_FILE, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
@@ -158,7 +159,7 @@ async function linkOrCopy(source: string, target: string): Promise<void> {
 }
 
 /** The server gets the same mods and settings, minus the mods that only change a player's screen. */
-export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir: string): Promise<void> {
+export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir: string, signal: AbortSignal): Promise<void> {
   assertSafePack(pack)
   const serverMods = join(serverDir, MODS_FOLDER)
   await rm(serverMods, { recursive: true, force: true })
@@ -166,10 +167,11 @@ export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir
   const playerMods = join(gameDir, MODS_FOLDER)
   const rejected = await readRejectedMods(serverDir)
   for (const name of await pickServerModsCached(serverDir, pack.files, jarEntryReader(playerMods), rejected)) {
+    signal.throwIfAborted()
     await linkOrCopy(join(playerMods, name), join(serverMods, name))
   }
   for (const folder of EXTRA_FOLDERS) {
     const source = join(gameDir, folder)
-    if (await pathExists(source)) await cp(source, join(serverDir, folder), { recursive: true, force: true })
+    if (await pathExists(source)) await copyChangedFiles(source, join(serverDir, folder), signal)
   }
 }

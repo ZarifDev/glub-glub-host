@@ -136,6 +136,23 @@ export async function composePack(group: ModGroup, pack: ModPack, added: ModFile
   }
 }
 
+/** Lists apart again mods taken for the pack's, with what that lost: who needs whom, and what never went to the server. */
+export async function separateFromPack(group: ModGroup, pack: ModPack, swallowed: ModFile[], serverMods: string[] | undefined): Promise<ModPack> {
+  const workDir = await makeWorkFolder('add')
+  try {
+    const findLocal = createLocalModFinder([group.installedModsDir, ...(await listLauncherModFolders())])
+    const listed = await readListed(group, pack.loader, swallowed, findLocal, workDir)
+    const separated = new Map(listed.map(({ file, jar }) => {
+      const isDependency = listed.some((other) => other.jar !== jar && other.jar.requires.some((id) => jar.providedIds.includes(id)))
+      const isGameOnly = !file.isClientOnly && serverMods !== undefined && !serverMods.includes(file.name)
+      return [file.sha1, { ...file, title: jar.title, isAdded: true, ...(isDependency && { isDependency }), ...(isGameOnly && { isGameOnly }) }]
+    }))
+    return { ...pack, files: pack.files.map((file) => separated.get(file.sha1) ?? file) }
+  } finally {
+    await rm(workDir, { recursive: true, force: true })
+  }
+}
+
 /** A group with no pack starts one around the first mod picked, for the loader that mod was made for. */
 export async function emptyPack(jarPath: string, minecraftVersion: string): Promise<ModPack> {
   const read = jarEntryReader(dirname(jarPath))
