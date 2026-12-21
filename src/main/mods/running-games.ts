@@ -31,6 +31,8 @@ Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" | Fo
 }`
 // Asked several times in a row by one operation, which one answer serves.
 const ANSWER_LIFETIME_MS = 5_000
+// With a game open the question is settled until it closes; only a second game would be news.
+const PLAYING_ANSWER_LIFETIME_MS = 60_000
 // Without an answer, whatever changed this recently may be missing from a game already open.
 const UNKNOWN_GAME_AGE_MS = 10 * 60_000
 
@@ -59,18 +61,42 @@ export const openGamesIn = (output: string): OpenGame[] =>
       return { startedAt: Number(started), dir: dir || undefined, ...(pid && java && { pid: Number(pid), java }) }
     })
 
-let lastAnswer: { at: number; games: OpenGame[] } | undefined
-
-export async function listOpenGames(): Promise<OpenGame[]> {
-  if (lastAnswer && Date.now() - lastAnswer.at < ANSWER_LIFETIME_MS) return lastAnswer.games
-  const games = openGamesIn(await queryGameFolders())
-  lastAnswer = { at: Date.now(), games }
-  return games
+/** Signal 0 only asks: nothing reaches the process. */
+function isProcessOpen(pid: number): boolean {
+  try {
+    return process.kill(pid, 0)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
 }
+
+/** One question at a time, asked again only when the last answer may have changed. */
+export function createOpenGamesLookup(query: () => Promise<string>, isOpen: (pid: number) => boolean): () => Promise<OpenGame[]> {
+  let last: { at: number; games: OpenGame[] } | undefined
+  let asking: Promise<OpenGame[]> | undefined
+  const isCurrent = ({ at, games }: { at: number; games: OpenGame[] }): boolean => {
+    const age = Date.now() - at
+    const pids = games.flatMap(({ pid }) => pid ?? [])
+    // A game Windows tells no process of cannot be seen closing.
+    if (games.length === 0 || pids.length < games.length) return age < ANSWER_LIFETIME_MS
+    return age < PLAYING_ANSWER_LIFETIME_MS && pids.every(isOpen)
+  }
+  const ask = async (): Promise<OpenGame[]> => {
+    const games = openGamesIn(await query())
+    last = { at: Date.now(), games }
+    return games
+  }
+  return async () => {
+    if (last && isCurrent(last)) return last.games
+    return (asking ??= ask().finally(() => (asking = undefined)))
+  }
+}
+
+export const listOpenGames = createOpenGamesLookup(queryGameFolders, isProcessOpen)
 
 export const isAnyGameRunning = async (): Promise<boolean> => (await listOpenGames()).length > 0
 
-export const gameModsFolders = (output: string): string[] => openGamesIn(output).flatMap(({ dir }) => (dir ? [join(dir, MODS_FOLDER)] : []))
+export const gameModsFolders = (games: OpenGame[]): string[] => games.flatMap(({ dir }) => (dir ? [join(dir, MODS_FOLDER)] : []))
 
 function ignoreMissing(error: unknown): undefined {
   if (!isMissingFileError(error)) throw error
@@ -107,7 +133,7 @@ export async function listRunningGameFolders(recordPath: string, intervalMs = LO
   if (Date.now() - lastLookup < intervalMs) return known
   lastLookup = Date.now()
   try {
-    const all = [...new Set([...known, ...gameModsFolders(await queryGameFolders())])]
+    const all = [...new Set([...known, ...gameModsFolders(await listOpenGames())])]
     if (all.length > known.length) await writeJsonAtomic(recordPath, all)
     return all
   } catch (error) {

@@ -10,18 +10,25 @@ import { ErrorMessage } from '../error-message/ErrorMessage'
 const CHECK_INTERVAL_MS = 10 * MS_PER_MINUTE
 
 /** Shows up only when there is something newer than what the group has. */
-export function ModsUpdateRow({ onApplied }: { onApplied: () => Promise<void> }) {
+export function ModsUpdateRow({ revision, onApplied }: { revision: string; onApplied: () => Promise<void> }) {
   const [update, setUpdate] = useState<ModsUpdate>()
   const { isBusy, errorMessage, run } = useAsyncAction()
 
   useEffect(() => {
+    let isCurrent = true
     const check = () => {
-      hostApi.checkModsUpdate().then(setUpdate, (error: unknown) => console.warn('Atualização dos mods não conferida', error))
+      hostApi.checkModsUpdate().then(
+        (found) => isCurrent && setUpdate(found),
+        (error: unknown) => console.warn('Atualização dos mods não conferida', error)
+      )
     }
     check()
     const interval = setInterval(check, CHECK_INTERVAL_MS)
-    return () => clearInterval(interval)
-  }, [])
+    return () => {
+      isCurrent = false
+      clearInterval(interval)
+    }
+  }, [revision])
 
   const apply = () =>
     run(async () => {

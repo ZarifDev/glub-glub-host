@@ -7,7 +7,8 @@ import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { copyChangedFiles } from '../storage/copy-changed'
 import type { FindLocalMod } from './local-mod-finder'
-import { listArchiveFiles, unzipInto } from './pack-archive'
+import { listArchiveFiles } from './pack-archive'
+import { placeExtras, removeExtra, type ShippedExtras } from './place-extras'
 import { EXTRA_FOLDERS, MODS_CHANGED_FILE, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
 import { readRejectedMods } from './server-crash'
 import { jarEntryReader } from './server-mods'
@@ -25,6 +26,8 @@ interface InstalledMods {
   extras?: string
   /** Files the extras archive put in the game folder, so ones the pack drops later can be removed. */
   extraFiles?: string[]
+  /** What the pack last brought, to tell its news from what the player changed. */
+  shippedExtras?: ShippedExtras
 }
 
 export interface ModAccess {
@@ -54,7 +57,7 @@ const PACK_FOLDERS = [...EXTRA_FOLDERS, ...PLAYER_FOLDERS]
 async function removeDroppedExtras(gameDir: string, previous: string[], current: string[]): Promise<void> {
   const kept = new Set(current)
   const isInPackFolder = (file: string): boolean => !/[\\:]/.test(file) && !file.split('/').some((part) => !part || /^[. ]+$/.test(part)) && PACK_FOLDERS.some((folder) => file.startsWith(`${folder}/`))
-  for (const file of previous.filter((old) => !kept.has(old) && isInPackFolder(old))) await rm(join(gameDir, file), { force: true })
+  for (const file of previous.filter((old) => !kept.has(old) && isInPackFolder(old))) await removeExtra(gameDir, file)
 }
 
 /**
@@ -132,7 +135,8 @@ export async function installMods(
       onProgress({ doneBytes, totalBytes })
       const extraFiles = await listArchiveFiles(archive)
       await removeDroppedExtras(gameDir, record.extraFiles ?? [], extraFiles)
-      await unzipInto(archive, gameDir)
+      const shipped = record.shippedExtras ?? (record.extras ? undefined : {})
+      record.shippedExtras = await placeExtras(archive, gameDir, shipped, signal)
       await rm(archive, { force: true })
       record.extras = extras.sha1
       record.extraFiles = extraFiles

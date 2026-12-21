@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { link, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModFile, ModPack } from '../../shared/contract'
 import { assertSafePack, copyModsToServer, installMods } from './install-mods'
@@ -64,6 +64,47 @@ describe('installMods', () => {
     await install(packOf())
     expect(await readFile(join(game, 'personal.jar'), 'utf8')).toBe(own.name)
     expect(await readFile(join(game, 'mods', own.name), 'utf8')).toBe('custom')
+  })
+
+  it('brings the news of the pack without resetting what the game and the player set', async () => {
+    const game = join(root, 'game')
+    const extrasUrl = 'https://cdn.example.com/extras.zip'
+    const build = async (files: Record<string, string>) => {
+      const content = await mkdtemp(join(root, 'content-'))
+      for (const [file, text] of Object.entries(files)) {
+        await mkdir(dirname(join(content, file)), { recursive: true })
+        await writeFile(join(content, file), text)
+      }
+      const archive = join(content, 'extras.zip')
+      await zipFolders(content, ['config', 'kubejs'], archive)
+      const bytes = await readFile(archive)
+      vi.stubGlobal('fetch', async () => new Response(bytes))
+      return { sha1: createHash('sha1').update(bytes).digest('hex'), size: bytes.length, url: extrasUrl }
+    }
+    const read = (file: string) => readFile(join(game, file), 'utf8')
+    const setup = 'config/display.toml'
+    const first = { [setup]: 'fps = 60\nsetupDoneFor = "owner"\n', 'config/video.toml': 'blur = 1\n', 'config/jei/world/a.json': 'owner', 'kubejs/a.js': '1' }
+    await install({ ...packOf(), extras: await build(first) })
+    expect(await read(setup)).toBe(first[setup])
+
+    await writeFile(join(game, setup), 'fps = 144\nsetupDoneFor = "mine"\n')
+    await writeFile(join(game, 'config/video.toml'), 'blur = 9\n')
+    await writeFile(join(game, 'config/jei/world/a.json'), 'mine')
+    await install({ ...packOf(), extras: await build({ ...first, [setup]: 'fps = 30\nsetupDoneFor = "owner"\n', 'config/jei/world/a.json': 'owner 2', 'kubejs/a.js': '2' }) })
+
+    expect(await read(setup)).toBe('fps = 30\nsetupDoneFor = "mine"\n')
+    expect(await read(`glub-glub-backup/${setup}`)).toContain('fps = 144')
+    expect(await read('config/video.toml')).toBe('blur = 9\n')
+    expect(await read('config/jei/world/a.json')).toBe('mine')
+    expect(await read('kubejs/a.js')).toBe('2')
+
+    const recordPath = join(game, 'glub-glub-mods.json')
+    const { shippedExtras: _, ...olderRecord } = JSON.parse(await readFile(recordPath, 'utf8'))
+    await writeFile(recordPath, JSON.stringify(olderRecord))
+    await install({ ...packOf(), extras: await build({ ...first, 'config/video.toml': 'blur = 3\n', 'config/new.toml': 'new', 'kubejs/a.js': '3' }) })
+    expect(await read('config/video.toml')).toBe('blur = 9\n')
+    expect(await read('config/new.toml')).toBe('new')
+    expect(await read('kubejs/a.js')).toBe('3')
   })
 
   it('copies what the player already has instead of downloading, but only when the content matches', async () => {

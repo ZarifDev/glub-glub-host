@@ -43,6 +43,7 @@ function setUp(groups: Group[]) {
     activeGroup: groups[0]
   }
   const publishModUpload = vi.fn()
+  const publishGroupInfoChanged = vi.fn()
   const leave = vi.fn()
   const isGroupInUse = vi.fn(() => false)
   const hasUnsentWorld = vi.fn(async () => false)
@@ -50,6 +51,7 @@ function setUp(groups: Group[]) {
     installedModsDirOf: () => installedMods,
     readLastServerMods: async () => ['do-pacote.jar', 'biblioteca.jar'],
     publishModsProgress: () => undefined,
+    publishGroupInfoChanged,
     profiles: {
       load: async () => profile,
       update: async (change: (current: LocalProfile) => LocalProfile) => (profile = change(profile))
@@ -64,7 +66,7 @@ function setUp(groups: Group[]) {
     publishModUpload,
     publishJoinState: vi.fn()
   } as unknown as GroupServiceDeps)
-  return { service, publishModUpload, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name) }
+  return { service, publishGroupInfoChanged, publishModUpload, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name) }
 }
 
 describe('group activity', () => {
@@ -248,7 +250,7 @@ describe('mods the app put in the folder of the pack', () => {
     const files = [await makeJar('do-pacote'), await makeJar('do-grupo', 'biblioteca'), await makeJar('biblioteca')]
     await writeFile(join(folder, 'glub-glub-copied.json'), JSON.stringify(['do-grupo.jar', 'biblioteca.jar']))
     const target: Group = { ...group('modpack', 'rede'), modsSource: { kind: 'folder', folder, loader: 'forge', signature: 'jars:antiga' } }
-    const { service } = setUp([target])
+    const { service, publishGroupInfoChanged } = setUp([target])
     const mods: ModPack = { loader: 'forge', loaderVersion: '47.4.20', files }
     let current = { ...target, minecraftVersion: '1.20.1', mods }
     vi.mocked(requireGroupSettings).mockImplementation(async () => current)
@@ -267,6 +269,8 @@ describe('mods the app put in the folder of the pack', () => {
       { name: 'do-grupo.jar', isAdded: true, isGameOnly: true },
       { name: 'biblioteca.jar', isAdded: true, isDependency: true }
     ])
+    // The screen is told, since nobody there asked for this change.
+    expect(publishGroupInfoChanged).toHaveBeenCalledWith({ owner: 'dono', name: 'modpack' })
     expect(await service.checkModsUpdate()).toBeUndefined()
 
     vi.mocked(requireGroupSettings).mockReset()

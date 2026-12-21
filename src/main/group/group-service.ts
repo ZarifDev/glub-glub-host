@@ -104,6 +104,7 @@ export interface GroupServiceDeps {
   /** Undefined once the upload is over. */
   publishModUpload(id: string | undefined): void
   publishModsProgress(progress: TransferProgress | undefined): void
+  publishGroupInfoChanged(repo: WorldRepo): void
   isSessionActive(): boolean
   isGroupInUse(): boolean
   observeRemoteActivity(repo: WorldRepo): (view?: RemoteActivityObservation) => void
@@ -340,6 +341,8 @@ export class GroupService {
     const { credentials, profile, group } = await this.requireManagedGroup(repo)
     await this.assertNoUnsentWorld(group)
     await replaceWorld(group, folder, credentials, profile.settings.backupLimit)
+    // The imported world brings its own version.
+    this.deps.publishGroupInfoChanged({ owner: group.owner, name: group.name })
     await this.deps.resetSyncState(group)
   }
 
@@ -485,6 +488,7 @@ export class GroupService {
         const installedModsDir = this.deps.installedModsDirOf(group)
         signal.throwIfAborted()
         await change({ group, credentials, minecraftVersion, mods, installedModsDir, onProgress, signal })
+        this.deps.publishGroupInfoChanged({ owner: group.owner, name: group.name })
       })
     } catch (error) {
       if (!signal.aborted) console.warn('Mods não enviados', error)

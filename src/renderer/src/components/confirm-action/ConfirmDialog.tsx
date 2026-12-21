@@ -7,13 +7,12 @@ interface ConfirmDialogProps {
   title: string
   warning: string
   confirmLabel: string
-  isBusy?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
 
 /** Floats over the screen, so asking never moves the content under it. */
-export function ConfirmDialog({ title, warning, confirmLabel, isBusy, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, warning, confirmLabel, onConfirm, onCancel }: ConfirmDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
@@ -21,7 +20,7 @@ export function ConfirmDialog({ title, warning, confirmLabel, isBusy, onConfirm,
 
   const finish = async (action: () => void) => {
     const element = dialog.current
-    if (!element?.open || isBusy) return
+    if (!element?.open) return
     element.close()
     await Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
     if (dialog.current === element) action()
@@ -40,8 +39,8 @@ export function ConfirmDialog({ title, warning, confirmLabel, isBusy, onConfirm,
       <div className="confirm-dialog-body">
         <h3 className="confirm-dialog-title">{title}</h3>
         <p className="confirm-dialog-warning">{warning}</p>
-        <Button label={confirmLabel} variant="danger" isBusy={isBusy} onClick={() => void finish(onConfirm)} />
-        <Button label="Cancelar" variant="danger-secondary" isDisabled={isBusy} onClick={() => void finish(onCancel)} />
+        <Button label={confirmLabel} variant="danger" onClick={() => void finish(onConfirm)} />
+        <Button label="Cancelar" variant="danger-secondary" onClick={() => void finish(onCancel)} />
       </div>
     </dialog>
   )

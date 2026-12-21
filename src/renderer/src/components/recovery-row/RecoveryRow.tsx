@@ -8,11 +8,10 @@ import { performRecovery, RECOVERY_ICONS, RECOVERY_LABELS } from './recovery-act
 interface RecoveryRowProps {
   message?: string
   recovery?: RecoveryAction
-  isDisabled?: boolean
   onRetry: () => Promise<void> | void
 }
 
-export function RecoveryRow({ message, recovery, isDisabled, onRetry }: RecoveryRowProps) {
+export function RecoveryRow({ message, recovery, onRetry }: RecoveryRowProps) {
   const { isBusy, errorMessage, run } = useAsyncAction()
   const visibleMessage = errorMessage ?? message
   if (!recovery) return visibleMessage ? <InfoRow label={visibleMessage} /> : null
@@ -25,7 +24,6 @@ export function RecoveryRow({ message, recovery, isDisabled, onRetry }: Recovery
       icon={visibleMessage ? faTriangleExclamation : RECOVERY_ICONS[recovery]}
       tone={errorMessage ? 'danger' : visibleMessage ? 'warning' : 'accent'}
       isBusy={isBusy}
-      isDisabled={isDisabled}
       onClick={execute}
     />
   )

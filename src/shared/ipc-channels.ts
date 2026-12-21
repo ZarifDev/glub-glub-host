@@ -91,6 +91,7 @@ export const IpcChannel = {
   nearbyGroups: 'group:nearby',
   presence: 'group:presence',
   groupActivity: 'group:activity',
+  groupInfoChanged: 'group:info-changed',
   joinState: 'group:join-state',
   joinRequests: 'group:join-requests',
   updateState: 'update:state',

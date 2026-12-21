@@ -45,3 +45,13 @@ describe('a downloaded update', () => {
     await rm(folder, { recursive: true, force: true })
   })
 })
+
+it('says why it will not restart over a game, instead of ignoring the click', () => {
+  const deps = { publish: () => undefined, isHosting: () => true, isAppBusy: () => false, isWindowOnScreen: () => true, isGameRunning: async () => true, beforeRestart: async () => undefined }
+  const update = new AutoUpdate({ ...deps, prepareCache: async () => undefined, autoInstallMarkPath: '' })
+  vi.useFakeTimers({ toFake: ['setInterval'] })
+  update.start()
+  updater.listeners.get('update-downloaded')!({ version: '9.9.9' })
+  expect(() => update.install()).toThrow('Feche o jogo antes')
+  vi.useRealTimers()
+})

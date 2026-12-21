@@ -213,6 +213,7 @@ function startApp(): void {
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
     publishModUpload: (id) => events.send(IpcChannel.modUpload, id),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
+    publishGroupInfoChanged: (repo) => events.send(IpcChannel.groupInfoChanged, repo, repo),
     pendingModsPathOf: (repo) => syncPathsFor(getServerDir(repo)).pendingMods,
     readLastServerMods: (repo) => readLastServerMods(getServerDir(repo)),
     installedModsDirOf: (repo) => join(syncPathsFor(getServerDir(repo)).game, MODS_FOLDER),

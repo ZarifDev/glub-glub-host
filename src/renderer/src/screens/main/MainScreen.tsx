@@ -103,7 +103,7 @@ function MainContent(props: MainScreenProps) {
   const diagnosis = useChunkDiagnosis(status.phase === 'hosting' ? group : undefined)
   const sync = useSyncStatus(group)
   const groupInfo = useGroupInfo(group, account.login)
-  const { isBusy, errorMessage, run } = useAsyncAction()
+  const { isBusy, errorMessage, run, clearError } = useAsyncAction()
 
   useEffect(onRefreshChecks, [status.phase, onRefreshChecks])
 
@@ -122,11 +122,22 @@ function MainContent(props: MainScreenProps) {
   const glowTuning = glowAppearance && demoState ? resolveServerGlowTuning(demoState, glowProfiles, stateProfiles) : undefined
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
-  const play = (mode?: HostingMode) => run(() => hostApi.play(group, mode))
   const stopAction = useAsyncAction()
-  const stop = () => stopAction.run(() => hostApi.stop(group))
   const cancelAction = useAsyncAction()
-  const cancelTransfer = () => cancelAction.run(() => hostApi.cancelTransfer())
+  // Each of these shows in the same place, so an old failure must not outlive the next try.
+  const clearActionErrors = () => [clearError, stopAction.clearError, cancelAction.clearError].forEach((clear) => clear())
+  const play = (mode?: HostingMode) => {
+    clearActionErrors()
+    return run(() => hostApi.play(group, mode))
+  }
+  const stop = () => {
+    clearActionErrors()
+    return stopAction.run(() => hostApi.stop(group))
+  }
+  const cancelTransfer = () => {
+    clearActionErrors()
+    return cancelAction.run(() => hostApi.cancelTransfer())
+  }
   const recoveryAction = useAsyncAction()
   const missingChecks = checks.filter((check) => check.state === 'missing')
   const heroCheck = status.phase === 'idle' && !isHostPending && !describeLocalTransfer(status, sync)
@@ -157,6 +168,10 @@ function MainContent(props: MainScreenProps) {
   }, [isManager])
   const [isDeleting, setIsDeleting] = useState(false)
   const [closingHost, setClosingHost] = useState<HostLock>()
+  // Otherwise the dialog, hidden while removal is blocked, would come back on its own.
+  useEffect(() => {
+    if (isRemovalBlocked) setIsDeleting(false)
+  }, [isRemovalBlocked])
   useEffect(() => {
     if (closingHost && (status.host?.login !== closingHost.login || status.host.startedAt !== closingHost.startedAt)) setClosingHost(undefined)
   }, [closingHost, status.host])

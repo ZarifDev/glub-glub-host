@@ -14,6 +14,7 @@ import { Screen } from '../../components/screen/Screen'
 import { StatePanel } from '../../components/state-panel/StatePanel'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
+import { useSubscription } from '../../hooks/use-subscription'
 import { MemberDetailScreen } from './MemberDetailScreen'
 
 const memberStatus = ({ isOwner, isOperator, isOnline }: GroupMember): string =>
@@ -29,8 +30,9 @@ interface MembersScreenProps {
 
 export function MembersScreen({ group, isOwner, isSessionActive, onLeftGroup, onBack }: MembersScreenProps) {
   const [reloadCount, setReloadCount] = useState(0)
-  // reloadCount changes the loader identity, which makes the hook load again.
-  const loadMembers = useCallback(() => hostApi.listMembers(), [reloadCount])
+  const presence = useSubscription(hostApi.onPresence, '')
+  // reloadCount and presence change the loader identity, which makes the hook load again.
+  const loadMembers = useCallback(() => hostApi.listMembers(), [reloadCount, presence])
   const { value, errorMessage } = useLoadedValue(loadMembers)
   const [selectedLogin, setSelectedLogin] = useState<string>()
   const leaving = useAsyncAction()

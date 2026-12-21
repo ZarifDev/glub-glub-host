@@ -110,6 +110,7 @@ const api: GlubGlubHostApi = {
   onNearbyGroups: subscribeState(IpcChannel.nearbyGroups),
   onPresence: subscribeState(IpcChannel.presence),
   onGroupActivity: subscribeState(IpcChannel.groupActivity),
+  onGroupInfoChanged: subscribeEvent(IpcChannel.groupInfoChanged),
   onJoinState: subscribeState(IpcChannel.joinState),
   onJoinRequests: subscribeState(IpcChannel.joinRequests),
   onUpdate: subscribeState(IpcChannel.updateState),

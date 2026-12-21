@@ -475,6 +475,8 @@ export interface GlubGlubHostApi {
   /** Changes whenever who is online may have. */
   onPresence(listener: (presence: string) => void): () => void
   onGroupActivity(listener: (groups: GroupActivity[]) => void): () => void
+  /** The app changed a group's settings, possibly on its own, so what a screen holds is old. */
+  onGroupInfoChanged(listener: (repo: WorldRepo) => void): () => void
   onJoinState(listener: (state: JoinState) => void): () => void
   onJoinRequests(listener: (requests: JoinRequest[]) => void): () => void
   onUpdate(listener: (state: UpdateState) => void): () => void

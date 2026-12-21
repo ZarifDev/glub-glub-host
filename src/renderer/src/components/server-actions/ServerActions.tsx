@@ -35,6 +35,7 @@ export function ServerActions({ status, sync, isPlayBlocked, isPlayBusy, isStopB
   const isPreparing = status.phase === 'checking' || status.phase === 'starting'
   let stopLabel = 'Parar'
   if (status.isBackingUp) stopLabel = 'Fazendo backup'
+  else if (status.phase === 'stopping') stopLabel = status.message ?? 'Parando'
   else if (isClosing) stopLabel = 'Parando'
   else if (isPreparing) stopLabel = 'Cancelar abertura'
   const canStop = isRemote ? canClose && canCloseRemote && !isLooking && !isPlayBusy : ['checking', 'starting', 'hosting'].includes(status.phase)

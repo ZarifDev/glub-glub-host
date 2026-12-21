@@ -14,16 +14,22 @@ export const PACK_ITEM = 'pack'
 const PENDING_CHECK_MS = 5_000
 
 const loadInstalledPacks = () => hostApi.listInstalledPacks()
-const loadPcMods = () => hostApi.listPcMods()
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop()!.replace(/\.(jar|zip)$/i, '')
 // The pack is told apart by its name and each extra by its hash.
 const keysOf = (mods: ModsSummary): string[] => [...(mods?.name ? [mods.name] : []), ...(mods?.added.map((mod) => mod.sha1) ?? [])]
 
 /** What the group plays with, what this PC could add to it, and the changes on their way. */
-export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean) {
+export function useGroupMods({ info, errorMessage: infoError, refresh, update }: GroupInfoState, canEdit: boolean) {
+  const isLoaded = info !== undefined
+  const mods = info?.mods
+  const revision = keysOf(mods).join()
+  // Others change the mods too, so opening the screen reads them again.
+  useEffect(refresh, [refresh])
   const { value: packs } = useLoadedValue(loadInstalledPacks, canEdit)
-  const { value: pcMods, errorMessage: pcModsError } = useLoadedValue(loadPcMods, canEdit)
+  // What the group already has is left out, so a change there makes another list.
+  const loadPcMods = useCallback(() => hostApi.listPcMods(), [revision])
+  const { value: pcMods, errorMessage: pcModsError } = useLoadedValue(loadPcMods, canEdit && isLoaded)
   const { isBusy, errorMessage, run } = useAsyncAction()
   const [removing, setRemoving] = useState<string>()
   const [markError, setMarkError] = useState<string>()
@@ -38,8 +44,6 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
   const [pending, setPending] = useState<PendingMod[]>([])
   const refreshPending = useCallback(async () => setPending(await hostApi.listPendingMods()), [])
 
-  const isLoaded = info !== undefined
-  const mods = info?.mods
   const isOutside = (mod: PcMod) =>
     !sending.includes(mod.name) && !pending.some((waiting) => waiting.path === mod.path) && !mods?.added.some((inGroup) => inGroup.fileName === mod.fileName)
 
@@ -89,34 +93,30 @@ export function useGroupMods({ info, update }: GroupInfoState, canEdit: boolean)
     const interval = setInterval(() => void check(), PENDING_CHECK_MS)
     return () => clearInterval(interval)
   }, [refreshPending])
-  const [pendingCount, setPendingCount] = useState(0)
-  useEffect(() => {
-    if (pending.length < pendingCount) void reload()
-    setPendingCount(pending.length)
-  }, [pending.length])
 
   return {
     pending,
     removePending: (path: string) =>
       run(async () => {
         await hostApi.removePendingMod(path)
-        setPendingCount((count) => count - 1)
         await refreshPending()
       }),
     reload,
     mods,
+    revision,
     isLoaded,
     progress,
     cancelUpload: uploadId ? () => hostApi.cancelModUpload(uploadId).catch((error) => setMarkError(describeError(error))) : undefined,
     sending,
-    errorMessage: errorMessage ?? markError ?? pcModsError,
+    errorMessage: errorMessage ?? markError ?? pcModsError ?? infoError,
+    isLoading: !isLoaded && infoError === undefined,
     isLocked: !isLoaded || isBusy || !!uploadId || progress !== undefined,
     /** True while the file dialog is open, before anything has a name to be listed by. */
     isPicking: isBusy && removing === undefined && sending.length === 0,
     hasPack: mods !== undefined && mods.count > 0 && removing !== PACK_ITEM,
     added: mods?.added.filter((mod) => mod.sha1 !== removing) ?? [],
     outside: pcMods?.filter(isOutside) ?? [],
-    isSearching: canEdit && pcMods === undefined && pcModsError === undefined,
+    isSearching: canEdit && pcMods === undefined && (pcModsError ?? infoError) === undefined,
     packs: packs ?? [],
     wasSent: (key: string | undefined) => key !== undefined && sent.includes(key),
     pickFiles: () =>

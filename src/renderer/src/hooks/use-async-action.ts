@@ -17,5 +17,7 @@ export function useAsyncAction() {
     }
   }
 
-  return { isBusy, errorMessage, run }
+  const clearError = () => setErrorMessage(undefined)
+
+  return { isBusy, errorMessage, run, clearError }
 }

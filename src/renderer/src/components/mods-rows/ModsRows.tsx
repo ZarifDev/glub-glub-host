@@ -39,7 +39,7 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
   return (
     <>
       <ListGroup>
-        {!group.isLoaded && <InfoRow label="Carregando" leading={<Spinner />} />}
+        {group.isLoading && <InfoRow label="Carregando" leading={<Spinner />} />}
         {group.isLoaded && !group.hasPack && added.length === 0 && sending.length === 0 && group.pending.length === 0 && <InfoRow label="Sem mods" />}
         {mods && group.hasPack && (
           <RemovableRow
@@ -89,7 +89,7 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
         ))}
         {progress && progress.totalBytes > 0 && <TransferBar progress={progress} />}
         {canEdit && group.cancelUpload && <ActionRow label="Cancelar envio" icon={faXmark} tone="danger" onClick={group.cancelUpload} />}
-        {canEdit && !isDisabled && <ModsUpdateRow onApplied={group.reload} />}
+        {canEdit && !isDisabled && <ModsUpdateRow revision={group.revision} onApplied={group.reload} />}
         {canEdit && <ActionRow label="Adicionar" detail="Mod ou modpack" icon={faPlus} isBusy={group.isPicking} isDisabled={isAddingLocked} onClick={() => void group.pickFiles()} />}
       </ListGroup>
       {isOfferingPacks && (

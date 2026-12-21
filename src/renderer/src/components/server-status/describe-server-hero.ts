@@ -43,7 +43,7 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
   const hostName = status.host?.playerName
   const startedAt = isOpen && status.host?.startedAt
   let feedback = actionError || session.detail || session.title
-  if (isStopping) feedback = actionError ?? 'Parando'
+  if (isStopping) feedback = actionError ?? (status.phase === 'stopping' ? status.message : undefined) ?? 'Parando'
   else if (isStarting) feedback = actionError ?? session.detail ?? 'Abrindo servidor'
   else if (isStopped) feedback = ['Desligado', actionError ?? session.detail].filter(Boolean).join(' · ')
   else if (isTransferring) {

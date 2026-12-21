@@ -15,11 +15,11 @@ const HIDDEN_CODE = 'Copiar'
 const loadInviteCode = () => hostApi.readInviteCode()
 
 export function InviteSection() {
-  const { value: inviteCode } = useLoadedValue(loadInviteCode)
+  const { value: inviteCode, errorMessage: codeError } = useLoadedValue(loadInviteCode)
   const [reloadCount, setReloadCount] = useState(0)
   // reloadCount changes the loader identity, which makes the hook load again.
   const loadInvites = useCallback(() => hostApi.listInvites(), [reloadCount])
-  const { value: invites } = useLoadedValue(loadInvites)
+  const { value: invites, errorMessage: invitesError } = useLoadedValue(loadInvites)
   const [login, setLogin] = useState('')
   const { isBusy, errorMessage, run } = useAsyncAction()
 
@@ -43,7 +43,7 @@ export function InviteSection() {
         <TextFieldRow label="Login do GitHub" value={login} onChange={setLogin} />
       </ListGroup>
       <Button label="Convidar" icon={faUserPlus} isBusy={isBusy} isDisabled={login.trim() === ''} onClick={() => void invite()} />
-      <ErrorMessage message={errorMessage} />
+      <ErrorMessage message={errorMessage ?? codeError ?? invitesError} />
       {invites && invites.length > 0 && (
         <ListGroup title="Convites pendentes">
           {invites.map((pending) => (

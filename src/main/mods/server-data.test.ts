@@ -80,6 +80,34 @@ describe('data kept by server address', () => {
     expect(await read(dir, waypoints('localhost'))).not.toContain('Teste')
   })
 
+  it('leaves a copy of the world on another server apart, and gives back what was taken from it', async () => {
+    const other = 'host.alheia.net'
+    const taken = 'glub-glub-backup/unified-1'
+    const dir = await game({
+      [bookmarks('localhost')]: '[]',
+      [waypoints('localhost')]: 'waypoint:Grupo:G:1\n',
+      [waypoints(other)]: 'waypoint:Novo:N:2\n',
+      [region(other)]: 'novo',
+      [`${taken}/${region(other)}`]: 'muito mais explorado',
+      [`${taken}/${waypoints(other)}`]: 'waypoint:Antigo:A:3\n',
+      [`${taken}/${region('26.1.2.3')}`]: 'do grupo'
+    })
+
+    await unifyServerData([dir], SERVER)
+    await unifyServerData([dir], SERVER)
+
+    expect(await read(dir, region(other))).toBe('muito mais explorado')
+    expect(await read(dir, waypoints(other))).toBe('waypoint:Novo:N:2\nwaypoint:Antigo:A:3\n')
+    expect(await read(dir, waypoints('localhost'))).toBe('waypoint:Grupo:G:1\n')
+    expect(await readdir(join(dir, 'xaero/world-map'))).toEqual([`Multiplayer_${other}`])
+    expect(await read(dir, `${taken}/returned/${region(other)}`)).toBe('muito mais explorado')
+
+    // Explored there since: a second pass brings nothing old back.
+    await writeFile(join(dir, waypoints(other)), 'waypoint:Novo:N:2\n')
+    await unifyServerData([dir], SERVER)
+    expect(await read(dir, waypoints(other))).toBe('waypoint:Novo:N:2\n')
+  })
+
   it('touches nothing of a server that was never the group', async () => {
     const dir = await game({ [waypoints('mc.alheio.net')]: 'waypoint:Alheio:A:9\n' })
     await unifyServerData([dir], SERVER)

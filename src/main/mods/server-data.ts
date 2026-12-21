@@ -10,16 +10,22 @@ import { copyFileAtomic, pathExists, writeFileAtomic, writeJsonAtomic } from '..
 const MAP_ROOTS = [join('xaero', 'world-map'), join('xaero', 'minimap'), 'XaeroWorldMap', 'XaeroWaypoints']
 const BOOKMARKS_ROOT = join('config', 'jei', 'world', 'server')
 const BACKUP_FOLDER = 'glub-glub-backup'
+const UNIFIED_PREFIX = 'unified-'
+// Inside a backup: what was written over, and what went back to the game.
+const REPLACED_FOLDER = 'replaced'
+const RETURNED_FOLDER = 'returned'
 // Written once, after the copies of the pack in every launcher have been put together.
 const UNIFIED_MARK = 'glub-glub-unified.json'
 const STABLE_ADDRESS = 'localhost'
 const STABLE_MAP_FOLDER = `Multiplayer_${STABLE_ADDRESS}`
 // Only what was kept by address: a world's own folder may be a copy of the group's that the player plays apart.
 const ADDRESS_FOLDER = /^Multiplayer_/
+// Radmin and this PC: where the app itself ever put the group's server.
+const APP_ADDRESS_FOLDER = /^Multiplayer_(26|127)\./
 // Drawn from the map's pieces and drawn again when missing.
 const MAP_CACHE_FOLDER = /^cache/
 const MAP_CACHE_FILE = /\.xwmc/
-// The server's own id of a world, which tells the group's folders from those of any other server.
+// The server's own id of a world. A copy of the world hosted elsewhere has the same one, so alone it proves nothing.
 const WORLD_ID = /mw\$-?\d+/
 const WAYPOINT_LINE = 'waypoint:'
 const SETS_LINE = 'sets:'
@@ -126,7 +132,8 @@ async function strayFolders(gameDir: string, serverName: string, addresses: Set<
   for (const root of MAP_ROOTS) {
     for (const name of await list(join(gameDir, root))) {
       if (name === STABLE_MAP_FOLDER || !ADDRESS_FOLDER.test(name)) continue
-      const isOfGroup = addresses.has(name) || (await worldIdsIn(join(gameDir, root, name))).some((id) => ids.has(id))
+      const isOfGroup =
+        addresses.has(name) || (APP_ADDRESS_FOLDER.test(name) && (await worldIdsIn(join(gameDir, root, name))).some((id) => ids.has(id)))
       if (isOfGroup) strays.push({ root, name, target: STABLE_MAP_FOLDER })
     }
   }
@@ -139,18 +146,40 @@ async function strayFolders(gameDir: string, serverName: string, addresses: Set<
 }
 
 async function gather(gameDir: string, serverName: string, addresses: Set<string>, ids: Set<string>): Promise<void> {
-  const backup = join(gameDir, BACKUP_FOLDER, `unified-${Date.now()}`)
+  const backup = join(gameDir, BACKUP_FOLDER, `${UNIFIED_PREFIX}${Date.now()}`)
   for (const { root, name, target } of await strayFolders(gameDir, serverName, addresses, ids)) {
     const source = join(gameDir, root, name)
-    await mergeFolder(source, join(gameDir, root, target), join(backup, 'replaced', root, target))
+    await mergeFolder(source, join(gameDir, root, target), join(backup, REPLACED_FOLDER, root, target))
     await mkdir(join(backup, root), { recursive: true })
     await rename(source, join(backup, root, name))
   }
 }
 
+async function listUnifiedBackups(gameDir: string): Promise<string[]> {
+  const names = (await list(join(gameDir, BACKUP_FOLDER))).filter((name) => name.startsWith(UNIFIED_PREFIX))
+  return names.sort().map((name) => join(gameDir, BACKUP_FOLDER, name))
+}
+
+/** Older versions took a copy of the world on another server for the group's: its maps go back to their own address. */
+async function returnOthersMaps(gameDir: string, serverName: string, addresses: Set<string>): Promise<void> {
+  const backups = await listUnifiedBackups(gameDir)
+  const once = await addressFoldersOfGroup(backups, serverName)
+  for (const backup of backups) {
+    for (const root of MAP_ROOTS) {
+      for (const name of await list(join(backup, root))) {
+        if (!ADDRESS_FOLDER.test(name) || APP_ADDRESS_FOLDER.test(name) || addresses.has(name) || once.has(name)) continue
+        const source = join(backup, root, name)
+        await mergeFolder(source, join(gameDir, root, name), join(backup, REPLACED_FOLDER, root, name))
+        await mkdir(join(backup, RETURNED_FOLDER, root), { recursive: true })
+        await rename(source, join(backup, RETURNED_FOLDER, root, name))
+      }
+    }
+  }
+}
+
 /** What each launcher's copy, and what earlier copies between them set aside, still holds of the group. */
 async function addFromOtherGames(gameDir: string, gameDirs: string[], serverName: string, addresses: Set<string>): Promise<void> {
-  const replaced = join(gameDir, BACKUP_FOLDER, `unified-${Date.now()}`, 'replaced')
+  const replaced = join(gameDir, BACKUP_FOLDER, `${UNIFIED_PREFIX}${Date.now()}`, REPLACED_FOLDER)
   const slugs = [STABLE_ADDRESS, ...[...addresses].map((folder) => folder.slice('Multiplayer_'.length).replaceAll('.', '_'))]
   const stable = [
     ...MAP_ROOTS.map((root) => ({ into: join(root, STABLE_MAP_FOLDER), from: [STABLE_MAP_FOLDER, ...addresses].map((name) => join(root, name)) })),
@@ -172,7 +201,10 @@ export async function unifyServerData(gameDirs: string[], serverName: string): P
   // Never listed for this group on this PC: whatever is at these addresses is somebody else's.
   if (addresses.size === 0) return
   const ids = await worldIdsOfGroup(unique, addresses)
-  for (const gameDir of unique) await gather(gameDir, serverName, addresses, ids)
+  for (const gameDir of unique) {
+    await returnOthersMaps(gameDir, serverName, addresses)
+    await gather(gameDir, serverName, addresses, ids)
+  }
   for (const gameDir of unique) {
     const mark = join(gameDir, UNIFIED_MARK)
     if (await pathExists(mark)) continue

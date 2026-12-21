@@ -74,7 +74,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
               <ToggleRow label="Modo dev" isOn={devMode.isOn && canPreview} isDisabled={!canPreview} onChange={devMode.onChange} />
             </div>
           )}
-          {update.phase === 'ready' && <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />}
+          {update.phase !== 'none' && <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />}
         </header>
         <ServerList
           accountLogin={accountLogin}

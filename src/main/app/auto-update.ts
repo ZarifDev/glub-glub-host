@@ -10,6 +10,7 @@ const FOCUS_CHECK_GAP_MS = 30_000
 // This soon after opening nobody is in the middle of anything yet, even with the window on screen.
 const STARTUP_INSTALL_MS = 3 * 60_000
 const CHECK_FAILED_MESSAGE = 'Não deu para buscar agora'
+const IN_USE_MESSAGE = 'Feche o jogo antes'
 
 export interface AutoUpdateDeps {
   prepareCache(): Promise<void>
@@ -63,9 +64,10 @@ export class AutoUpdate {
     this.check()
   }
 
-  /** Ignored while hosting: quitting now would cut the world upload. */
+  /** Refused while hosting: quitting now would cut the world upload, or a friend's way in. */
   install(): void {
-    if (this.state.phase !== 'ready' || this.deps.isHosting()) return
+    if (this.state.phase !== 'ready') return
+    if (this.deps.isHosting()) throw new Error(IN_USE_MESSAGE)
     this.deps
       .beforeRestart()
       .catch((error: unknown) => console.warn('Fechamento antes de atualizar incompleto', error))
