@@ -97,9 +97,15 @@ O app confere a versão e os arquivos de cliente que o instalador do Forge ident
 
 ## Diagnóstico de chunks
 
-Enquanto hospeda localmente, use **Ajustes > Diagnosticar chunks** e explore por 60 segundos. Em **Abrir registros**, a pasta `JFR-*` contém `chunks.jfr` e `resumo.txt`. Compare uma passagem por terreno conhecido com outra por terreno novo. Anote o horário das travadas. O resumo usa UTC.
+Enquanto hospeda localmente, use **Ajustes > Diagnosticar chunks** e explore por 60 segundos. Clique em **Marcar travada** logo após o engasgo. Em **Abrir registros**, a pasta `JFR-*` contém `chunks.jfr` e `resumo.txt`. Compare uma passagem por terreno conhecido com outra por terreno novo.
+
+No resumo, procure “Travada marcada” e compare os segundos anteriores em UTC. A linha do tempo mostra geração, CPU, médias de tick, pausas de GC e esperas de pelo menos 50 ms nas threads de servidor e renderização reconhecidas. Uma espera pode ser normal. A marca registra o clique, não o início exato da travada.
+
+Na LAN compatível, p95 e p99 usam os ticks individuais recuperados do histórico do jogo. O pico de cada lote tem a hora de recebimento. No dedicado, use as médias do JFR. A ponte mede por segundo os caminhos conectados, bytes escritos entre amostras e a fila de confirmações. Uma rota aberta pode estar ociosa. Conexões externas à ponte não entram nesses dados.
 
 O app usa o PID do processo dedicado ou do jogo que abriu a LAN. A JVM precisa aceitar `jcmd` e oferecer JFR. A coleta é manual e pode ter custo. Eventos de geração ausentes não provam que a geração foi rápida. A gravação pode conter dados locais. Revise o resumo antes de compartilhá-lo.
+
+O resumo conta posições únicas por dimensão em NOISE e FULL. A média usa toda a janela programada, inclusive períodos parados. O pico usa segundos UTC. Se as amostras de CPU não cobrirem a janela, o relatório omite a média. Se o JFR indicar perda de dados, omite as taxas. Essas verificações não detectam toda captura incompleta. FULL não mede entrega ou renderização.
 
 ## Verificar e publicar
 

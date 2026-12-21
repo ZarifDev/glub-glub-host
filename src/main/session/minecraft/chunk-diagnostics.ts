@@ -1,8 +1,11 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, mkdtemp, rename, rmdir } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, mkdtemp, rename, rmdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import type { Bridge } from '../../bridge/bridge'
+import type { HostedServer } from './hosted-server'
+import { StallMarkers } from './stall-markers'
 import { isMissingFileError, PARTIAL_FILE_SUFFIX } from '../../storage/stored-file'
 
 const run = promisify(execFile)
@@ -24,14 +27,19 @@ const options = { windowsHide: true, timeout: COMMAND_TIMEOUT_MS }
 // jcmd joins its arguments before the target VM parses them again.
 const quoted = (path: string) => '"' + path.replaceAll('\\', '/') + '"'
 
+interface DiagnosticSources {
+  bridge?: Promise<Bridge | undefined>
+  server?: HostedServer
+}
+
 export interface DiagnosticTools {
   bin: string
   reader: string
   logs: string
+  publishRecording(id: string | undefined): void
 }
 
 async function waitForRecording(path: string): Promise<void> {
-  await delay(DURATION_SECONDS * SECOND_MS)
   let previousSize = 0
   for (let attempt = 0; attempt < FLUSH_ATTEMPTS; attempt++) {
     await delay(SECOND_MS)
@@ -50,23 +58,53 @@ async function waitForRecording(path: string): Promise<void> {
 
 export class ChunkDiagnostics {
   private isRunning = false
+  private markers?: StallMarkers
 
   constructor(private readonly tools: DiagnosticTools) {}
 
-  async record(currentPid: () => number | undefined): Promise<string> {
+  markStall(id: string): number {
+    if (!this.markers) throw new Error('Não há gravação ativa')
+    return this.markers.mark(id)
+  }
+
+  async record(currentPid: () => number | undefined, sources: DiagnosticSources = {}): Promise<string> {
     if (this.isRunning) throw new Error(RECORDING)
     const pid = currentPid()
     // jcmd interprets zero as every process.
     if (!pid || !Number.isSafeInteger(pid) || pid < 1) throw new Error(NOT_HOSTING)
     this.isRunning = true
     try {
-      return await this.capture(pid, currentPid)
+      return await this.capture(pid, currentPid, sources)
     } finally {
       this.isRunning = false
     }
   }
 
-  private async capture(pid: number, currentPid: () => number | undefined): Promise<string> {
+  private async observe(isCurrent: () => boolean, sources: DiagnosticSources): Promise<string> {
+    const markers = new StallMarkers(isCurrent)
+    this.markers = markers
+    let bridge: Bridge | undefined
+    void sources.bridge?.then((ready) => {
+      bridge = ready
+      if (this.markers === markers) markers.sample(bridge)
+    }).catch((error) => console.warn('Ponte indisponível', error))
+    const timer = setInterval(() => markers.sample(bridge), SECOND_MS)
+    let unsubscribe: (() => void) | undefined
+    try {
+      if (isCurrent()) unsubscribe = sources.server?.observeTicks?.(DURATION_SECONDS, (ticks, skipped) => markers.ticks(ticks, skipped))
+      this.tools.publishRecording(markers.id)
+      await delay(DURATION_SECONDS * SECOND_MS)
+      markers.sample(bridge)
+      return markers.report()
+    } finally {
+      clearInterval(timer)
+      unsubscribe?.()
+      this.markers = undefined
+      this.tools.publishRecording(undefined)
+    }
+  }
+
+  private async capture(pid: number, currentPid: () => number | undefined, sources: DiagnosticSources): Promise<string> {
     const { bin, reader, logs } = this.tools
     const command = async (...args: string[]) => {
       if (currentPid() !== pid) throw new Error(NOT_HOSTING)
@@ -101,13 +139,15 @@ export class ChunkDiagnostics {
       throw error
     }
     console.log('JFR iniciado', basename(dir))
+    const timeline = await this.observe(() => currentPid() === pid, sources)
     await waitForRecording(recording)
     const report = join(dir, 'resumo.txt')
     const partial = report + PARTIAL_FILE_SUFFIX
     try {
-      await run(join(bin, 'java.exe'), [...REPORT_LIMITS, '-cp', reader, 'ChunkReport', recording, partial], {
+      await run(join(bin, 'java.exe'), [...REPORT_LIMITS, '-cp', reader, 'ChunkReport', recording, partial, String(DURATION_SECONDS)], {
         windowsHide: true, timeout: REPORT_TIMEOUT_MS
       })
+      await appendFile(partial, timeline)
       await rename(partial, report)
     } catch (error) {
       console.warn('Resumo JFR indisponível', error)

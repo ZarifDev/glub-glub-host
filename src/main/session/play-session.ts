@@ -266,6 +266,11 @@ export class PlaySession {
     if (!this.isWorking) this.autoSync.resume()
   }
 
+  get diagnosticSources() {
+    const run = this.hosting
+    return { bridge: run?.bridge, server: run?.server }
+  }
+
   get diagnosticPid(): number | undefined {
     const run = this.hosting
     if (!run || run.isStopRequested || run.isLeaseLost) return undefined
@@ -453,6 +458,7 @@ export class PlaySession {
       })
       return {
         port: bridge.port,
+        samplePressure: bridge.samplePressure,
         close: () => {
           bridge.close()
           // The goodbye still has to cross the tunnel, or a friend on it alone is left waiting.

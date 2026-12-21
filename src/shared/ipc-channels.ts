@@ -45,6 +45,8 @@ export const IpcChannel = {
   listLauncherShortcuts: 'launcher:list',
   openLauncher: 'launcher:open',
   play: 'session:play',
+  markStall: 'session:mark-stall',
+  chunkRecording: 'session:chunk-recording',
   diagnoseChunks: 'session:diagnose-chunks',
   stop: 'session:stop',
   closeRemoteServer: 'session:close-remote',

@@ -17,6 +17,8 @@ public final class ChunkReport {
   private static final double NANOS_PER_MS = 1_000_000;
   private final Map<String, Times> stages = new TreeMap<>();
   private final Map<String, Map<String, Integer>> methods = new TreeMap<>();
+  private final StallTimeline timeline = new StallTimeline();
+  private final ChunkThroughput throughput = new ChunkThroughput();
   private final Times pauses = new Times();
   private final Times ticks = new Times();
   private double cpuSum;
@@ -41,10 +43,14 @@ public final class ChunkReport {
     }
   }
 
+  private static Object field(RecordedEvent event, String name) {
+    return event.hasField(name) ? event.getValue(name) : null;
+  }
+
   private static String stageName(RecordedEvent event) {
     // Minecraft exposes targetStatus as @Name("status") in the recording.
-    if (event.hasField("status")) return event.getString("status");
-    if (event.hasField("targetStatus")) return event.getString("targetStatus");
+    if (field(event, "status") instanceof String status) return status;
+    if (field(event, "targetStatus") instanceof String target) return target;
     return "Etapa desconhecida";
   }
 
@@ -52,15 +58,30 @@ public final class ChunkReport {
     switch (event.getEventType().getName()) {
       case "minecraft.ChunkGeneration" -> {
         String stage = stageName(event);
-        String level = event.hasField("level") ? event.getString("level") : "";
-        stages.computeIfAbsent(level + " " + stage, key -> new Times()).add(event, event.getDuration().toNanos() / NANOS_PER_MS);
+        String level = field(event, "level") instanceof String dimension ? dimension : "";
+        throughput.accept(level, stage, field(event, "chunkPosX"), field(event, "chunkPosZ"), event.getEndTime().getEpochSecond());
+        double millis = event.getDuration().toNanos() / NANOS_PER_MS;
+        stages.computeIfAbsent(level + " " + stage, key -> new Times()).add(event, millis);
+        timeline.generation(event, stage, millis);
       }
       case "minecraft.ServerTickTime" -> {
-        if (event.hasField("averageTickDuration")) ticks.add(event, event.getDuration("averageTickDuration").toNanos() / NANOS_PER_MS);
+        if (!event.hasField("averageTickDuration")) return;
+        double millis = event.getDuration("averageTickDuration").toNanos() / NANOS_PER_MS;
+        ticks.add(event, millis);
+        timeline.tick(event, millis);
       }
-      case "jdk.GCPhasePause" -> pauses.add(event, event.getDuration().toNanos() / NANOS_PER_MS);
+      case "jdk.JavaMonitorEnter", "jdk.JavaMonitorWait", "jdk.ThreadPark" -> timeline.waiting(event);
+      case "jdk.GCPhasePause" -> {
+        double millis = event.getDuration().toNanos() / NANOS_PER_MS;
+        pauses.add(event, millis);
+        timeline.pause(event, millis);
+      }
+      case "jdk.DataLoss" -> throughput.noteDataLoss();
       case "jdk.CPULoad" -> {
-        cpuSum += event.getFloat("machineTotal");
+        throughput.sampleCpuAt(event.getStartTime().getEpochSecond());
+        float cpu = event.getFloat("machineTotal");
+        timeline.cpu(event, cpu);
+        cpuSum += cpu;
         cpuSamples++;
       }
       case "jdk.ExecutionSample" -> {
@@ -76,14 +97,15 @@ public final class ChunkReport {
     }
   }
 
-  private void write(PrintWriter out) {
+  private void write(PrintWriter out, int seconds) {
     out.println("Etapa | eventos | média (ms) | máximo (ms) | início do máximo (UTC)");
     if (stages.isEmpty()) out.println("Sem eventos de geração. Pode faltar suporte no jogo ou o terreno já existia.");
     stages.forEach((stage, times) -> times.print(out, stage));
     ticks.print(out, "Médias de tick do servidor");
     pauses.print(out, "Pausas de GC a partir de 1 ms");
     if (cpuSamples > 0) out.printf(Locale.ROOT, "CPU média do computador %.1f%%%n", 100 * cpuSum / cpuSamples);
-    out.println("Etapas podem se sobrepor. Eventos não equivalem a chunks completos.");
+    throughput.write(out, seconds);
+    timeline.write(out);
     out.println("Métodos no topo das amostras da JVM, incluindo o cliente na LAN");
     methods.forEach((group, samples) -> {
       out.println(group);
@@ -98,7 +120,7 @@ public final class ChunkReport {
       while (recording.hasMoreEvents()) report.accept(recording.readEvent());
     }
     try (PrintWriter out = new PrintWriter(Files.newBufferedWriter(Path.of(args[1]), StandardCharsets.UTF_8))) {
-      report.write(out);
+      report.write(out, Integer.parseInt(args[2]));
       if (out.checkError()) throw new IOException("Falha ao gravar o resumo");
     }
   }

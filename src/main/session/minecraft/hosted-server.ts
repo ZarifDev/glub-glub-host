@@ -3,6 +3,7 @@ import type { ServerFailure } from './server-log'
 /** What a play session needs from whatever is serving the world. */
 export interface HostedServer {
   readonly diagnosticPid?: number
+  observeTicks?(seconds: number, receive: (nanos: number[], skipped: number) => void): () => void
   readonly exited: Promise<void>
   readonly failure?: ServerFailure
   /** False while the world was never opened. */

@@ -64,6 +64,8 @@ const api: GlubGlubHostApi = {
   listLauncherShortcuts: () => invoke(IpcChannel.listLauncherShortcuts),
   openLauncher: (launcher) => invoke(IpcChannel.openLauncher, launcher),
   play: ({ owner, name }, mode) => invoke(IpcChannel.play, { owner, name }, mode),
+  markStall: (id) => invoke(IpcChannel.markStall, id),
+  onChunkRecording: subscribeState(IpcChannel.chunkRecording),
   diagnoseChunks: ({ owner, name }) => invoke(IpcChannel.diagnoseChunks, { owner, name }),
   stop: ({ owner, name }) => invoke(IpcChannel.stop, { owner, name }),
   closeRemoteServer: ({ owner, name }, { login, startedAt }) => invoke(IpcChannel.closeRemoteServer, { owner, name }, { login, startedAt }),

@@ -21,6 +21,36 @@ final class LanLoad {
   private long lastPressure;
   private boolean recovering;
   private long[] tickTimes;
+  private long tickDeadline;
+  private int nextTick;
+  private volatile String tickBatch;
+
+  void beginTicks(int current, int seconds) {
+    if (tickTimes == null || tickTimes.length < 2 || current < 0) return;
+    tickDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+    nextTick = current + 1;
+    tickBatch = null;
+  }
+
+  boolean collectingTicks() {
+    return tickDeadline != 0 && System.nanoTime() - tickDeadline < 0;
+  }
+
+  // The current slot may still be in progress. Never replay the overlapping part of the ring.
+  void collectTicks(int current) {
+    if (!collectingTicks() || current <= nextTick) return;
+    int first = Math.max(nextTick, current - tickTimes.length + 1);
+    StringBuilder batch = new StringBuilder("ticks").append('\t').append(first - nextTick);
+    for (int tick = first; tick < current; tick++) batch.append('\t').append(tickTimes[tick % tickTimes.length]);
+    nextTick = current;
+    tickBatch = batch.toString();
+  }
+
+  String takeTicks() {
+    String batch = tickBatch;
+    tickBatch = null;
+    return batch;
+  }
   private long lastCollectionMillis = -1;
   private boolean collectionUnavailable;
   private volatile boolean recentCollection;

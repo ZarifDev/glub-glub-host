@@ -68,6 +68,7 @@ export class LanWorld implements HostedServer {
   private holder?: string
   private agent?: LanAgent
   private hostingGame?: LanGame
+  private receiveTicks?: (nanos: number[], skipped: number) => void
   private lastLoadLog = 0
   private lastView?: string
   private overloaded = false
@@ -113,6 +114,14 @@ export class LanWorld implements HostedServer {
 
   get hasReachedWorld(): boolean {
     return this.isOpened
+  }
+
+  observeTicks(seconds: number, receive: (nanos: number[], skipped: number) => void): () => void {
+    this.hostingGame?.send('measure-ticks ' + seconds)
+    this.receiveTicks = receive
+    return () => {
+      if (this.receiveTicks === receive) this.receiveTicks = undefined
+    }
   }
 
   get diagnosticPid(): number | undefined {
@@ -168,6 +177,11 @@ export class LanWorld implements HostedServer {
     if (word === 'game') return this.lendLater()
     if (this.hostingGame && game !== this.hostingGame) return
     if (game && this.holder && !game.folders.includes(gameKey(this.holder))) return
+    if (word === 'ticks' && this.hostingGame && this.receiveTicks) {
+      const [skipped, ...nanos] = line.split('\t').slice(1).map(Number)
+      if (Number.isSafeInteger(skipped) && skipped >= 0) this.receiveTicks(nanos, skipped)
+      return
+    }
     if (word === 'stall' && this.hostingGame) {
       console.warn('LAN: fila do servidor atrasada', line.split('\t')[1])
       return

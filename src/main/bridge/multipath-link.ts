@@ -51,7 +51,24 @@ interface Chunk {
   queuedAt: number
 }
 
+interface PathCounter {
+  readonly bytesWritten: number
+}
+
+export type PreviousWrites = WeakMap<PathCounter, number>
+
+export interface BridgePressure {
+  directBytes: number
+  tunnelBytes: number
+  direct: number
+  tunnels: number
+  waitingBytes: number
+  oldestMs: number
+  blockedPaths: number
+}
+
 interface PathState {
+  counter?: PathCounter
   isTunnel: boolean
   /** Where this path writes from; unknown until the peer says where it is. */
   next?: number
@@ -98,9 +115,9 @@ export class MultipathLink {
   }
 
   /** `buffered` is what arrived on the path before it was handed over. */
-  attach(path: Duplex, buffered: Buffer = Buffer.alloc(0), isTunnel = false): void {
+  attach(path: Duplex, buffered: Buffer = Buffer.alloc(0), isTunnel = false, counter?: PathCounter): void {
     if (this.isClosed) return void path.destroy()
-    const state: PathState = { heardAt: Date.now(), isToldEnd: false, isTunnel }
+    const state: PathState = { heardAt: Date.now(), isToldEnd: false, isTunnel, counter }
     let pending: Buffer = Buffer.alloc(0)
     const read = (bytes: Buffer): void => {
       state.heardAt = Date.now()
@@ -132,6 +149,25 @@ export class MultipathLink {
     if (this.isClosed) return
     this.local.destroy()
     this.leave()
+  }
+
+  samplePressure(sample: BridgePressure, now: number, previous: PreviousWrites): void {
+    sample.waitingBytes += this.sent - this.confirmed
+    const oldest = this.unconfirmed[0]
+    if (oldest) sample.oldestMs = Math.max(sample.oldestMs, now - oldest.queuedAt)
+    for (const [path, state] of this.paths) {
+      if (path.destroyed || state.next === undefined) continue
+      if (state.isTunnel) sample.tunnels++
+      else sample.direct++
+      if (path.writableNeedDrain) sample.blockedPaths++
+      if (state.counter) {
+        const written = state.counter.bytesWritten
+        const delta = written - (previous.get(state.counter) ?? written)
+        previous.set(state.counter, written)
+        if (state.isTunnel) sample.tunnelBytes += delta
+        else sample.directBytes += delta
+      }
+    }
   }
 
   private readLocal(): void {

@@ -31,9 +31,10 @@ run('jar', ['cfm', join(OUTPUT, 'glub-lan-agent.jar'), manifest, '-C', CLASSES, 
 if (existsSync(join(javaHome, 'jmods'))) {
   run('jlink', ['--add-modules', 'java.base,jdk.attach,jdk.jcmd,jdk.jfr', '--strip-debug', '--no-header-files', '--no-man-pages', '--compress=2', '--output', join(OUTPUT, 'lan-attacher')])
   const report = join(OUTPUT, 'lan-attacher', 'report')
-  run('javac', ['--release', '17', '-encoding', 'UTF-8', '-d', report, 'agent/ChunkReport.java'])
+  run('javac', ['--release', '17', '-encoding', 'UTF-8', '-d', report, 'agent/ChunkReport.java', 'agent/ChunkThroughput.java', 'agent/StallTimeline.java'])
   copyFileSync('agent/chunks.jfc', join(report, 'chunks.jfc'))
-  run('javac', ['--release', '17', '-d', TEST_CLASSES, 'agent/ChunkReportTest.java'])
+  run('javac', ['--release', '17', '-encoding', 'UTF-8', '-cp', report, '-d', TEST_CLASSES, 'agent/ChunkReportTest.java', 'agent/ChunkThroughputTest.java'])
+  run('java', ['-ea', '-cp', [report, TEST_CLASSES].join(delimiter), 'ChunkThroughputTest'])
   await testChunkRecording(OUTPUT, TEST_CLASSES)
 } else if (process.env.CI) {
   throw new Error('O build precisa de um JDK com jmods para a LAN')

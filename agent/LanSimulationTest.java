@@ -7,6 +7,18 @@ public class LanSimulationTest {
   private static final float STABLE = 45;
 
   public static void main(String[] args) {
+    LanLoad sampled = new LanLoad();
+    sampled.observe(new long[]{10, 20, 30, 40});
+    assert !sampled.collectingTicks();
+    sampled.beginTicks(1, 60);
+    sampled.collectTicks(4);
+    assert "ticks\t0\t30\t40".equals(sampled.takeTicks());
+    sampled.collectTicks(4);
+    assert sampled.takeTicks() == null;
+    sampled.collectTicks(5);
+    assert "ticks\t0\t10".equals(sampled.takeTicks());
+    sampled.collectTicks(11);
+    assert "ticks\t3\t10\t20\t30".equals(sampled.takeTicks());
     LanLoad load = new LanLoad();
     assert !load.shouldPauseTerrain();
     long[] times = {java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(350), 0};

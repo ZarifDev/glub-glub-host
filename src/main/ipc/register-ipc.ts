@@ -198,7 +198,9 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.listLauncherShortcuts, () => listLauncherShortcuts())
   handle(IpcChannel.openLauncher, (_event, launcher: MinecraftLauncher) => openLauncher(launcher))
   handle(IpcChannel.play, (_event, repo: WorldRepo, mode?: HostingMode) => sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server'))
-  handle(IpcChannel.diagnoseChunks, (_event, repo: WorldRepo) => deps.diagnostics.record(() => sessions.diagnosticPid(repo)))
+  handle(IpcChannel.diagnoseChunks, (_event, repo: WorldRepo) =>
+    deps.diagnostics.record(() => sessions.diagnosticPid(repo), sessions.diagnosticSources(repo)))
+  handle(IpcChannel.markStall, (_event, id: string) => deps.diagnostics.markStall(id))
   handle(IpcChannel.stop, (_event, repo: WorldRepo) => sessions.stop(repo))
   handle(IpcChannel.closeRemoteServer, (_event, repo: WorldRepo, host: Pick<HostLock, 'login' | 'startedAt'>) => sessions.closeRemoteServer(repo, host))
   handle(IpcChannel.cancelTransfer, () => sessions.cancelTransfer())

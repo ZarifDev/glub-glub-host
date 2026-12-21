@@ -186,6 +186,10 @@ export class SessionController {
     void this.sessionOf(repo).play(mode)
   }
 
+  diagnosticSources(repo: WorldRepo) {
+    return this.sessionOf(repo).diagnosticSources
+  }
+
   diagnosticPid(repo: WorldRepo): number | undefined {
     return this.status.phase === 'hosting' ? this.sessionOf(repo).diagnosticPid : undefined
   }

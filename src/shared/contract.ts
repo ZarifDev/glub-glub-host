@@ -445,6 +445,8 @@ export interface GlubGlubHostApi {
   listLauncherShortcuts(): Promise<LauncherShortcut[]>
   openLauncher(launcher: MinecraftLauncher): Promise<void>
   play(repo: WorldRepo, mode?: HostingMode): Promise<void>
+  markStall(id: string): Promise<number>
+  onChunkRecording(listener: (id: string | undefined) => void): () => void
   diagnoseChunks(repo: WorldRepo): Promise<string>
   stop(repo: WorldRepo): Promise<void>
   /** Asks whoever hosts to close the server; only the owner and operators are obeyed. */

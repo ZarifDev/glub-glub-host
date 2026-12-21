@@ -161,7 +161,11 @@ public class GlubLanAgent {
     String report = loadReport;
     if (report != null) {
       loadReport = null;
-      if (monitor != null) out.println(report + "\t" + monitor.collectionMillis() + "\t" + monitor.workers.report());
+      if (monitor != null) {
+        out.println(report + "\t" + monitor.collectionMillis() + "\t" + monitor.workers.report());
+        String batch = monitor.takeTicks();
+        if (batch != null) out.println(batch);
+      }
     }
     long queuedAt = System.nanoTime();
     if (monitor != null) attempt(() -> {
@@ -200,6 +204,7 @@ public class GlubLanAgent {
       Object players = call(world, "m_6846_");
       boolean busy = monitor.underPressure(now, wait, tick);
       int distance = (Integer) call(players, "m_184213_");
+      if (monitor.collectingTicks()) attempt(() -> monitor.collectTicks((Integer) call(world, "m_129921_")));
       long peak = monitor.recentPeakMillis();
       loadReport = "load\t" + tick + "\t" + wait + "\t" + busy + "\t" + call(players, "m_11312_") + "\t" + distance
           + "\t" + peak + "\t" + LanLoad.hasTickSpike(peak);
@@ -371,6 +376,9 @@ public class GlubLanAgent {
           combat = new LanCombat(server.getClass().getClassLoader());
           simulation = new LanSimulation(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
         }
+        break;
+      case "measure-ticks":
+        if (load != null) load.beginTicks((Integer) call(server, "m_129921_"), Integer.parseInt(command[1]));
         break;
       case "distances":
         load = new LanLoad();

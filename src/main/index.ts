@@ -274,6 +274,7 @@ function startApp(): void {
     diagnostics: new ChunkDiagnostics({
       bin: join(lanAgentDir, LAN_ATTACHER, 'bin'),
       reader: join(lanAgentDir, LAN_ATTACHER, 'report'),
+      publishRecording: (id) => events.send(IpcChannel.chunkRecording, id),
       logs: getLogsDir()
     }),
     profiles,

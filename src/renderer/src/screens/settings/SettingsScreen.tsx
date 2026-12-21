@@ -1,4 +1,4 @@
-import { faStopwatch, faFileLines, faFolderOpen, faRightLeft, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
+import { faFlag, faStopwatch, faFileLines, faFolderOpen, faRightLeft, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import type { GitHubAccount, LocalProfile, UpdateState } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
@@ -78,6 +78,9 @@ export function SettingsScreen({ diagnosis, account, profile, update, isSessionA
             isBusy={diagnosis.isBusy}
             onClick={() => void diagnosis.record?.()}
           />
+        )}
+        {diagnosis.mark && (
+          <ActionRow label="Marcar travada" detail={String(diagnosis.marks)} icon={faFlag} onClick={diagnosis.mark} />
         )}
         {diagnosis.report && <InfoRow label="Salvo nos registros" value={diagnosis.report} />}
         <ActionRow label="Abrir registros" icon={faFileLines} trailingIcon={faFolderOpen} onClick={() => void run(() => hostApi.openLogsFolder())} />

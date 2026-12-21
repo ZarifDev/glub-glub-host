@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { CLOSED_NOTICE, MultipathLink } from './multipath-link'
+import { CLOSED_NOTICE, MultipathLink, type BridgePressure, type PreviousWrites } from './multipath-link'
 import { sourceAddressFor } from './peer-address'
 import { createBridgeKey, seal } from './sealed-stream'
 
@@ -33,6 +33,7 @@ export interface Endpoint {
 }
 
 export interface Bridge {
+  samplePressure?(previous: PreviousWrites): BridgePressure
   port: number
   close(): void
 }
@@ -161,7 +162,7 @@ export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_POR
   const linkById = new Map<string, MultipathLink>()
   const finished = new Set<string>()
 
-  const accept = (path: Duplex, peer: string | undefined): void => {
+  const accept = (path: Duplex, socket: Socket, peer?: string): void => {
     path.on('error', () => path.destroy())
     let head = Buffer.alloc(0)
     const silent = setTimeout(() => path.destroy(), INTRODUCTION_TIMEOUT_MS)
@@ -188,26 +189,32 @@ export async function openHostBridge(minecraft: Endpoint, port = HOST_BRIDGE_POR
         linkById.set(id, created)
         link = created
       }
-      link.attach(path, head.subarray(LINK_ID_BYTES), peer === undefined)
+      link.attach(path, head.subarray(LINK_ID_BYTES), peer === undefined, socket)
     }
     path.on('data', readId)
   }
 
   const key = createBridgeKey()
-  const direct = (at: number) => listen(createServer((socket) => accept(socket.setNoDelay(true), socket.remoteAddress)), links, listenAddress, at)
+  const direct = (at: number) => listen(createServer((socket) => accept(socket.setNoDelay(true), socket, socket.remoteAddress)), links, listenAddress, at)
   // Taken by another program, friends lose only the straight way in: the tunnel still needs the bridge.
   const open = await direct(port).catch((error: unknown) => {
     console.warn('Porta da ponte ocupada, só o túnel', error)
     return direct(0)
   })
   const sealed = await listen(
-    createServer((socket) => accept(seal(socket.setNoDelay(true), key, 'host'), undefined)),
+    createServer((socket) => accept(seal(socket.setNoDelay(true), key, 'host'), socket)),
     links,
     '127.0.0.1',
     0
   )
   return {
     port: open.port,
+    samplePressure(previous) {
+      const sample = { directBytes: 0, tunnelBytes: 0, direct: 0, tunnels: 0, waitingBytes: 0, oldestMs: 0, blockedPaths: 0 }
+      const now = Date.now()
+      for (const link of links) link.samplePressure(sample, now, previous)
+      return sample
+    },
     sealedPort: sealed.port,
     key,
     close: () => {

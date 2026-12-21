@@ -7,6 +7,7 @@ const inspect = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', () => ({ execFile: execute }))
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }))
 vi.mock('node:fs/promises', () => ({
+  appendFile: vi.fn(),
   mkdir: vi.fn(),
   mkdtemp: async () => 'JFR-test',
   rmdir: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock('node:fs/promises', () => ({
   lstat: inspect
 }))
 
-const tools = { bin: 'bin', reader: 'meu app/report', logs: 'logs' }
+const tools = { bin: 'bin', reader: 'meu app/report', logs: 'logs', publishRecording: vi.fn() }
 
 function respond(stdout: string) {
   execute.mockImplementationOnce((_file, _args, _options, done) => done(null, { stdout }))
@@ -74,5 +75,6 @@ describe('local chunk diagnostics', () => {
     expect(publish).toHaveBeenCalledWith(expect.stringContaining('resumo.txt.partial'), expect.stringMatching(/resumo\.txt$/))
     expect(execute.mock.calls[1][1]).toEqual(expect.arrayContaining(['123', 'JFR.start', 'duration=60s', 'maxsize=64m', 'dumponexit=false']))
     expect(execute.mock.calls[2][1]).toContain('ChunkReport')
+    expect(execute.mock.calls[2][1].at(-1)).toBe('60')
   })
 })

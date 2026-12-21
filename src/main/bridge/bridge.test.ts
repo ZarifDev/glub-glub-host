@@ -127,6 +127,7 @@ describe('a path through a third party', () => {
       }
     })
     const port = await listening(thirdParty)
+    const previous = new WeakMap()
     const join = async (key: string) => {
       const guest = await openGuestBridge(() => [{ host: LOCAL, port, key }, undefined], 0)
       const game = connect(guest.port, LOCAL)
@@ -134,15 +135,19 @@ describe('a path through a third party', () => {
       let echoed = ''
       game.on('data', (bytes) => (echoed += bytes))
       game.write('segredo do chat')
-      return () => echoed
+      return { heard: () => echoed, send: () => game.write('!') }
     }
     cleanups.push(host.close)
     const stranger = await join('00'.repeat(32))
     await new Promise((resolve) => setTimeout(resolve, 700))
-    expect([connections, stranger()]).toEqual([0, ''])
+    expect([connections, stranger.heard()]).toEqual([0, ''])
 
     const friend = await join(host.key)
-    await vi.waitFor(() => expect(friend()).toBe('segredo do chat'))
+    await vi.waitFor(() => expect(friend.heard()).toBe('segredo do chat'))
+    expect(host.samplePressure?.(previous)).toMatchObject({ tunnels: 1, direct: 0, tunnelBytes: 0 })
+    friend.send()
+    await vi.waitFor(() => expect(friend.heard()).toBe('segredo do chat!'))
+    expect(host.samplePressure?.(previous)?.tunnelBytes).toBeGreaterThan(0)
     expect(Buffer.concat(seen).toString()).not.toContain('segredo')
   })
 })
