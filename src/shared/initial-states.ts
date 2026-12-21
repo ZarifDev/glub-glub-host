@@ -6,18 +6,20 @@ export const MS_PER_MINUTE = 60_000
 export const MIN_SYNC_INTERVAL_MINUTES = 1
 export const MAX_SYNC_INTERVAL_MINUTES = 30
 export const MIN_CHUNK_DISTANCE = 4
-export const MAX_CHUNK_DISTANCE = 16
-const LEGACY_DEFAULT_DISTANCES = { viewDistance: 7, simulationDistance: 4 }
-// Entities in a visible chunk outside simulation stand still.
-const DEFAULT_DISTANCES = { viewDistance: 7, simulationDistance: 7 }
+export const MAX_CHUNK_DISTANCE = 20
+const LEGACY_DEFAULT_DISTANCES = [
+  { viewDistance: 7, simulationDistance: 4 },
+  { viewDistance: 7, simulationDistance: 7 }
+]
+const DEFAULT_DISTANCES = { viewDistance: 20, simulationDistance: 12 }
 export const DEFAULT_SERVER_OPTIONS: ServerOptions = { difficulty: 'easy', isPvpAllowed: true, ...DEFAULT_DISTANCES, isAutoSwitchEnabled: true }
 
 /** Older versions saved their default, which then looks like a choice. */
 export function withoutLegacyDistances(options: ServerOptions): ServerOptions {
-  const isLegacyDefault =
-    !options.areDistancesChosen &&
-    options.viewDistance === LEGACY_DEFAULT_DISTANCES.viewDistance &&
-    options.simulationDistance === LEGACY_DEFAULT_DISTANCES.simulationDistance
+  if (options.areDistancesChosen) return options
+  const isLegacyDefault = LEGACY_DEFAULT_DISTANCES.some(
+    ({ viewDistance, simulationDistance }) => options.viewDistance === viewDistance && options.simulationDistance === simulationDistance
+  )
   return isLegacyDefault ? { ...options, ...DEFAULT_DISTANCES } : options
 }
 

@@ -48,7 +48,7 @@ Na LAN, aguarde o app mostrar o nome do mundo. Reabra **Um jogador** para atuali
 
 ## Desempenho
 
-Grupos novos começam com **7 chunks de visão e 7 de simulação**. Mobs fora da simulação ficam parados, mesmo visíveis. Mude os dois valores em **Servidor > Desempenho**: menos chunks pesam menos no PC de quem hospeda. A mudança vale na próxima abertura do servidor ou da LAN.
+Grupos novos começam com **20 chunks de visão e 12 de simulação**. Mobs fora da simulação ficam parados, mesmo visíveis. Mude os dois valores em **Servidor > Desempenho**: menos chunks pesam menos no PC de quem hospeda. A mudança vale na próxima abertura do servidor ou da LAN.
 
 ## Deu errado?
 

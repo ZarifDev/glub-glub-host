@@ -241,7 +241,7 @@ function levelDat(levelName: string): Buffer {
 
 describe('LanWorld', () => {
   it.each([
-    [undefined, DEFAULT_SERVER_OPTIONS.viewDistance, DEFAULT_SERVER_OPTIONS.simulationDistance],
+    [undefined, 20, 12],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4, areDistancesChosen: true, isLanSimulationAdaptive: true }, 7, 4],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 9, simulationDistance: 7, isLanSimulationAdaptive: true }, 9, 7, 'adaptive-simulation 4 7'],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, isLanTerrainPrefetchEnabled: true }, 7, DEFAULT_SERVER_OPTIONS.simulationDistance, 'prefetch-terrain 7'],
@@ -284,7 +284,7 @@ describe('LanWorld', () => {
       agent.say('open', { folders: [gameKey(other)], send: unrelated })
       const hosting: LanGame = { folders: [gameKey(host)], send: (line) => commands.push(line) }
       agent.say('open', hosting)
-      await expect.poll(() => commands).toEqual(['distances 7 7', 'prefetch-terrain 7'])
+      await expect.poll(() => commands).toEqual(['distances 20 12', 'prefetch-terrain 20'])
       agent.say('load\t72\t170\ttrue\t7\t4', hosting)
       expect(world.isOverloaded).toBe(true)
       agent.say('load\t25\t1\tfalse\t7\t4', { folders: [gameKey(other)], send: unrelated })

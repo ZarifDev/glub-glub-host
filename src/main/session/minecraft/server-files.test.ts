@@ -7,7 +7,9 @@ import { chunkDistances, prepareServerFiles, withServerProperty } from './server
 
 describe('dedicated server performance', () => {
   it.each([
-    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4 }, 7],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4 }, 12],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 7 }, 12],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 7, areDistancesChosen: true }, 7],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4, areDistancesChosen: true }, 4],
     [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 10, simulationDistance: 4 }, 4]
   ])('raises only the old default simulation (%j)', (options, simulation) => {
@@ -32,8 +34,8 @@ describe('dedicated server performance', () => {
       ]))
       await prepareServerFiles(dir, true, undefined)
       const legacy = await readFile(path, 'utf8')
-      expect(legacy).toContain('view-distance=7')
-      expect(legacy).toContain('simulation-distance=7')
+      expect(legacy).toContain('view-distance=20')
+      expect(legacy).toContain('simulation-distance=12')
       expect(legacy.match(/network-compression-threshold=/g)).toHaveLength(1)
     } finally {
       await rm(dir, { recursive: true, force: true })
