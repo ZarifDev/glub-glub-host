@@ -2,7 +2,7 @@ import type { GitHubAccount, Group, HostingMode, HostLock, KnownServerState, Loc
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS, LOOKING_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase, isHostStatusPending } from '../../shared/session-phases'
 import { findActiveGroup, isSameRepo, repoKey } from '../../shared/world-repo'
-import type { StorageCredentials } from '../group-storage/open-group-storage'
+import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
 import type { PlaySession } from './play-session'
 import type { RemoteHostView } from './remote-host-watch'
 import type { ServerAvailabilityStore } from './server-availability'
@@ -37,7 +37,7 @@ export function membershipOf(profile: LocalProfile, credentials: StorageCredenti
 }
 
 const membershipKey = ({ profile, group, account, credentials }: Membership): string =>
-  [group.owner, group.name, account.login, profile.playerName, credentials.token].join('\n')
+  [group.owner, group.name, account.login, profile.playerName, isDriveCredentials(credentials) ? credentials.sessionId : credentials.token].join('\n')
 
 const THROUGH_APP_PREFIX = 'localhost'
 

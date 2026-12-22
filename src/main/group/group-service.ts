@@ -41,8 +41,7 @@ import { ModUpload } from '../mods/mod-upload'
 import { publishMods } from '../mods/publish-mods'
 import type { ProfileStore } from '../account/profile-store'
 import type { GroupBeacon } from '../lan/group-beacon'
-import { listWorldRepos } from '../github/world-repos'
-import { openGroupAccess, openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
+import { listOwnGroups, openGroupAccess, openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { SESSION_ACTIVE_MESSAGE, type RemoteActivityObservation } from '../session/session-controller'
 import type { RadminNetworks } from '../setup/radmin-network'
 import { pictureOf } from '../../shared/picture'
@@ -180,7 +179,7 @@ export class GroupService {
   }
 
   async listWorldRepos(): Promise<WorldRepo[]> {
-    return listWorldRepos((await this.requireSignedIn()).credentials)
+    return listOwnGroups((await this.requireSignedIn()).credentials)
   }
 
   async createGroup(request: CreateGroupRequest): Promise<string> {

@@ -1,15 +1,14 @@
 import type { CreateGroupRequest, Group, GroupSettings } from '../../shared/contract'
 import { DEFAULT_SERVER_OPTIONS } from '../../shared/initial-states'
-import { createLockBranch, resolveWorldRepo } from '../github/world-repos'
 import type { GroupStorage } from '../group-storage/group-storage'
-import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
+import { openGroupStorage, prepareLock, resolveGroupRepo, type StorageCredentials } from '../group-storage/open-group-storage'
 import { assertNoActiveHost } from '../session/host-lease'
 import { assertIsWorldFolder } from '../world/world-files'
 import { encodeGroupSettings, readGroupSettings, withWorldVersion, writeGroupSettings } from './group-settings'
 import { importWorld } from './import-world'
 import { WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
 
-const WORLD_EXISTS_MESSAGE = 'Esse repositório já tem um mundo'
+const WORLD_EXISTS_MESSAGE = 'Esse grupo já tem um mundo'
 
 async function assertNoWorld(storage: GroupStorage, signal: AbortSignal): Promise<void> {
   const head = await storage.readHead(WORLD_BRANCH, signal)
@@ -24,7 +23,7 @@ export async function createGroup(request: CreateGroupRequest, login: string, cr
   const signal = new AbortController().signal
   // Checked before the repository exists, so a wrong folder leaves nothing half-created.
   if (request.importWorldFrom) await assertIsWorldFolder(request.importWorldFrom)
-  const repo = await resolveWorldRepo(request.repo, login, credentials)
+  const repo = await resolveGroupRepo(request.repo, login, credentials)
   const storage = openGroupStorage(repo, credentials)
   await assertNoActiveHost(storage)
   if (request.importWorldFrom) await assertNoWorld(storage, signal)
@@ -36,6 +35,6 @@ export async function createGroup(request: CreateGroupRequest, login: string, cr
   const settingsContent = encodeGroupSettings(settings)
   const settingsCommit = await writeGroupSettings(storage, settingsContent)
   if (request.importWorldFrom) await importWorld(storage, request.importWorldFrom, settingsContent, settingsCommit, signal)
-  await createLockBranch(storage, settingsContent, signal)
+  await prepareLock(storage, credentials, settingsContent, signal)
   return { ...repo, radminNetwork, radminPassword }
 }

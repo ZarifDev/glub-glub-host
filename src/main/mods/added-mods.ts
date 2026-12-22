@@ -77,7 +77,7 @@ async function readListed(group: ModGroup, loader: ModLoader, files: ModFile[], 
       if (!path) {
         path = join(workDir, `${file.sha1}.jar`)
         const expected = { algorithm: 'sha1' as const, digest: file.sha1 }
-        await downloadVerified(requestFor(file.url, group), path, expected, () => undefined, signal)
+        await downloadVerified(await requestFor(file.url, group), path, expected, () => undefined, signal)
       }
       listed[index] = { file, jar: await readModJar(path, loader) }
     },

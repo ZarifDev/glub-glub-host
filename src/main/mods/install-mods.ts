@@ -1,7 +1,7 @@
 import { cp, link, lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ModDownload, ModFile, ModPack, StoredRepo } from '../../shared/contract'
-import type { StorageCredentials } from '../group-storage/open-group-storage'
+import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
 import { downloadVerified, hashFile, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
@@ -44,8 +44,13 @@ export function assertSafePack({ files, extras }: ModPack): void {
   if (!isSafe) throw new Error(INVALID_PACK_MESSAGE)
 }
 
-/** The login goes only to the group's own assets, never to another site named in the list. */
-export function requestFor(url: string, { repo, credentials }: ModAccess): string | Request {
+const DRIVE_ASSET = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/[\w-]+\?alt=media$/
+
+/** The login goes only to the group's own storage, never to another site named in the list. */
+export async function requestFor(url: string, { repo, credentials }: ModAccess): Promise<string | Request> {
+  if (isDriveCredentials(credentials)) {
+    return DRIVE_ASSET.test(url) ? new Request(url, { headers: { Authorization: `Bearer ${await credentials.readAccessToken()}` } }) : url
+  }
   const ownAssets = `https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase()
   if (!url.toLowerCase().startsWith(ownAssets)) return url
   return new Request(url, { headers: { Authorization: `Bearer ${credentials.token}`, Accept: 'application/octet-stream' } })
@@ -109,7 +114,7 @@ export async function installMods(
   let doneBytes = 0
   const download = async (source: ModDownload, destination: string, abort: AbortSignal): Promise<void> => {
     const expected = { algorithm: 'sha1' as const, digest: source.sha1 }
-    await downloadVerified(requestFor(source.url, access), destination, expected, () => undefined, abort)
+    await downloadVerified(await requestFor(source.url, access), destination, expected, () => undefined, abort)
   }
   const place = async (source: ModFile, destination: string, abort: AbortSignal): Promise<void> => {
     const local = await findLocal(source)

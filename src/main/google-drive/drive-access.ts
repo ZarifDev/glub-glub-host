@@ -1,0 +1,97 @@
+import type { PendingInvite, WorldRepo } from '../../shared/contract'
+import { HttpStatus } from '../github/http-status'
+import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/group-access'
+import type { DriveCredentials } from './drive-credentials'
+import { driveFileUrl, updateDriveItem } from './drive-files'
+import { GoogleClient, hasGoogleStatus } from './google-client'
+import { readFolder, toGroupName } from './group-folder'
+
+const EMAIL = /^[^\s@]+@[^\s@]+$/
+const EMAIL_REQUIRED_MESSAGE = 'Digite o e-mail da conta Google'
+const NO_ACCOUNT_MESSAGE = 'Esse e-mail não tem conta Google'
+const NOT_A_MEMBER_MESSAGE = 'Membro não encontrado'
+const MEMBER_ROLES = new Set(['owner', 'organizer', 'fileOrganizer', 'writer'])
+
+interface Permission {
+  id: string
+  type: string
+  role: string
+  emailAddress?: string
+  deleted?: boolean
+}
+
+/** Whoever can write in the group's folder is a member. */
+export class DriveAccess implements GroupAccess {
+  private readonly client: GoogleClient
+
+  constructor(
+    private readonly repo: WorldRepo,
+    private readonly folderId: string,
+    credentials: DriveCredentials
+  ) {
+    this.client = new GoogleClient(credentials)
+  }
+
+  async describe(): Promise<GroupSummary | undefined> {
+    const folder = await readFolder(this.client, this.folderId)
+    const owner = folder?.owners?.[0]
+    if (!folder || !owner) return undefined
+    const canPush = folder.capabilities?.canEdit === true
+    const isPrivate = canPush && !(await this.listPermissions()).some(({ type }) => type === 'anyone' || type === 'domain')
+    return { owner: owner.emailAddress, name: toGroupName(folder.name), isPrivate, isAdmin: owner.me === true, canPush }
+  }
+
+  /** Being added to the folder is enough: Drive has no invitation to accept. */
+  async claim(): Promise<GroupSummary | undefined> {
+    const summary = await this.describe()
+    return summary?.canPush ? summary : undefined
+  }
+
+  async rename(name: string): Promise<WorldRepo> {
+    const safeName = toGroupName(name)
+    await updateDriveItem(this.client, this.folderId, { name: safeName })
+    return { owner: this.repo.owner, name: safeName }
+  }
+
+  async listMembers(): Promise<MemberSummary[]> {
+    return (await this.listPermissions()).flatMap(({ type, role, emailAddress, deleted }) =>
+      type === 'user' && emailAddress && !deleted && MEMBER_ROLES.has(role) ? [{ login: emailAddress, isOwner: role === 'owner' }] : []
+    )
+  }
+
+  async addMember(login: string): Promise<void> {
+    if (!EMAIL.test(login)) throw new Error(EMAIL_REQUIRED_MESSAGE)
+    try {
+      await this.client.requestJson('POST', driveFileUrl(this.folderId, '/permissions?sendNotificationEmail=false'), { json: { type: 'user', role: 'writer', emailAddress: login } })
+    } catch (error) {
+      if (hasGoogleStatus(error, HttpStatus.badRequest)) throw new Error(NO_ACCOUNT_MESSAGE, { cause: error })
+      throw error
+    }
+  }
+
+  async removeMember(login: string): Promise<void> {
+    const member = (await this.listPermissions()).find(({ emailAddress }) => emailAddress?.toLowerCase() === login.toLowerCase())
+    if (!member) throw new Error(NOT_A_MEMBER_MESSAGE)
+    await this.client.requestJson('DELETE', driveFileUrl(this.folderId, `/permissions/${encodeURIComponent(member.id)}`))
+  }
+
+  async listInvites(): Promise<PendingInvite[]> {
+    return []
+  }
+
+  reinvite(login: string): Promise<void> {
+    return this.addMember(login)
+  }
+
+  private async listPermissions(): Promise<Permission[]> {
+    const permissions: Permission[] = []
+    let pageToken: string | undefined
+    do {
+      const params = new URLSearchParams({ pageSize: '100', fields: 'nextPageToken,permissions(id,type,role,emailAddress,deleted)', ...(pageToken && { pageToken }) })
+      const page = await this.client.requestJson<{ permissions?: Permission[]; nextPageToken?: string }>('GET', driveFileUrl(this.folderId, `/permissions?${params}`))
+      permissions.push(...(page.permissions ?? []))
+      pageToken = page.nextPageToken
+    } while (pageToken)
+    return permissions
+  }
+}
