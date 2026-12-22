@@ -31,31 +31,37 @@ export function NetworkRow({ label, value, shown, draft, isBusy, isEditDisabled,
 
   if (draft !== undefined) {
     return (
-      <div className="network-row">
-        <input
-          className="network-row-value"
-          aria-label={label}
-          placeholder={label}
-          value={draft}
-          autoFocus
-          readOnly={isBusy}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(event) => onDraft(event.target.value)}
-          onKeyDown={handleKey}
-        />
-        <RowAction icon={faCheck} label="Salvar" isDisabled={isBusy} onClick={onSave} />
-        <RowAction icon={faXmark} label="Cancelar" isDestructive isDisabled={isBusy} onClick={onCancel} />
+      <div className="network-line">
+        <span className="network-line-label">{label}</span>
+        <div className="network-row">
+          <input
+            className="network-row-value"
+            aria-label={label}
+            placeholder={label}
+            value={draft}
+            autoFocus
+            readOnly={isBusy}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => onDraft(event.target.value)}
+            onKeyDown={handleKey}
+          />
+          <RowAction icon={faCheck} label="Salvar" isDisabled={isBusy} onClick={onSave} />
+          <RowAction icon={faXmark} label="Cancelar" isDestructive isDisabled={isBusy} onClick={onCancel} />
+        </div>
       </div>
     )
   }
   return (
-    <div className="network-row">
-      <button className="network-row-value" type="button" title={`${onEdit ? 'Editar' : 'Copiar'} ${name}`} disabled={Boolean(onEdit && isEditDisabled)} onMouseDown={skipMouseFocus} onClick={onEdit ?? copyValue}>
-        <span className="network-row-text">{errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : shown}</span>
-        {onEdit && <FontAwesomeIcon className="network-row-pencil" icon={faPenToSquare} />}
-      </button>
-      <RowAction icon={isCopied ? faCheck : faCopy} label={`Copiar ${name}`} isCopied={isCopied} isDisabled={value === ''} onClick={copyValue} />
+    <div className="network-line">
+      <span className="network-line-label">{label}</span>
+      <div className="network-row">
+        <button className="network-row-value" type="button" title={`${onEdit ? 'Editar' : 'Copiar'} ${name}`} disabled={Boolean(onEdit && isEditDisabled)} onMouseDown={skipMouseFocus} onClick={onEdit ?? copyValue}>
+          <span className="network-row-text">{errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : shown}</span>
+          {onEdit && <FontAwesomeIcon className="network-row-pencil" icon={faPenToSquare} />}
+        </button>
+        <RowAction icon={isCopied ? faCheck : faCopy} label={`Copiar ${name}`} isCopied={isCopied} isDisabled={value === ''} onClick={copyValue} />
+      </div>
     </div>
   )
 }

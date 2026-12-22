@@ -4,20 +4,20 @@
   gap: var(--space-md);
   width: 100%;
   min-height: var(--size-row);
-  padding-inline: var(--space-md);
-  background: var(--surface-info);
+  padding-inline: var(--space-xs);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-caption);
   white-space: nowrap;
 }
 
 button.list-row {
-  background: var(--surface-raised);
-  font-weight: var(--font-weight-semibold);
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 button.list-row:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--text-primary) 7%, var(--surface-raised));
+  background: var(--surface-hover);
 }
 
 button.list-row:active:not(:disabled) {
-  background-color: color-mix(in srgb, var(--text-primary) 12%, var(--surface-raised));
+  background: var(--surface-pressed);
 }

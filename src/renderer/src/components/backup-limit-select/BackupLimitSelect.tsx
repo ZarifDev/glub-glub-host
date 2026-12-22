@@ -12,7 +12,7 @@ export function BackupLimitSelect({ limit }: { limit: number }) {
   return (
     <div>
       <SelectRow
-        label="Backup"
+        label="Quantos guardar"
         value={String(limit)}
         options={OPTIONS}
         isDisabled={isBusy}

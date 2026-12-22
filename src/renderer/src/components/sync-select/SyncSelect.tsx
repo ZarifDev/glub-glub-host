@@ -29,7 +29,7 @@ export function SyncSelect({ settings }: SyncSelectProps) {
   return (
     <div>
       <SelectRow
-        label="Sincronização de mundos"
+        label="Sincronização"
         value={settings.isAutoSyncEnabled ? String(settings.syncIntervalMinutes) : DISABLED_VALUE}
         options={SYNC_OPTIONS}
         onChange={(value) => void change(value)}

@@ -6,7 +6,6 @@ import { useAsyncAction } from '../../hooks/use-async-action'
 import { Button } from '../button/Button'
 import { ConfirmDialog } from '../confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../error-message/ErrorMessage'
-import { ListGroup } from '../list-group/ListGroup'
 import { SelectRow } from '../select-row/SelectRow'
 import { TransferBar } from '../transfer-bar/TransferBar'
 import { STORAGE_LABELS, STORAGE_OPTIONS } from './storage-options'
@@ -41,9 +40,7 @@ export function StorageSection({ group, profile, isEditable, moveProgress, onReq
   }
   return (
     <>
-      <ListGroup hasFields>
-        <SelectRow label="Guardar em" value={current} options={STORAGE_OPTIONS} isDisabled={!isEditable || isBusy || moveProgress !== undefined} onChange={choose} />
-      </ListGroup>
+      <SelectRow label="Guardar em" value={current} options={STORAGE_OPTIONS} isDisabled={!isEditable || isBusy || moveProgress !== undefined} onChange={choose} />
       {moveProgress && (
         <>
           <TransferBar progress={moveProgress} />

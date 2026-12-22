@@ -1,0 +1,4 @@
+.page-hero-icon {
+  color: var(--surface-action-primary);
+  font-size: var(--size-server-hero-icon);
+}

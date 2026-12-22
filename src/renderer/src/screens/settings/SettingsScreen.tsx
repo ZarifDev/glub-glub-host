@@ -1,8 +1,7 @@
-import { faFlag, faStopwatch, faFileLines, faFolderOpen, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
+import { faFlag, faStopwatch, faFileLines, faFolderOpen, faGear, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import type { LocalProfile, StorageAccount, StorageKind, UpdateState } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
-import { BackupLimitSelect } from '../../components/backup-limit-select/BackupLimitSelect'
 import { AppUpdate } from '../../components/app-update/AppUpdate'
 import { AccountRows } from '../../components/account-rows/AccountRows'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
@@ -28,7 +27,8 @@ interface SettingsScreenProps {
   isSessionActive: boolean
   onAccountSwitched: () => void
   onRequestLogin: (kind: StorageKind) => void
-  onBack: () => void
+  /** Only outside a server, where there are no tabs to leave by. */
+  onBack?: () => void
 }
 
 export function SettingsScreen({ diagnosis, account, profile, update, isSessionActive, onAccountSwitched, onRequestLogin, onBack }: SettingsScreenProps) {
@@ -41,7 +41,7 @@ export function SettingsScreen({ diagnosis, account, profile, update, isSessionA
       onAccountSwitched()
     })
   return (
-    <Screen title="Ajustes" onBack={onBack}>
+    <Screen page={{ title: 'Ajustes', icon: faGear, summary: appVersion && `Versão ${appVersion}` }} onBack={onBack}>
       <ProfileSection profile={profile} login={account.login} />
       <AccountRows profile={profile} isDisabled={isSessionActive || isBusy} onSwitch={(kind) => void switchAccount(kind)} onRequestLogin={onRequestLogin} />
       <ListGroup title="Minecraft">
@@ -63,11 +63,9 @@ export function SettingsScreen({ diagnosis, account, profile, update, isSessionA
           onClick={() => void run(() => hostApi.pickBackupsFolder())}
         />
         {settings.backupsDir && <ActionRow label="Usar a pasta padrão" icon={faRotateLeft} isDisabled={isBusy} onClick={() => void run(() => hostApi.resetBackupsFolder())} />}
-        <BackupLimitSelect limit={settings.backupLimit} />
       </ListGroup>
       <ListGroup title="App">
         <ToggleRow label="Abrir com o Windows" isOn={settings.opensAtLogin} onChange={(isOn) => void run(() => hostApi.setOpensAtLogin(isOn))} />
-        <InfoRow label="Versão" value={appVersion} />
         <AppUpdate update={update} isBlocked={isSessionActive} />
         {diagnosis && (diagnosis.record || diagnosis.isBusy) && (
           <ActionRow

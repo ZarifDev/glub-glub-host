@@ -33,12 +33,7 @@ export function useServerControls({ group, status, isGroupBusy, onProfileChanged
   }
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
-  const [isDeleting, setIsDeleting] = useState(false)
   const [closingHost, setClosingHost] = useState<HostLock>()
-  // Otherwise the dialog, hidden while removal is blocked, would come back on its own.
-  useEffect(() => {
-    if (isRemovalBlocked) setIsDeleting(false)
-  }, [isRemovalBlocked])
   useEffect(() => {
     if (closingHost && (status.host?.login !== closingHost.login || status.host.startedAt !== closingHost.startedAt)) setClosingHost(undefined)
   }, [closingHost, status.host])
@@ -52,18 +47,10 @@ export function useServerControls({ group, status, isGroupBusy, onProfileChanged
       await hostApi.renameGroup(group, name)
       onProfileChanged()
     })
-  const removeLocalGroup = () => {
-    setIsDeleting(false)
-    void run(async () => {
-      await hostApi.leaveGroup({ owner: group.owner, name: group.name })
-      onProfileChanged()
-    })
-  }
-
   const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage
 
   return {
     isBusy, isRemovalBlocked, actionError, play, stop, cancelTransfer, isStopBusy: stopAction.isBusy, isCancelBusy: cancelAction.isBusy,
-    joinNetwork, rename, isDeleting, setIsDeleting, removeLocalGroup, closingHost, setClosingHost, closeRemoteServer
+    joinNetwork, rename, closingHost, setClosingHost, closeRemoteServer
   }
 }

@@ -51,9 +51,3 @@
   --screen-body-top: var(--space-xl);
   --screen-footer-bottom: var(--space-server-stage);
 }
-
-/* The stage has no room beside the column, and every titled screen on it has a way back. */
-.server-stage .screen-back {
-  position: static;
-  margin-left: calc(-1 * var(--space-sm));
-}

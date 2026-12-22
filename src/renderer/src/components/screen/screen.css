@@ -62,3 +62,45 @@
   padding-top: var(--space-heading-top);
   text-align: center;
 }
+
+.screen[data-page] .screen-body {
+  gap: var(--space-xl);
+  padding-top: var(--space-lg);
+}
+
+.screen-page-back {
+  flex: none;
+  padding: var(--screen-top, var(--space-md)) var(--screen-gutter, var(--space-md)) 0;
+}
+
+:is(.main-screen, .screen[data-page]) {
+  --size-field: var(--size-avatar);
+  --select-inset: var(--space-sm);
+}
+
+:is(.main-screen, .screen[data-page]) .field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-host-select);
+  align-items: center;
+  min-height: var(--size-row);
+  padding-left: var(--space-xs);
+}
+
+:is(.main-screen, .screen[data-page]) .field-row-control:has(select) {
+  background: transparent;
+  font-size: var(--font-size-caption);
+}
+
+:is(.main-screen, .screen[data-page]) .field-row-control:has(select:enabled):hover {
+  background: var(--surface-hover);
+}
+
+:is(.main-screen, .screen[data-page]) .field-row select {
+  justify-content: flex-end;
+}
+
+:is(.main-screen, .screen[data-page]) .field-row-label {
+  color: var(--text-primary);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-regular);
+}

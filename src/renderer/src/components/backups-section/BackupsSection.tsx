@@ -1,13 +1,13 @@
 import { faBoxArchive, faHardDrive } from '@fortawesome/free-solid-svg-icons'
 import type { BackupEntry, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
-import { ErrorMessage } from '../../components/error-message/ErrorMessage'
-import { InfoRow } from '../../components/info-row/InfoRow'
-import { ListGroup } from '../../components/list-group/ListGroup'
-import { LoadedContent } from '../../components/loaded-content/LoadedContent'
-import { RemovableRow } from '../../components/removable-row/RemovableRow'
-import { Screen } from '../../components/screen/Screen'
-import { StatePanel } from '../../components/state-panel/StatePanel'
+import { BackupLimitSelect } from '../backup-limit-select/BackupLimitSelect'
+import { ErrorMessage } from '../error-message/ErrorMessage'
+import { InfoRow } from '../info-row/InfoRow'
+import { ListGroup } from '../list-group/ListGroup'
+import { LoadedContent } from '../loaded-content/LoadedContent'
+import { RemovableRow } from '../removable-row/RemovableRow'
+import { StatePanel } from '../state-panel/StatePanel'
 import { formatMegabytes } from '../../format/format-bytes'
 import { formatMoment } from '../../format/format-moment'
 import { useAsyncAction } from '../../hooks/use-async-action'
@@ -20,7 +20,7 @@ const loadBackups = () => hostApi.listBackups()
 const backupLabel = (backup: BackupEntry): string => (backup.createdAt ? formatMoment(backup.createdAt) : backup.name)
 const backupSize = (backup: BackupEntry): string => `${formatMegabytes(backup.bytes)} MB`
 
-export function BackupsScreen({ group, onBack }: { group: WorldRepo; onBack: () => void }) {
+export function BackupsSection({ group, limit }: { group: WorldRepo; limit: number }) {
   const { value, errorMessage } = useLoadedValue(loadBackups, { cacheKey: backupsKey(group) })
   const deletion = useAsyncAction()
 
@@ -31,7 +31,10 @@ export function BackupsScreen({ group, onBack }: { group: WorldRepo; onBack: () 
     })
 
   return (
-    <Screen title="Backups" onBack={onBack}>
+    <>
+      <ListGroup title="Backups" hasFields>
+        <BackupLimitSelect limit={limit} />
+      </ListGroup>
       <LoadedContent value={value} errorMessage={errorMessage}>
         {(backups) => {
           const local = backups.filter((backup) => backup.location === 'local')
@@ -68,6 +71,6 @@ export function BackupsScreen({ group, onBack }: { group: WorldRepo; onBack: () 
         }}
       </LoadedContent>
       <ErrorMessage message={deletion.errorMessage} />
-    </Screen>
+    </>
   )
 }

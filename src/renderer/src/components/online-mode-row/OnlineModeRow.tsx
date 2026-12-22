@@ -2,10 +2,8 @@ import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import type { GroupInfoState } from '../../hooks/use-group-info'
 import { ErrorMessage } from '../error-message/ErrorMessage'
-import { ListGroup } from '../list-group/ListGroup'
 import { SelectRow } from '../select-row/SelectRow'
 
-const TITLE = 'Quem pode entrar?'
 const ONLINE_MODE_OPTIONS = [
   { value: 'true', label: 'Contas oficiais' },
   { value: 'false', label: 'Por nick' }
@@ -27,16 +25,13 @@ export function OnlineModeRow({ groupInfo: { info, update }, isEditable }: Onlin
 
   return (
     <>
-      <ListGroup title={TITLE} hasFields>
-        <SelectRow
-          label={TITLE}
-          isLabelHidden
-          value={info ? String(info.isOnlineMode) : undefined}
-          options={ONLINE_MODE_OPTIONS}
-          isDisabled={!isEditable || isBusy}
-          onChange={(chosen) => void change(chosen === 'true')}
-        />
-      </ListGroup>
+      <SelectRow
+        label="Quem entra"
+        value={info ? String(info.isOnlineMode) : undefined}
+        options={ONLINE_MODE_OPTIONS}
+        isDisabled={!isEditable || isBusy}
+        onChange={(chosen) => void change(chosen === 'true')}
+      />
       <ErrorMessage message={errorMessage} />
     </>
   )

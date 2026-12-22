@@ -7,9 +7,11 @@ interface InfoRowProps {
   value?: string
   valueTone?: Tone
   leading?: ReactNode
+  /** Buttons at the end of the row. */
+  children?: ReactNode
 }
 
-export function InfoRow({ label, value, valueTone, leading }: InfoRowProps) {
+export function InfoRow({ label, value, valueTone, leading, children }: InfoRowProps) {
   return (
     <div className="list-row info-row" data-has-leading={leading ? '' : undefined}>
       {leading}
@@ -17,6 +19,7 @@ export function InfoRow({ label, value, valueTone, leading }: InfoRowProps) {
         {label}
       </span>
       {value !== undefined && <span className={`info-row-value${valueTone ? ` tone-${valueTone}` : ''}`}>{value}</span>}
+      {children}
     </div>
   )
 }
