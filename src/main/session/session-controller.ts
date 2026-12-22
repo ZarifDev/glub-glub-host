@@ -1,8 +1,9 @@
-import type { GitHubAccount, Group, HostingMode, HostLock, KnownServerState, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
+import type { StorageAccount, Group, HostingMode, HostLock, KnownServerState, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS, LOOKING_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase, isHostStatusPending } from '../../shared/session-phases'
+import { accountOf } from '../../shared/storage-account'
 import { findActiveGroup, isSameRepo, repoKey } from '../../shared/world-repo'
-import type { GitHubCredentials } from '../github/client'
+import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
 import type { PlaySession } from './play-session'
 import type { RemoteHostView } from './remote-host-watch'
 import type { ServerAvailabilityStore } from './server-availability'
@@ -13,8 +14,8 @@ export const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
 export interface Membership {
   profile: LocalProfile
   group: Group
-  account: GitHubAccount
-  credentials: GitHubCredentials
+  account: StorageAccount
+  credentials: StorageCredentials
 }
 
 export interface SessionPublishers {
@@ -29,15 +30,15 @@ export interface SessionControllerDeps extends SessionPublishers {
   createSession(membership: Membership, publishers: SessionPublishers): PlaySession
 }
 
-export function membershipOf(profile: LocalProfile, credentials: GitHubCredentials | undefined): Membership | undefined {
+export function membershipOf(profile: LocalProfile, credentials: StorageCredentials | undefined): Membership | undefined {
   const group = findActiveGroup(profile)
-  const { account } = profile
+  const account = accountOf(profile, group)
   if (!group || !account || !credentials) return undefined
   return { profile, group, account, credentials }
 }
 
 const membershipKey = ({ profile, group, account, credentials }: Membership): string =>
-  [group.owner, group.name, account.login, profile.playerName, credentials.token].join('\n')
+  [group.owner, group.name, account.login, profile.playerName, isDriveCredentials(credentials) ? credentials.sessionId : credentials.token].join('\n')
 
 const THROUGH_APP_PREFIX = 'localhost'
 

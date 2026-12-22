@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import './avatar.css'
 
 const AVATAR_REQUEST_SIZE = 64
+// The game's own default player, for whoever has no picture and no GitHub.
+const DEFAULT_NICK = 'MHF_Steve'
+
+const skinUrl = (nick: string): string => `https://minotar.net/helm/${encodeURIComponent(nick)}/${AVATAR_REQUEST_SIZE}.png`
 
 interface AvatarProps {
   login: string
@@ -16,8 +20,9 @@ export function Avatar({ login, nick, photo, isGitHubPhoto, size }: AvatarProps)
   const [isSkinUnavailable, setIsSkinUnavailable] = useState(false)
   useEffect(() => setIsSkinUnavailable(false), [nick])
 
-  const skin = nick && !isGitHubPhoto && !isSkinUnavailable ? `https://minotar.net/helm/${encodeURIComponent(nick)}/${AVATAR_REQUEST_SIZE}.png` : undefined
-  const fallback = `https://github.com/${login}.png?size=${AVATAR_REQUEST_SIZE}`
+  const isGoogleAccount = login.includes('@')
+  const skin = nick && (!isGitHubPhoto || isGoogleAccount) && !isSkinUnavailable ? skinUrl(nick) : undefined
+  const fallback = isGoogleAccount ? skinUrl(DEFAULT_NICK) : `https://github.com/${login}.png?size=${AVATAR_REQUEST_SIZE}`
   return (
     <img
       className="avatar"

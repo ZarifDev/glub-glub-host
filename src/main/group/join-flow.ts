@@ -1,7 +1,6 @@
-import type { Group, JoinRequest, JoinState, JoinWaitReason, WorldRepo } from '../../shared/contract'
+import type { Group, JoinRequest, JoinState, JoinWaitReason, StoredRepo, WorldRepo } from '../../shared/contract'
 import { isSameRepo } from '../../shared/world-repo'
-import { GitHubClient, type GitHubCredentials } from '../github/client'
-import { claimAccess } from './collaborators'
+import { openGroupAccess, openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { readGroupSettings } from './group-settings'
 
 const JOIN_POLL_INTERVAL_MS = 5_000
@@ -10,7 +9,7 @@ const POLLS_BETWEEN_NETWORK_TRIES = 12
 const MAX_NETWORK_TRIES = 3
 
 export interface JoinFlowDeps {
-  credentials: GitHubCredentials
+  credentials: StorageCredentials
   request: JoinRequest
   sendJoinRequest(repo: WorldRepo, request: JoinRequest): void
   stopJoinRequest(): void
@@ -23,12 +22,12 @@ export interface JoinFlowDeps {
 }
 
 interface JoinRun {
-  repo: WorldRepo
+  repo: StoredRepo
   /** From an invite code; the repository's own settings win once readable. */
   inviteGroup?: Group
   timer: NodeJS.Timeout
   isChecking: boolean
-  hasGitHubFailed: boolean
+  hasStorageFailed: boolean
   isOutsideNetwork: boolean
   networkTries: number
   polls: number
@@ -47,9 +46,9 @@ export class JoinFlow {
     return this.run !== undefined
   }
 
-  start(repo: WorldRepo, inviteGroup?: Group): void {
+  start(repo: StoredRepo, inviteGroup?: Group): void {
     this.stopRun()
-    const run: JoinRun = { repo, inviteGroup, isChecking: false, hasGitHubFailed: false, isOutsideNetwork: false, networkTries: 0, polls: 0, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
+    const run: JoinRun = { repo, inviteGroup, isChecking: false, hasStorageFailed: false, isOutsideNetwork: false, networkTries: 0, polls: 0, timer: setInterval(() => void this.poll(run), JOIN_POLL_INTERVAL_MS) }
     this.run = run
     this.publishWaiting(run)
     this.deps.sendJoinRequest(repo, this.deps.request)
@@ -78,12 +77,12 @@ export class JoinFlow {
     try {
       this.publishWaiting(run)
       const group = await this.findJoinedGroup(run)
-      run.hasGitHubFailed = false
+      run.hasStorageFailed = false
       if (group && this.run === run) await this.join(run, group)
     } catch (error) {
-      // Network or GitHub hiccups only cost one tick; the request stays open.
+      // Network or storage hiccups only cost one tick; the request stays open.
       console.warn('Pedido de entrada: nova tentativa', error)
-      run.hasGitHubFailed = true
+      run.hasStorageFailed = true
     } finally {
       run.isChecking = false
     }
@@ -100,10 +99,10 @@ export class JoinFlow {
   }
 
   private async findJoinedGroup(run: JoinRun): Promise<Group | undefined> {
-    const summary = await claimAccess(run.repo, this.deps.credentials)
+    const summary = await openGroupAccess(run.repo, this.deps.credentials).claim()
     if (!summary) return undefined
-    const repo = { owner: summary.owner, name: summary.name }
-    const settings = await readGroupSettings(GitHubClient.forRepo(repo, this.deps.credentials))
+    const repo = { ...run.repo, owner: summary.owner, name: summary.name }
+    const settings = await readGroupSettings(openGroupStorage(repo, this.deps.credentials))
     const network = settings ?? run.inviteGroup
     if (!network) return undefined
     return { ...repo, radminNetwork: network.radminNetwork, radminPassword: network.radminPassword }
@@ -122,7 +121,7 @@ export class JoinFlow {
   }
 
   private findWaitReason(run: JoinRun): JoinWaitReason | undefined {
-    if (run.hasGitHubFailed) return 'github-unreachable'
+    if (run.hasStorageFailed) return 'storage-unreachable'
     if (!this.deps.isBeaconListening()) return 'radmin-unavailable'
     if (this.deps.isOwnerOnline(run.repo)) return undefined
     return run.isOutsideNetwork ? 'radmin-not-joined' : 'owner-offline'

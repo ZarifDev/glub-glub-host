@@ -35,7 +35,7 @@ export function BackupsScreen({ group, onBack }: { group: WorldRepo; onBack: () 
       <LoadedContent value={value} errorMessage={errorMessage}>
         {(backups) => {
           const local = backups.filter((backup) => backup.location === 'local' && !deletedNames.includes(backup.name))
-          const cloud = backups.filter((backup) => backup.location === 'github')
+          const cloud = backups.filter((backup) => backup.location === 'cloud')
           if (local.length + cloud.length === 0) return <StatePanel icon={faBoxArchive} tone="muted" title="Nenhum backup" />
           return (
             <>

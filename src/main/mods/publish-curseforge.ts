@@ -2,22 +2,21 @@ import { createHash } from 'node:crypto'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { makeWorkFolder } from '../storage/work-folder'
 import { basename, join } from 'node:path'
-import type { ModFile, ModPack, WorldRepo } from '../../shared/contract'
-import type { GitHubCredentials } from '../github/client'
-import { openReleaseStore } from '../github/release-assets'
+import type { ModFile, ModPack, StoredRepo } from '../../shared/contract'
+import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { runConcurrently } from '../storage/run-concurrently'
 import { writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { findLatestRelease, modDownloadUrl, modFileName, OVERRIDES_FOLDER, packArchiveUrl, readManifest, type PackManifest, type PackRelease } from './curseforge-pack'
 import { findModSources, type ModSource } from './modrinth'
 import { unzipInto } from './pack-archive'
-import { MODS_RELEASE_TAG, zipExtras } from './publish-mods'
+import { zipExtras } from './publish-mods'
 
 const MOD_DOWNLOAD_ATTEMPTS = 3
 const mismatchMessage = (packVersion: string, groupVersion: string): string => `O pack é do Minecraft ${packVersion} e o grupo usa ${groupVersion}`
 
 export interface ArchiveRequest {
-  repo: WorldRepo
-  credentials: GitHubCredentials
+  repo: StoredRepo
+  credentials: StorageCredentials
   minecraftVersion: string
   /** Remembers each mod's digest, so a new pack version only downloads what it added. */
   digestCachePath: string
@@ -113,7 +112,7 @@ export async function publishPackArchive(archive: string, request: ArchiveReques
     if (manifest.minecraftVersion !== minecraftVersion) throw new Error(mismatchMessage(manifest.minecraftVersion, minecraftVersion))
     const files = await listFiles(manifest, await readDigests(manifest, digestCachePath, signal))
     const extras = await zipExtras(join(extracted, OVERRIDES_FOLDER), workDir)
-    const store = await openReleaseStore(repo, credentials, MODS_RELEASE_TAG, signal)
+    const store = await openGroupStorage(repo, credentials).openAssetStore(signal)
     const uploaded = extras && { sha1: extras.sha1, size: extras.size, url: await store.put(`${extras.sha1}.zip`, () => readFile(extras.path)) }
     const name = [manifest.name, manifest.version].filter(Boolean).join(' ') || basename(archive, '.zip')
     return { name, loader: manifest.loader, loaderVersion: manifest.loaderVersion, files, extras: uploaded }

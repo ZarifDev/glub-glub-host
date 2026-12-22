@@ -1,7 +1,7 @@
 import { totalmem } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { WorldRepo, ModPack } from '../../shared/contract'
-import { GitHubClient, type GitHubCredentials } from '../github/client'
+import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { readGroupSettings } from '../group/group-settings'
 import { serverMemoryMb } from '../session/minecraft/memory-budget'
 import { protectEntityTicks } from '../session/minecraft/entity-ticks'
@@ -41,7 +41,7 @@ export const APP_FOLDER_MARK = 'glub-glub-'
 
 export interface GroupModsDeps {
   repo: WorldRepo
-  credentials: GitHubCredentials
+  credentials: StorageCredentials
   serverDir: string
   minecraftDir: string
   prismDir: string
@@ -199,7 +199,7 @@ export class GroupMods {
   async prepare({ isRequested, onProgress, signal }: ModsRun): Promise<void> {
     clearTimeout(this.settingsRetry)
     const { repo, credentials, serverDir, minecraftDir, prismDir, curseForgeDir, worldLocation } = this.deps
-    const settings = await readGroupSettings(GitHubClient.forRepo(repo, credentials), signal)
+    const settings = await readGroupSettings(openGroupStorage(repo, credentials), signal)
     const pack = settings?.mods
     await worldLocation.setModded(repo, Boolean(pack))
     this.preparedPack = pack

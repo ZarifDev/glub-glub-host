@@ -12,6 +12,8 @@ export interface AnnouncePayload {
   isOwner: boolean
   /** Missing from older versions; shows which member is online. */
   login?: string
+  /** Only for a group kept in Google Drive. */
+  driveFolderId?: string
   /** Logins of the members the host has in the game; only the host fills it. */
   loginsInGame?: string[]
   activity?: HostedActivity
@@ -43,7 +45,7 @@ type Fields = Record<string, unknown>
 class MalformedMessageError extends Error {}
 
 const FIELDS_BY_KIND: Record<BeaconPayload['kind'], string[]> = {
-  announce: ['owner', 'repo', 'radminNetwork', 'playerName', 'isOwner', 'login', 'loginsInGame', 'activity'],
+  announce: ['owner', 'repo', 'radminNetwork', 'playerName', 'isOwner', 'login', 'driveFolderId', 'loginsInGame', 'activity'],
   'join-request': ['owner', 'repo', 'login', 'playerName'],
   'join-answer': ['owner', 'repo', 'login', 'isAccepted']
 }
@@ -87,6 +89,7 @@ function readMessage(fields: Fields): BeaconMessage | undefined {
         playerName: readText(fields, 'playerName'),
         isOwner: readFlag(fields, 'isOwner'),
         login: typeof fields.login === 'string' ? fields.login : undefined,
+        driveFolderId: typeof fields.driveFolderId === 'string' ? fields.driveFolderId : undefined,
         loginsInGame: readTexts(fields, 'loginsInGame'),
         ...(isHostedActivity(fields.activity) && { activity: fields.activity })
       }

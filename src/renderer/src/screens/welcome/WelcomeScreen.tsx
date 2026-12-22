@@ -31,7 +31,7 @@ export function WelcomeScreen({ playerName, onAccepted }: WelcomeScreenProps) {
       footer={
         <>
           <ErrorMessage message={errorMessage} />
-          <Button label="Entrar com GitHub" isSubmit isBusy={isBusy} />
+          <Button label="Continuar" isSubmit isBusy={isBusy} />
           <p className="welcome-consent">
             Ao continuar, você aceita o EULA do Minecraft
             <button className="welcome-consent-link" type="button" onMouseDown={skipMouseFocus} onClick={() => void readEula()}>

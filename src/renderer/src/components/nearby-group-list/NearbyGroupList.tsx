@@ -1,12 +1,12 @@
 import { faCircle } from '@fortawesome/free-solid-svg-icons'
-import type { NearbyGroup, WorldRepo } from '../../../../shared/contract'
+import type { NearbyGroup, StoredRepo } from '../../../../shared/contract'
 import { ActionRow } from '../action-row/ActionRow'
 import { ListGroup } from '../list-group/ListGroup'
 
 interface NearbyGroupListProps {
   groups: NearbyGroup[]
   isBusy: boolean
-  onJoin: (repo: WorldRepo) => void
+  onJoin: (repo: StoredRepo) => void
 }
 
 const describeOwner = (group: NearbyGroup): string => `${group.repo.owner}${group.isOwnerOnline ? '' : ' (offline)'}`

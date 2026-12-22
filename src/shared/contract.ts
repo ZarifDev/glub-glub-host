@@ -5,6 +5,14 @@ export interface WorldRepo {
   name: string
 }
 
+/** Where a group is kept, which is also which account reaches it. */
+export type StorageKind = 'github' | 'google-drive'
+
+export interface StoredRepo extends WorldRepo {
+  /** Set only when the group is kept in Google Drive; without it, owner and name are a GitHub repository. */
+  driveFolderId?: string
+}
+
 export interface GroupActivity {
   repo: WorldRepo
   activity?: HostedActivity
@@ -12,17 +20,25 @@ export interface GroupActivity {
   loginsInGame: string[]
 }
 
-export interface Group extends WorldRepo {
+export interface Group extends StoredRepo {
   radminNetwork: string
   radminPassword: string
   /** Folder name inside the saves folder, chosen the first time the world is needed on this PC. */
   worldFolder?: string
-  /** Mirrors the group settings, so the world is looked for in the right place before GitHub answers. */
+  /** Mirrors the group settings, so the world is looked for in the right place before the storage answers. */
   hasMods?: boolean
   /** Mirrors the group settings. */
   operators?: string[]
   /** Owner's PC only: the modpack folder the published mods come from, kept in step with it. */
   modsSource?: ModsSource
+  /** Owner's PC only: a copy to another place that did not finish, taken up again on the next try. */
+  moveTarget?: StoredRepo
+  /** Where the group was kept before, oldest first. */
+  movedFrom?: StoredRepo[]
+  /** The group moved to where this account was not let in yet. */
+  awaitsAccess?: boolean
+  /** Shared in the place the group left, so what was played under an earlier nick is still found. */
+  previousNicks?: string[]
 }
 
 export type ModLoader = 'forge' | 'fabric'
@@ -134,9 +150,12 @@ export interface HostLock {
   hasUnsentWorld: boolean
   /** Missing on locks written by older versions. */
   startedAt?: string
+  /** Invite code of where the group is kept now; this place is closed for good. */
+  movedTo?: string
 }
 
-export interface GitHubAccount {
+export interface StorageAccount {
+  /** The GitHub login, or the e-mail of a Google account. */
   login: string
   avatarUrl: string
 }
@@ -157,7 +176,7 @@ export interface PendingMod {
 export type WorldRepoChoice = { mode: 'new'; name: string } | { mode: 'existing'; repo: WorldRepo }
 
 export interface NearbyGroup {
-  repo: WorldRepo
+  repo: StoredRepo
   radminNetwork: string
   announcedBy: string
   isOwnerOnline: boolean
@@ -171,11 +190,11 @@ export interface JoinRequest {
 export type JoinPhase = 'idle' | 'waiting' | 'accepted' | 'declined'
 
 /** Why a waiting request has no answer yet, most blocking first. */
-export type JoinWaitReason = 'github-unreachable' | 'radmin-unavailable' | 'radmin-not-joined' | 'owner-offline'
+export type JoinWaitReason = 'storage-unreachable' | 'radmin-unavailable' | 'radmin-not-joined' | 'owner-offline'
 
 export interface JoinState {
   phase: JoinPhase
-  repo?: WorldRepo
+  repo?: StoredRepo
   waitReason?: JoinWaitReason
   /** From the invite, to join by hand when the app could not. */
   network?: { name: string; password: string }
@@ -306,7 +325,9 @@ export interface LocalProfile {
   /** The game skin chosen in the app, shared with the group. */
   skin?: string
   hasAcceptedEula: boolean
-  account?: GitHubAccount
+  /** The GitHub one. */
+  account?: StorageAccount
+  driveAccount?: StorageAccount
   groups: Group[]
   activeGroup?: WorldRepo
   settings: LocalSettings
@@ -350,7 +371,7 @@ export interface PcMod {
   fileName: string
 }
 
-export type BackupLocation = 'local' | 'github'
+export type BackupLocation = 'local' | 'cloud'
 
 export interface BackupEntry {
   name: string
@@ -366,6 +387,7 @@ export interface RuntimePaths {
 }
 
 export interface CreateGroupRequest {
+  storage: StorageKind
   repo: WorldRepoChoice
   minecraftVersion: string
   radminNetwork: string
@@ -389,13 +411,19 @@ export interface GlubGlubHostApi {
   removeSkin(): Promise<void>
   setPhotoSource(source: PhotoSource): Promise<void>
   startLogin(): Promise<DeviceLogin>
-  finishLogin(): Promise<GitHubAccount>
+  finishLogin(): Promise<StorageAccount>
+  /** Opens the browser and answers once the person is back from it. */
+  signInWithGoogle(): Promise<void>
   cancelLogin(): Promise<void>
-  logout(): Promise<void>
-  listWorldRepos(): Promise<WorldRepo[]>
+  /** Without a kind, the account that reaches the group in use. */
+  logout(kind?: StorageKind): Promise<void>
+  listWorldRepos(kind: StorageKind): Promise<WorldRepo[]>
   listMinecraftVersions(): Promise<string[]>
   createGroup(request: CreateGroupRequest): Promise<string>
-  requestJoin(repo: WorldRepo): Promise<void>
+  /** Copies the group to the other storage and moves everyone there; the old one keeps what it had. */
+  moveGroup(repo: WorldRepo, storage: StorageKind): Promise<void>
+  cancelGroupMove(): Promise<void>
+  requestJoin(repo: StoredRepo): Promise<void>
   requestJoinWithCode(inviteCode: string): Promise<void>
   readInviteCode(): Promise<string>
   cancelJoin(): Promise<void>
@@ -490,6 +518,8 @@ export interface GlubGlubHostApi {
   cancelModUpload(id: string): Promise<void>
   onModUpload(listener: (id: string | undefined) => void): () => void
   onModsProgress(listener: (progress: TransferProgress | undefined) => void): () => void
+  /** Undefined while the group is not being moved. */
+  onGroupMoveProgress(listener: (progress: TransferProgress | undefined) => void): () => void
   onWindowState(listener: (state: WindowState) => void): () => void
   /** The window was closed while the app stays in the tray. */
   onWindowHidden(listener: () => void): () => void

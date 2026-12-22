@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { GitHubClient } from '../github/client'
+import { GitHubStorage } from '../github/github-storage'
 import { HashCache } from './hash-cache'
 import { inMemoryFile } from './local-files'
 import { pushFiles, WorldChangedError, WorldMissingError, WorldSync } from './world-sync'
@@ -22,7 +22,7 @@ describe('pushFiles', () => {
       })
     )
     const push = pushFiles({
-      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
       files: new Map([['world/level.dat', inMemoryFile(Buffer.from('mundo novo'))]]),
       cache: new HashCache(),
       baseCommit: 'commit-base',
@@ -46,7 +46,7 @@ describe('pushFiles after a write', () => {
       })
     )
     const push = pushFiles({
-      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
       files: new Map(),
       cache: new HashCache(),
       baseCommit: 'base',
@@ -64,7 +64,7 @@ describe('WorldSync', () => {
     vi.stubGlobal('fetch', fetch)
     const serverDir = await mkdtemp(join(tmpdir(), 'servidor-'))
     const sync = new WorldSync({
-      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
       serverDir,
       playerName: 'ana',
       listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },

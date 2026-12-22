@@ -1,7 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import type { Group } from '../../shared/contract'
+import { DRIVE_INVITE_PREFIX } from '../../shared/storage-account'
 
 const INVITE_PREFIX = 'ggh2.'
+const DRIVE_FOLDER_ID = /^[\w-]+$/
 const CIPHER = 'aes-256-gcm'
 const NONCE_BYTES = 12
 const AUTH_TAG_BYTES = 16
@@ -11,7 +13,9 @@ const INVALID_MESSAGE = 'Código de convite inválido'
 const missingFieldMessage = (label: string): string => `Convite sem ${label}`
 
 /** What each PC decides or reads on its own never travels in an invite. */
-type InvitedGroup = Omit<Group, 'worldFolder' | 'hasMods' | 'modsSource' | 'operators'>
+type InvitedGroup = Pick<Group, 'owner' | 'name' | 'radminNetwork' | 'radminPassword'>
+// Both become folders on this PC, so neither may point anywhere else.
+const UNSAFE_FOLDER_NAME = /[\\/:*?"<>|\x00-\x1f]|^\.+$/
 
 const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',
@@ -21,9 +25,9 @@ const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
 }
 const OPTIONAL_FIELDS = new Set<keyof InvitedGroup>(['radminPassword'])
 
-export function encodeInvite({ owner, name, radminNetwork, radminPassword }: Group): string {
-  const json = JSON.stringify({ owner, name, radminNetwork, radminPassword })
-  return INVITE_PREFIX + scramble(json)
+export function encodeInvite({ owner, name, radminNetwork, radminPassword, driveFolderId }: Group): string {
+  const json = JSON.stringify({ owner, name, radminNetwork, radminPassword, driveFolderId })
+  return (driveFolderId ? DRIVE_INVITE_PREFIX : INVITE_PREFIX) + scramble(json)
 }
 
 function scramble(text: string): string {
@@ -62,11 +66,18 @@ function readGroup(payload: Record<string, unknown>): InvitedGroup {
     if (isMissing) throw new Error(missingFieldMessage(FIELD_LABELS[field]))
     group[field] = value.trim()
   }
+  if (UNSAFE_FOLDER_NAME.test(group.owner) || UNSAFE_FOLDER_NAME.test(group.name)) throw new Error(INVALID_MESSAGE)
   return group
 }
 
 export function decodeInvite(code: string): Group {
   const trimmed = code.trim()
-  if (!trimmed.startsWith(INVITE_PREFIX)) throw new Error(INVALID_MESSAGE)
-  return readGroup(parsePayload(trimmed.slice(INVITE_PREFIX.length)))
+  const prefix = [INVITE_PREFIX, DRIVE_INVITE_PREFIX].find((known) => trimmed.startsWith(known))
+  if (!prefix) throw new Error(INVALID_MESSAGE)
+  const payload = parsePayload(trimmed.slice(prefix.length))
+  const group = readGroup(payload)
+  if (prefix === INVITE_PREFIX) return group
+  const { driveFolderId } = payload
+  if (typeof driveFolderId !== 'string' || !DRIVE_FOLDER_ID.test(driveFolderId)) throw new Error(INVALID_MESSAGE)
+  return { ...group, driveFolderId }
 }

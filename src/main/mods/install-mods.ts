@@ -1,7 +1,7 @@
 import { cp, link, lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ModDownload, ModFile, ModPack, WorldRepo } from '../../shared/contract'
-import type { GitHubCredentials } from '../github/client'
+import type { ModDownload, ModFile, ModPack, StoredRepo } from '../../shared/contract'
+import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
 import { downloadVerified, hashFile, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
@@ -31,8 +31,8 @@ interface InstalledMods {
 }
 
 export interface ModAccess {
-  repo: WorldRepo
-  credentials: GitHubCredentials
+  repo: StoredRepo
+  credentials: StorageCredentials
 }
 
 /** The list is written by whoever can push to the group, so nothing in it picks a path or an unsafe address. */
@@ -44,10 +44,19 @@ export function assertSafePack({ files, extras }: ModPack): void {
   if (!isSafe) throw new Error(INVALID_PACK_MESSAGE)
 }
 
-/** The login goes only to the group's own assets, never to another site named in the list. */
-export function requestFor(url: string, { repo, credentials }: ModAccess): string | Request {
-  const ownAssets = `https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase()
-  if (!url.toLowerCase().startsWith(ownAssets)) return url
+const DRIVE_ASSET = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/[\w-]+\?alt=media$/
+
+/** Kept by the group itself, unlike the ones listed by their address on a mod site. */
+export const isGroupAsset = (url: string, { repo, credentials }: ModAccess): boolean =>
+  isDriveCredentials(credentials)
+    ? DRIVE_ASSET.test(url)
+    : url.toLowerCase().startsWith(`https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase())
+
+/** The login goes only to the group's own storage, never to another site named in the list. */
+export async function requestFor(url: string, access: ModAccess): Promise<string | Request> {
+  if (!isGroupAsset(url, access)) return url
+  const { credentials } = access
+  if (isDriveCredentials(credentials)) return new Request(url, { headers: { Authorization: `Bearer ${await credentials.readAccessToken()}` } })
   return new Request(url, { headers: { Authorization: `Bearer ${credentials.token}`, Accept: 'application/octet-stream' } })
 }
 
@@ -109,7 +118,7 @@ export async function installMods(
   let doneBytes = 0
   const download = async (source: ModDownload, destination: string, abort: AbortSignal): Promise<void> => {
     const expected = { algorithm: 'sha1' as const, digest: source.sha1 }
-    await downloadVerified(requestFor(source.url, access), destination, expected, () => undefined, abort)
+    await downloadVerified(await requestFor(source.url, access), destination, expected, () => undefined, abort)
   }
   const place = async (source: ModFile, destination: string, abort: AbortSignal): Promise<void> => {
     const local = await findLocal(source)

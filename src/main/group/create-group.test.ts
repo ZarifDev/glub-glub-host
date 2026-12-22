@@ -25,7 +25,7 @@ it.each([
 ] as const)('sets default distances only for a fresh group (%j)', async (previous, expected) => {
   vi.mocked(readGroupSettings).mockResolvedValueOnce(previous)
   const repo = { mode: 'existing', repo: { owner: 'ana', name: 'grupo' } } as const
-  await createGroup({ ...settings, repo }, 'ana', { token: 'teste', onUnauthorized: vi.fn() })
+  await createGroup({ ...settings, repo, storage: 'github' }, 'ana', { token: 'teste', onUnauthorized: vi.fn() })
   const saved = vi.mocked(writeGroupSettings).mock.lastCall![1]
   const group = JSON.parse(saved.toString()) as GroupSettings
   expect(group.serverOptions).toEqual(expected)

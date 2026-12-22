@@ -9,6 +9,7 @@ export const getProfilePath = (): string => join(userData(), 'profile.json')
 export const getWindowPlacementPath = (): string => join(userData(), 'window-placement.json')
 export const getServerAvailabilityPath = (): string => join(userData(), 'server-availability.json')
 export const getTokenPath = (): string => join(userData(), 'github-token.bin')
+export const getGoogleTokenPath = (): string => join(userData(), 'google-token.bin')
 export const getAutoInstallMarkPath = (): string => join(userData(), 'auto-installed-version')
 export const getServerPidPath = (): string => join(userData(), 'server.pid')
 

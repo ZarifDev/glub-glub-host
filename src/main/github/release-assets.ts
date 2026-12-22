@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WorldRepo } from '../../shared/contract'
+import type { AssetStore } from '../group-storage/group-storage'
 import { GitHubClient, hasStatus, type GitHubCredentials } from './client'
 import { HttpStatus } from './http-status'
 
@@ -13,11 +14,6 @@ interface Release {
   assets: { id: number; name: string; url: string; state: string }[]
 }
 
-export interface ReleaseStore {
-  /** Returns the asset's download address, uploading only when no asset has that name. */
-  put(name: string, content: () => Promise<Buffer>): Promise<string>
-}
-
 async function findOrCreateRelease(client: GitHubClient, tag: string, signal?: AbortSignal): Promise<Release> {
   try {
     return await client.requestJson<Release>('GET', `/releases/tags/${tag}`, { signal })
@@ -28,7 +24,7 @@ async function findOrCreateRelease(client: GitHubClient, tag: string, signal?: A
 }
 
 /** Release assets hold files too big or too many for the repository itself. */
-export async function openReleaseStore(repo: WorldRepo, credentials: GitHubCredentials, tag: string, signal?: AbortSignal): Promise<ReleaseStore> {
+export async function openReleaseStore(repo: WorldRepo, credentials: GitHubCredentials, tag: string, signal?: AbortSignal): Promise<AssetStore> {
   const client = GitHubClient.forRepo(repo, credentials)
   const release = await findOrCreateRelease(client, tag, signal)
   // A cut upload leaves an unusable asset that still takes its name.

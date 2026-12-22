@@ -13,7 +13,7 @@ import { useAsyncAction } from '../../hooks/use-async-action'
 
 const waitReasonText = (reason: JoinWaitReason, owner: string): ReactNode => {
   switch (reason) {
-    case 'github-unreachable':
+    case 'storage-unreachable':
       return 'Sem internet. Tentando de novo.'
     case 'radmin-unavailable':
       return (

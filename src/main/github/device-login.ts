@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import type { DeviceLogin, GitHubAccount } from '../../shared/contract'
+import type { DeviceLogin, StorageAccount } from '../../shared/contract'
 import { GitHubClient, type GitHubCredentials } from './client'
 import { GITHUB_OAUTH_CLIENT_ID } from './oauth-app'
 
@@ -116,7 +116,7 @@ export async function waitForAccessToken(pending: PendingDeviceLogin, signal: Ab
   }
 }
 
-export async function fetchAccount(credentials: GitHubCredentials): Promise<GitHubAccount> {
+export async function fetchAccount(credentials: GitHubCredentials): Promise<StorageAccount> {
   const user = await new GitHubClient(credentials).requestJson<{ login: string; avatar_url: string }>('GET', '/user')
   return { login: user.login, avatarUrl: user.avatar_url }
 }

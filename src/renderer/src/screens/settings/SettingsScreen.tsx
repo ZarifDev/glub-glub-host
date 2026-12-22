@@ -1,10 +1,10 @@
-import { faFlag, faStopwatch, faFileLines, faFolderOpen, faRightLeft, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
-import type { GitHubAccount, LocalProfile, UpdateState } from '../../../../shared/contract'
+import { faFlag, faStopwatch, faFileLines, faFolderOpen, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
+import type { LocalProfile, StorageAccount, StorageKind, UpdateState } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { BackupLimitSelect } from '../../components/backup-limit-select/BackupLimitSelect'
 import { AppUpdate } from '../../components/app-update/AppUpdate'
-import { Avatar } from '../../components/avatar/Avatar'
+import { AccountRows } from '../../components/account-rows/AccountRows'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { InfoRow } from '../../components/info-row/InfoRow'
 import { ListGroup } from '../../components/list-group/ListGroup'
@@ -20,31 +20,29 @@ const NOT_FOUND_LABEL = 'Não encontrada'
 const loadAppVersion = () => hostApi.getAppVersion()
 
 interface SettingsScreenProps {
-  account: GitHubAccount
+  account: StorageAccount
   diagnosis: ReturnType<typeof useChunkDiagnosis>
   profile: LocalProfile
   update: UpdateState
   isSessionActive: boolean
   onAccountSwitched: () => void
+  onRequestLogin: (kind: StorageKind) => void
   onBack: () => void
 }
 
-export function SettingsScreen({ diagnosis, account, profile, update, isSessionActive, onAccountSwitched, onBack }: SettingsScreenProps) {
+export function SettingsScreen({ diagnosis, account, profile, update, isSessionActive, onAccountSwitched, onRequestLogin, onBack }: SettingsScreenProps) {
   const { settings } = profile
   const { isBusy, errorMessage, run } = useAsyncAction()
   const { value: appVersion } = useLoadedValue(loadAppVersion)
-  const switchAccount = () =>
+  const switchAccount = (kind: StorageKind) =>
     run(async () => {
-      await hostApi.logout()
+      await hostApi.logout(kind)
       onAccountSwitched()
     })
   return (
     <Screen title="Ajustes" onBack={onBack}>
       <ProfileSection profile={profile} login={account.login} />
-      <ListGroup title="Conta do GitHub">
-        <InfoRow leading={<Avatar login={account.login} isGitHubPhoto />} label={account.login} />
-        <ActionRow label="Trocar de conta" icon={faRightLeft} isDisabled={isSessionActive || isBusy} onClick={() => void switchAccount()} />
-      </ListGroup>
+      <AccountRows profile={profile} isDisabled={isSessionActive || isBusy} onSwitch={(kind) => void switchAccount(kind)} onRequestLogin={onRequestLogin} />
       <ListGroup title="Minecraft">
         <ActionRow
           label="Pasta dos mundos"

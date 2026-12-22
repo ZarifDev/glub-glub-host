@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModFile, ModPack } from '../../shared/contract'
-import { assertSafePack, copyModsToServer, installMods } from './install-mods'
+import { assertSafePack, copyModsToServer, installMods, requestFor } from './install-mods'
 import { createLocalModFinder, type FindLocalMod } from './local-mod-finder'
 import { zipFolders } from './pack-archive'
 
@@ -172,5 +172,18 @@ describe('installMods', () => {
   it('refuses a name that leaves the mods folder or an address that is not https', () => {
     expect(() => assertSafePack(packOf({ ...own, name: '..\\..\\run.jar' }))).toThrow()
     expect(() => assertSafePack(packOf({ ...own, url: 'file:///c:/run.jar' }))).toThrow()
+  })
+})
+
+describe('requestFor a group in Google Drive', () => {
+  const credentials = { kind: 'google-drive' as const, login: 'ana@x.com', sessionId: 's', readAccessToken: async () => 'segredo', onUnauthorized: () => undefined }
+  const driveAccess = { repo: { owner: 'ana@x.com', name: 'mundo', driveFolderId: 'pasta' }, credentials }
+
+  it('sends the login to Drive files and nowhere else', async () => {
+    const own = await requestFor('https://www.googleapis.com/drive/v3/files/abc_1-2?alt=media', driveAccess)
+    expect((own as Request).headers.get('Authorization')).toBe('Bearer segredo')
+    for (const url of ['https://www.googleapis.com.mau.site/drive/v3/files/abc?alt=media', 'https://cdn.modrinth.com/a.jar', 'https://www.googleapis.com/drive/v3/files/abc?alt=media&x=https://mau.site']) {
+      expect(await requestFor(url, driveAccess)).toBe(url)
+    }
   })
 })

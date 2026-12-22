@@ -1,4 +1,4 @@
-import type { DeviceLogin, GitHubAccount } from '../../shared/contract'
+import type { DeviceLogin, StorageAccount } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
 import { fetchAccount, requestDeviceLogin, waitForAccessToken, type PendingDeviceLogin } from '../github/device-login'
 import type { ProfileStore } from './profile-store'
@@ -23,7 +23,7 @@ export class LoginFlow {
     return this.pending.login
   }
 
-  async finish(): Promise<GitHubAccount> {
+  async finish(): Promise<StorageAccount> {
     if (!this.pending) throw new Error(NO_LOGIN_MESSAGE)
     const token = await waitForAccessToken(this.pending, this.abort.signal)
     const account = await fetchAccount(this.credentialsFor(token))

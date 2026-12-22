@@ -1,15 +1,17 @@
-import { app, Menu, screen, type BrowserWindow } from 'electron'
+import { app, Menu, screen, shell, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import type { Group, LocalProfile, WorldRepo } from '../shared/contract'
 import { IDLE_SESSION_STATUS, IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
 import { describeHostedActivity } from '../shared/session-phases'
 import { IpcChannel } from '../shared/ipc-channels'
+import { Accounts } from './account/accounts'
 import { detectPlayerName } from './account/detect-player-name'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
+import { GoogleLogin } from './account/google-login'
 import { TokenStore } from './account/token-store'
 import { backupsDirFor, defaultBackupsDir } from './app/backups-dir'
-import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath, getWindowPlacementPath } from './app/app-paths'
+import { getAutoInstallMarkPath, getGoogleTokenPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath, getWindowPlacementPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { findMissingMods } from './mods/missing-mods'
 import { notifyModsChanged } from './app/mods-notifier'
@@ -57,6 +59,7 @@ import { carryPlayerData } from './world/carry-player-data'
 import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
+import { accountOf } from '../shared/storage-account'
 import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
 import { MODS_FOLDER } from './mods/pack-folders'
 
@@ -97,6 +100,8 @@ function startApp(): void {
 
   const profiles = new ProfileStore({ path: getProfilePath(), onChange: (profile) => void applyProfile(profile) })
   const loginFlow = new LoginFlow({ profiles, tokens: new TokenStore(getTokenPath()) })
+  const googleLogin = new GoogleLogin({ profiles, tokens: new TokenStore(getGoogleTokenPath()), openBrowser: (url) => shell.openExternal(url) })
+  const accounts = new Accounts(loginFlow, googleLogin)
   const firewall = { hasRules: () => profiles.hasHostingFirewallRules(), markRules: () => profiles.markHostingFirewallRules() }
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
@@ -170,6 +175,7 @@ function startApp(): void {
           lanAnnouncer.show(status.phase === 'hosting' ? group.name : undefined)
           restoreServerList = () => listGroupServer(group, IDLE_SESSION_STATUS)
           listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
+          if (status.host?.movedTo) groups.refreshGroupSettings().catch((error: unknown) => console.warn('Novo lugar do grupo não seguido', error))
         },
         loginAtAddress: (address) => beacon.loginAtAddress(group, address),
         readLoginsInGame: () => beacon.loginsInGame(group),
@@ -207,12 +213,13 @@ function startApp(): void {
   const groups = new GroupService({
     profiles,
     beacon,
-    loadCredentials: () => loginFlow.loadCredentials(),
-    logout: () => loginFlow.logout(),
+    loadCredentials: (kind) => accounts.loadCredentials(kind),
+    logout: (kind) => accounts.signOut(kind),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
     publishModUpload: (id) => events.send(IpcChannel.modUpload, id),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
+    publishMoveProgress: (progress) => events.send(IpcChannel.groupMoveProgress, progress),
     publishGroupInfoChanged: (repo) => events.send(IpcChannel.groupInfoChanged, repo, repo),
     pendingModsPathOf: (repo) => syncPathsFor(getServerDir(repo)).pendingMods,
     readLastServerMods: (repo) => readLastServerMods(getServerDir(repo)),
@@ -223,6 +230,11 @@ function startApp(): void {
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
     backupsDirsOf: async (repo) => [...new Set([backupsDirFor(repo, await readSettings()), defaultBackupsDir(repo)])],
+    pauseSession: async () => {
+      await sessions.shutdown()
+      sessions.detach()
+    },
+    resumeSession: async () => applyProfile(await profiles.load()),
     radmin: radminNetworks,
     moveLocalGroup: async (from, to) => {
       sessions.detach()
@@ -249,12 +261,14 @@ function startApp(): void {
     publish: (state) => events.send(IpcChannel.updateState, state),
     // Restarting would also cut a game that reaches its host through the app.
     isHosting: () => sessions.isActive || sessions.isCarryingGame,
-    isAppBusy: () => isAnsweringScreen() || groups.isJoining || groups.isPublishingMods,
+    isAppBusy: () => isAnsweringScreen() || isChangingGroup(),
     isWindowOnScreen: () => Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized()),
     isGameRunning: isAnyGameRunning,
     beforeRestart: () => restoreServerList(),
     autoInstallMarkPath: getAutoInstallMarkPath()
   })
+
+  const isChangingGroup = (): boolean => groups.isJoining || groups.isPublishingMods || groups.isMoving
 
   async function applyProfile(profile: LocalProfile): Promise<void> {
     isBackgroundSyncOn = profile.settings.isAutoSyncEnabled
@@ -265,10 +279,13 @@ function startApp(): void {
     }
     knownGroups = profile.groups
     if (!isWindowStarted) return
-    const credentials = await loginFlow.loadCredentials()
+    const group = findActiveGroup(profile)
+    const credentials = group && (await accounts.loadCredentialsFor(group))
     if (profile !== await profiles.load()) return
     groups.applyProfile(profile, credentials)
-    sessions.attach(membershipOf(profile, credentials))
+    // A session would take the group's lock while the move holds it, both being this account's.
+    const isClosed = groups.isMoving || group?.awaitsAccess
+    sessions.attach(isClosed ? undefined : membershipOf(profile, credentials))
     events.send(IpcChannel.profile, profile)
   }
 
@@ -282,6 +299,8 @@ function startApp(): void {
     }),
     profiles,
     loginFlow,
+    googleLogin,
+    accounts,
     groups,
     sessions,
     autoUpdate,
@@ -307,10 +326,11 @@ function startApp(): void {
     guardClose(window, {
       isHosting: () => sessions.isHostingLocally,
       // A friend's game may be coming through the app, so closing the window only hides it then too.
-      isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame,
+      isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame || groups.isMoving,
       keepsRunningInBackground: () => isBackgroundSyncOn,
       stop: async () => {
         await restoreServerList().catch((error: unknown) => console.warn('Lista do Multijogador não restaurada', error))
+        await groups.cancelGroupMove()
         await sessions.shutdown()
       },
       // Not through `events`, which would replay it on a reload.
@@ -326,13 +346,17 @@ function startApp(): void {
     watchConnectivity(() => sessions.wakeSync())
     await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
     autoUpdate.start()
+    const isGroupReachable = async (): Promise<boolean> => {
+      const profile = await profiles.load()
+      return accountOf(profile, findActiveGroup(profile)) !== undefined
+    }
     const refreshSettings = async (): Promise<void> => {
       await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
-      if (!(await profiles.load()).account) return
+      if (!(await isGroupReachable())) return
       await groups.separateSwallowedMods().catch((error) => console.warn('Mods adicionados não separados do pack', error))
     }
     const sendPendingMods = async (): Promise<void> => {
-      if (!(await profiles.load()).account) return
+      if (!(await isGroupReachable())) return
       if (await groups.sendPendingMods()) sessions.wakeSync()
     }
     setInterval(() => void sendPendingMods().catch((error: unknown) => console.warn('Mods pendentes não enviados', error)), PENDING_MODS_RETRY_MS)
@@ -345,7 +369,7 @@ function startApp(): void {
   let isCleaning = false
   let cleanedAt = 0
   const isBusyForCleanup = (): boolean =>
-    sessions.isActive || sessions.isCarryingGame || sessions.isJoinedThroughApp || groups.isJoining || groups.isPublishingMods || isAnsweringScreen()
+    sessions.isActive || sessions.isCarryingGame || sessions.isJoinedThroughApp || isChangingGroup() || isAnsweringScreen()
 
   /** What the app made and no longer needs goes, in the background and only while nothing is going on. */
   async function cleanWhenIdle(): Promise<void> {
@@ -354,8 +378,7 @@ function startApp(): void {
     try {
       if (await isAnyGameRunning()) return
       const profile = await profiles.load()
-      const credentials = await loginFlow.loadCredentials()
-      const needs = credentials ? await readRuntimeNeeds(profile.groups, credentials, AbortSignal.timeout(CLEANUP_READ_TIMEOUT_MS)) : undefined
+      const needs = await readRuntimeNeeds(profile.groups, (group) => accounts.loadCredentialsFor(group), AbortSignal.timeout(CLEANUP_READ_TIMEOUT_MS))
       const owned = await Promise.all(
         profile.groups.map(async (group) => {
           const serverDir = getServerDir(group)
@@ -400,7 +423,7 @@ function startApp(): void {
   /** Windows sign-in: no window, tray or LAN beacon; one pass over every group, then the process exits. */
   async function syncAtLoginThenQuit(): Promise<void> {
     const abort = new AbortController()
-    const done = syncAllGroupsOnce({ profiles, loginFlow, worldLocation }, abort.signal).catch((error: unknown) => {
+    const done = syncAllGroupsOnce({ profiles, accounts, worldLocation }, abort.signal).catch((error: unknown) => {
       if (!abort.signal.aborted) console.warn('Sincronização no login interrompida', error)
     })
     loginSync = { abort, done }

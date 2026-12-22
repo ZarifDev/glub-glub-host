@@ -27,3 +27,20 @@ describe('invite code', () => {
     expect(() => decodeInvite(encodeInvite({ ...group, name: ' ' }))).toThrow('Convite sem repositório')
   })
 })
+
+describe('invite code of a group named to escape its folder', () => {
+  it.each(['..', 'a/../../b', 'a\\b', 'c:'])('refuses %s', (name) => {
+    expect(() => decodeInvite(encodeInvite({ ...group, name }))).toThrow('inválido')
+    expect(() => decodeInvite(encodeInvite({ ...group, owner: name }))).toThrow('inválido')
+  })
+})
+
+describe('invite code of a Google Drive group', () => {
+  it('carries the folder under a prefix that older versions refuse', () => {
+    const driveGroup = { ...group, owner: 'ana@x.com', driveFolderId: 'pasta_1-A' }
+    const code = encodeInvite(driveGroup)
+    expect(code.startsWith('ggh2.')).toBe(false)
+    expect(decodeInvite(code)).toEqual(driveGroup)
+    expect(() => decodeInvite(encodeInvite({ ...driveGroup, driveFolderId: '../x' }))).toThrow('inválido')
+  })
+})

@@ -15,6 +15,8 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 |---|---|
 | Grupo | 1 grupo = 1 mundo = 1 repositório GitHub **sempre privado** |
 | Login | OAuth Device Flow, conta de cada um; token cifrado com `safeStorage` |
+| Google Drive | Alternativa ao GitHub, oferecida só com o client ID em `shared/google-oauth-app.ts` (vazio por padrão). O grupo é uma pasta compartilhada; trava, versão atual do mundo e perfis ficam em três documentos do Google, porque só a Docs API recusa a gravação de quem leu antes de outro gravar (`requiredRevisionId`). Os arquivos são gravados uma vez, com identificador próprio, e a versão nova só vale quando o documento passa a apontar para ela. O escopo é `drive` inteiro: com `drive.file` um amigo não lê o que o outro enviou. Sobras vão para a lixeira depois de um dia; ao tirar um membro, o que ele enviou é copiado antes para o dono. Tudo passa pelo contrato `main/group-storage` |
+| Mudar de lugar | "Guardar em", só para o dono, copia mundo, backups e mods para um lugar novo com a trava na mão, lê tudo de volta e só então troca a trava antiga por uma que nunca vence e diz para onde o grupo foi (`movedTo`). Versões antigas veem alguém hospedando e não gravam mais; as novas seguem sozinhas e pedem entrada ao dono. O lugar antigo fica como estava; operadores são escolhidos de novo (`main/group/move-group.ts`, `copy-group.ts`) |
 | Membros | Entrada por código de convite (`ggh2.`, leva repositório, rede e senha do Radmin) ou pela lista de grupos vistos na rede; o dono aceita o pedido. O dono também adiciona pelo login do GitHub. Operadores (`operators` nas configurações) mudam mods, versão e mundo |
 | Interface | Primeiro acesso: boas-vindas (EULA), GitHub, nick e, se faltarem, Radmin e pasta do Minecraft. Depois, barra lateral com um item por grupo e os botões "Criar" e "Entrar"; o grupo abre as telas Servidor, Mundo, Mods e Membros; Ajustes pelo avatar |
 | Branch `main` | `world/` + arquivos do servidor + `glub-glub-host.json` (versão, rede, `online-mode`). Um commit sem pai a cada envio, sem histórico |
@@ -99,6 +101,7 @@ O app confere a versão e os arquivos de cliente que o instalador do Forge ident
 
 ## Nunca testado na prática
 
+- Google Drive: login, trava, envio e mudança de lugar só rodaram contra um Google simulado.
 - Radmin entre 2 PCs em redes diferentes com esta versão.
 - Presença online dos membros.
 - Perfil criado pelo app aberto no CurseForge.

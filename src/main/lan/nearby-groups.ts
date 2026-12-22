@@ -1,8 +1,8 @@
-import type { GroupActivity, NearbyGroup, WorldRepo } from '../../shared/contract'
+import type { GroupActivity, NearbyGroup, StoredRepo, WorldRepo } from '../../shared/contract'
 import type { HostedActivity } from '../../shared/session-phases'
 
 export interface AnnouncedGroup {
-  repo: WorldRepo
+  repo: StoredRepo
   radminNetwork: string
   playerName: string
   isOwner: boolean

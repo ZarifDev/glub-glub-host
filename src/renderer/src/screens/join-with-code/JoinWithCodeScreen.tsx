@@ -1,5 +1,7 @@
 import { faPaste } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
+import type { StorageKind } from '../../../../shared/contract'
+import { isDriveInvite } from '../../../../shared/storage-account'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
@@ -8,18 +10,26 @@ import { Screen } from '../../components/screen/Screen'
 import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
 import { useAsyncAction } from '../../hooks/use-async-action'
 
-export function JoinWithCodeScreen({ onBack }: { onBack: () => void }) {
+interface JoinWithCodeScreenProps {
+  hasAccountFor: (kind: StorageKind) => boolean
+  onBack: () => void
+}
+
+export function JoinWithCodeScreen({ hasAccountFor, onBack }: JoinWithCodeScreenProps) {
   const [inviteCode, setInviteCode] = useState('')
   const { isBusy, errorMessage, run } = useAsyncAction()
   const hasCode = inviteCode.trim() !== ''
 
-  const join = (code: string) => run(() => hostApi.requestJoinWithCode(code))
+  const requestJoin = async (code: string) => {
+    if (hasAccountFor(isDriveInvite(code) ? 'google-drive' : 'github')) await hostApi.requestJoinWithCode(code)
+  }
+  const join = (code: string) => run(() => requestJoin(code))
   const pasteAndJoin = () =>
     run(async () => {
       const pasted = (await hostApi.readClipboard()).trim()
       if (pasted === '') throw new Error('Nada para colar')
       setInviteCode(pasted)
-      await hostApi.requestJoinWithCode(pasted)
+      await requestJoin(pasted)
     })
 
   return (

@@ -1,32 +1,19 @@
 import { rm, stat } from 'node:fs/promises'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { LastUpload } from '../../shared/contract'
-import type { GitHubClient } from '../github/client'
-import { downloadSnapshot, type SnapshotFiles } from '../github/snapshot-download'
-import {
-  createBranch,
-  createOrphanCommit,
-  createTree,
-  downloadBlob,
-  moveBranch,
-  readBranchHead,
-  readCommitAuthor,
-  readCommitTree,
-  type RemoteBlob,
-  type TreeChange
-} from '../github/git-data'
-import { LOCK_BRANCH, WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
+import { assertHead, BranchMovedError, type FileChange, type GroupStorage, type StoredBlob } from '../group-storage/group-storage'
+import { WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
 import { runConcurrently } from '../storage/run-concurrently'
 import { writeFileAtomic } from '../storage/stored-file'
 import { moveSingleplayerPlayer } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
 import { isWorldOpen } from '../world/world-lock'
 import { bringWorldHome } from '../session/lan/lan-world-place'
+import { openBlobReader, type StoredVersion } from './blob-reader'
 import { saveConflictCopy } from './conflict-copy'
 import { HashCache } from './hash-cache'
 import type { LocalFiles } from './local-files'
 import { stageFiles } from './staging'
-import { totalSize, trackProgress, type SyncListener } from './transfer-progress'
+import { trackProgress, type SyncListener } from './transfer-progress'
 import { findPushCandidates, uploadChangedFiles, type UploadRequest } from './upload-files'
 import { isIgnoredPath, syncPathsFor, type SyncPaths } from './sync-paths'
 import { decideSync, type SyncFacts } from './sync-decision'
@@ -39,24 +26,13 @@ import { isWorldPath, listLayoutFiles, localPathOf, type WorldLayout } from './w
 const BYTES_PER_MEGABYTE = 1024 * 1024
 // GitHub refuses blobs above 100 MB.
 const MAX_FILE_MEGABYTES = 100
-// Below this the per-file requests cost less than building the archive; above the size cap the archive carries too much.
-const MIN_SNAPSHOT_FILES = 24
-const MAX_SNAPSHOT_BYTES = 300 * BYTES_PER_MEGABYTE
-// GitHub can answer reads with the previous head for a moment after a write.
-const STALE_HEAD_REREADS = 3
-const STALE_HEAD_REREAD_DELAY_MS = 1_000
-const WORLD_CHANGED_MESSAGE = 'O mundo mudou no GitHub'
 const WORLD_MISSING_MESSAGE = 'Mundo não encontrado na pasta do Minecraft'
 const LEVEL_PATH = `${WORLD_FOLDER}/${LEVEL_FILE}`
 const FINAL_COMMIT_TITLE = 'Mundo salvo'
 
 const fileTooLargeMessage = (path: string): string => `${path} passa de ${MAX_FILE_MEGABYTES} MB`
 
-export class WorldChangedError extends Error {
-  constructor() {
-    super(WORLD_CHANGED_MESSAGE)
-  }
-}
+export { BranchMovedError as WorldChangedError }
 
 /** A game is writing the world: it is sent once closed. */
 const WORLD_STILL_OPEN_MESSAGE = 'Feche o mundo no Minecraft'
@@ -75,13 +51,7 @@ export class WorldMissingError extends Error {
 }
 
 /** Retrying never helps: the remote moved on, or there is no local world to send. */
-export const isUnsendableWorld = (error: unknown): boolean => error instanceof WorldChangedError || error instanceof WorldMissingError
-
-interface RemoteWorld {
-  head?: string
-  treeSha?: string
-  blobs: Map<string, RemoteBlob>
-}
+export const isUnsendableWorld = (error: unknown): boolean => error instanceof BranchMovedError || error instanceof WorldMissingError
 
 export type { SyncListener }
 
@@ -96,43 +66,29 @@ function assertUploadable(files: LocalFiles): void {
   }
 }
 
-async function readWorldAt(client: GitHubClient, head: string | undefined, signal: AbortSignal): Promise<RemoteWorld> {
-  if (!head) return { blobs: new Map() }
-  const tree = await readCommitTree(client, head, signal)
-  return { head, treeSha: tree.treeSha, blobs: tree.blobs }
+async function readWorldAt(storage: GroupStorage, commit: string | undefined, signal: AbortSignal): Promise<StoredVersion> {
+  if (!commit) return { blobs: new Map() }
+  return { commit, blobs: (await storage.readSnapshot(commit, signal)).blobs }
 }
 
-const readRemoteWorld = async (client: GitHubClient, signal: AbortSignal): Promise<RemoteWorld> =>
-  readWorldAt(client, await readBranchHead(client, WORLD_BRANCH, signal), signal)
-
-async function assertWorldHead(client: GitHubClient, baseCommit: string | undefined, signal: AbortSignal): Promise<void> {
-  for (let reread = 0; (await readBranchHead(client, WORLD_BRANCH, signal)) !== baseCommit; reread++) {
-    if (reread === STALE_HEAD_REREADS) throw new WorldChangedError()
-    await delay(STALE_HEAD_REREAD_DELAY_MS, undefined, { signal })
-  }
-}
+const readRemoteWorld = async (storage: GroupStorage, signal: AbortSignal): Promise<StoredVersion> =>
+  readWorldAt(storage, await storage.readHead(WORLD_BRANCH, signal), signal)
 
 /** Checks the head before reading the tree, so a moved branch never costs a tree read. */
-async function readExpectedWorld(client: GitHubClient, baseCommit: string | undefined, signal: AbortSignal): Promise<RemoteWorld> {
-  await assertWorldHead(client, baseCommit, signal)
-  return readWorldAt(client, baseCommit, signal)
+async function readExpectedWorld(storage: GroupStorage, baseCommit: string | undefined, signal: AbortSignal): Promise<StoredVersion> {
+  await assertHead(storage, WORLD_BRANCH, baseCommit, signal)
+  return readWorldAt(storage, baseCommit, signal)
 }
 
 /** Replaces the world branch with `files` in one parentless commit, only if nobody moved it from `baseCommit`. */
 export async function pushFiles(request: PushRequest): Promise<string | undefined> {
-  const { client, baseCommit, signal } = request
+  const { storage, baseCommit, signal } = request
   assertUploadable(request.files)
-  const remote = await readExpectedWorld(client, baseCommit, signal)
-  const anchorCommit = baseCommit ?? (await readBranchHead(client, LOCK_BRANCH, signal))
-  const uploaded = await uploadChangedFiles(request, remote.blobs, anchorCommit)
-  const removed = findRemoved(request.files, remote.blobs).map((path): TreeChange => ({ path, sha: null }))
+  const remote = await readExpectedWorld(storage, baseCommit, signal)
+  const uploaded = await uploadChangedFiles(request, remote.blobs, baseCommit)
+  const removed = findRemoved(request.files, remote.blobs).map((path): FileChange => ({ path, blob: null }))
   if (uploaded.length === 0 && removed.length === 0) return baseCommit
-  const treeSha = await createTree(client, [...removed, ...uploaded], remote.treeSha, signal)
-  const commitSha = await createOrphanCommit(client, treeSha, request.message, signal)
-  await assertWorldHead(client, baseCommit, signal)
-  if (baseCommit === undefined) await createBranch(client, WORLD_BRANCH, commitSha, signal)
-  else await moveBranch(client, WORLD_BRANCH, commitSha, signal)
-  return commitSha
+  return storage.commit({ branch: WORLD_BRANCH, baseCommit, changes: [...removed, ...uploaded], message: request.message, signal })
 }
 
 type PathScope = (repoPath: string) => boolean
@@ -145,7 +101,7 @@ async function assertClosed(worldDir: string): Promise<void> {
 }
 
 /** The world files differ from the last synced state; settings commits only touch files outside it. */
-function isWorldChanged(remote: Map<string, RemoteBlob>, synced: Map<string, { sha: string }>): boolean {
+function isWorldChanged(remote: Map<string, StoredBlob>, synced: Map<string, { sha: string }>): boolean {
   const worldOf = <File>(files: Map<string, File>): Map<string, File> =>
     new Map([...files].filter(([path]) => isWorldPath(path) && !isIgnoredPath(path)))
   const remoteWorld = worldOf(remote)
@@ -153,30 +109,17 @@ function isWorldChanged(remote: Map<string, RemoteBlob>, synced: Map<string, { s
   return findChanged(remoteWorld, syncedWorld).length > 0 || findRemoved(remoteWorld, syncedWorld).length > 0
 }
 
-/** Many changed files come faster as one archive; if the archive fails, each file is still fetched on its own. */
-async function openSnapshotFor(client: GitHubClient, remote: RemoteWorld, changedCount: number, signal: AbortSignal): Promise<SnapshotFiles | undefined> {
-  const treeBytes = totalSize([...remote.blobs.values()])
-  if (!remote.head || changedCount < MIN_SNAPSHOT_FILES || treeBytes > MAX_SNAPSHOT_BYTES) return undefined
-  try {
-    return await downloadSnapshot(client, remote.head, signal)
-  } catch (error) {
-    signal.throwIfAborted()
-    console.warn('Arquivo único do mundo não baixado, baixando arquivo por arquivo', error)
-    return undefined
-  }
-}
-
 async function pullFiles(
-  client: GitHubClient,
+  storage: GroupStorage,
   layout: WorldLayout,
   cache: HashCache,
   listener: SyncListener,
   signal: AbortSignal,
   isInScope: PathScope = EVERY_PATH
 ): Promise<string | undefined> {
-  const remote = await readRemoteWorld(client, signal)
+  const remote = await readRemoteWorld(storage, signal)
   // A different host may have sent a world since the settings-only inspection.
-  if (isInScope === SERVER_FILES_ONLY && isWorldChanged(remote.blobs, cache.syncedShas())) throw new WorldChangedError()
+  if (isInScope === SERVER_FILES_ONLY && isWorldChanged(remote.blobs, cache.syncedShas())) throw new BranchMovedError()
   const remoteBlobs = new Map([...remote.blobs].filter(([path]) => !isIgnoredPath(path) && isInScope(path)))
   const local = new Map([...(await listLayoutFiles(layout))].filter(([path]) => isInScope(path)))
   const localShas = new Map<string, { sha: string }>()
@@ -188,14 +131,14 @@ async function pullFiles(
     changed.reduce((sum, path) => sum + remoteBlobs.get(path)!.size, 0),
     listener.onProgress
   )
-  const snapshot = await openSnapshotFor(client, remote, changed.length, signal)
+  const reader = await openBlobReader(storage, remote, changed.length, signal)
   try {
     await runConcurrently(
       changed,
       async (path, taskSignal) => {
         const blob = remoteBlobs.get(path)!
         const target = localPathOf(layout, path)
-        const content = (await snapshot?.read(path, blob.sha)) ?? (await downloadBlob(client, blob.sha, taskSignal))
+        const content = await reader.read(path, blob, taskSignal)
         taskSignal.throwIfAborted()
         if (isWorldPath(path)) await assertClosed(layout.worldDir)
         await writeFileAtomic(target, content)
@@ -205,7 +148,7 @@ async function pullFiles(
       signal
     )
   } finally {
-    await snapshot?.dispose()
+    await reader.dispose()
   }
   signal.throwIfAborted()
   await assertClosed(layout.worldDir)
@@ -214,11 +157,11 @@ async function pullFiles(
     await rm(localPathOf(layout, path), { force: true })
   }, signal)
   cache.retainWhere((path) => remoteBlobs.has(path) || !isInScope(path))
-  return remote.head
+  return remote.commit
 }
 
 export interface WorldSyncDeps {
-  client: GitHubClient
+  storage: GroupStorage
   serverDir: string
   playerName: string
   listener: SyncListener
@@ -250,16 +193,16 @@ export class WorldSync {
 
   /** Reads the remote tree only when the branch moved or there is no local world, so a quiet check costs one 304. */
   async inspect(signal: AbortSignal): Promise<WorldInspection> {
-    const { client } = this.deps
+    const { storage } = this.deps
     // A world lent to a game by a session cut short comes home before anything reads or replaces it.
     await bringWorldHome(await this.deps.resolveWorldDir())
     await this.assertWorldClosed()
     await this.repairDamaged(signal)
     const state = await this.readState()
-    const [head, local] = await Promise.all([readBranchHead(client, WORLD_BRANCH, signal), listLayoutFiles(await this.layout())])
+    const [head, local] = await Promise.all([storage.readHead(WORLD_BRANCH, signal), listLayoutFiles(await this.layout())])
     const hasLocalWorld = local.has(LEVEL_PATH)
     const isRemoteMoved = head !== state.baseCommit
-    const remote = isRemoteMoved || !hasLocalWorld ? await readWorldAt(client, head, signal) : undefined
+    const remote = isRemoteMoved || !hasLocalWorld ? await readWorldAt(storage, head, signal) : undefined
     const cache = await this.loadCache()
     const facts: SyncFacts = {
       hasLocalWorld,
@@ -289,7 +232,7 @@ export class WorldSync {
     await this.assertWorldClosed()
     if (await this.hasLocalChanges()) await this.backup(signal)
     const cache = (await this.loadCache()).fork()
-    const head = await pullFiles(this.deps.client, await this.layout(), cache, this.deps.listener, signal)
+    const head = await pullFiles(this.deps.storage, await this.layout(), cache, this.deps.listener, signal)
     await cache.save(this.paths.hashCache)
     await this.saveState({ baseCommit: head, hasUnsentChanges: false })
     this.cache = cache
@@ -301,7 +244,7 @@ export class WorldSync {
     const unrepaired = await repairFromPrevious(await listLayoutFiles(layout), (path) => localPathOf(layout, path))
     if (unrepaired.size === 0) return
     const cache = (await this.loadCache()).fork()
-    await pullFiles(this.deps.client, layout, cache, this.deps.listener, signal, (path) => unrepaired.has(path))
+    await pullFiles(this.deps.storage, layout, cache, this.deps.listener, signal, (path) => unrepaired.has(path))
   }
 
   /** Answers whether the world was already owed, from before this server. */
@@ -341,7 +284,7 @@ export class WorldSync {
 
   /** Copied aside before being checked again, so a world opened meanwhile never goes up half written. */
   private async stageChanged(live: LocalFiles, state: SyncState, signal: AbortSignal): Promise<LocalFiles> {
-    const remote = await readExpectedWorld(this.deps.client, state.baseCommit, signal)
+    const remote = await readExpectedWorld(this.deps.storage, state.baseCommit, signal)
     return stageFiles(findPushCandidates(live, await this.loadCache(), remote.blobs), this.paths.staging, signal)
   }
 
@@ -394,7 +337,7 @@ export class WorldSync {
   private async pullServerFiles(signal: AbortSignal): Promise<void> {
     const state = await this.readState()
     const cache = (await this.loadCache()).fork()
-    const head = await pullFiles(this.deps.client, await this.layout(), cache, this.deps.listener, signal, SERVER_FILES_ONLY)
+    const head = await pullFiles(this.deps.storage, await this.layout(), cache, this.deps.listener, signal, SERVER_FILES_ONLY)
     await cache.save(this.paths.hashCache)
     await this.saveState({ ...state, baseCommit: head })
     this.cache = cache
@@ -403,7 +346,7 @@ export class WorldSync {
   private async describeUpload(head: string | undefined, signal: AbortSignal): Promise<LastUpload | undefined> {
     if (!head) return undefined
     if (this.lastUpload?.commit !== head) {
-      const author = await readCommitAuthor(this.deps.client, head, signal)
+      const author = await this.deps.storage.readAuthor(head, signal)
       this.lastUpload = { commit: head, upload: { at: author.date, by: author.name } }
     }
     return this.lastUpload.upload
@@ -416,9 +359,9 @@ export class WorldSync {
       throw new WorldMissingError()
     }
     const cache = (await this.loadCache()).fork()
-    const { client, listener, playerName } = this.deps
+    const { storage, listener, playerName } = this.deps
     const message = `${title} por ${playerName}`
-    const commit = await pushFiles({ client, files, cache, baseCommit: state.baseCommit, message, listener, signal })
+    const commit = await pushFiles({ storage, files, cache, baseCommit: state.baseCommit, message, listener, signal })
     cache.retainWhere((path) => files.has(path))
     await cache.save(this.paths.hashCache)
     this.cache = cache

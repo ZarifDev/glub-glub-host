@@ -5,7 +5,7 @@ import { RecoveryRow } from '../recovery-row/RecoveryRow'
 const PROBLEM_TITLES: Record<CheckId, string> = {
   radmin: 'Radmin desligado',
   minecraft: 'Pasta do Minecraft não encontrada',
-  internet: 'Sem conexão com o GitHub'
+  internet: 'Sem internet'
 }
 
 export function describeCheckProblem(check: CheckItem): string {

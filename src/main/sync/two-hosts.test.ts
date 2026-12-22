@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GitHubClient } from '../github/client'
+import { GitHubStorage } from '../github/github-storage'
 import { gitBlobSha } from '../github/git-blob-sha'
 import { WorldSync } from './world-sync'
 import { syncPathsFor } from './sync-paths'
@@ -64,7 +64,7 @@ afterEach(async () => {
 function setUpPc(name: string) {
   const worldDir = join(root, name, 'saves', 'mundo')
   const sync = new WorldSync({
-    client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, { token: 't', onUnauthorized: () => undefined }),
+    storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, { token: 't', onUnauthorized: () => undefined }),
     serverDir: join(root, name, 'servidor'),
     playerName: name,
     listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },
