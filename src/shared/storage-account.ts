@@ -13,4 +13,3 @@ export const accountOf = (profile: Pick<LocalProfile, 'account' | 'driveAccount'
   group ? accountOfKind(profile, storageKindOf(group)) : (profile.account ?? profile.driveAccount)
 
 export const isDriveInvite = (inviteCode: string): boolean => inviteCode.trim().startsWith(DRIVE_INVITE_PREFIX)
-
