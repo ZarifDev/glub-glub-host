@@ -1,0 +1,45 @@
+import type { PendingInvite, WorldRepo } from '../../shared/contract'
+import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/group-access'
+import { addMember, claimAccess, listInvites, listMembers, reinvite, removeMember } from '../group/collaborators'
+import { GitHubClient, type GitHubCredentials } from './client'
+import { fetchRepoSummary, type RepoResponse } from './repo-summary'
+
+export class GitHubAccess implements GroupAccess {
+  constructor(
+    private readonly repo: WorldRepo,
+    private readonly credentials: GitHubCredentials
+  ) {}
+
+  describe(): Promise<GroupSummary | undefined> {
+    return fetchRepoSummary(GitHubClient.forRepo(this.repo, this.credentials))
+  }
+
+  claim(): Promise<GroupSummary | undefined> {
+    return claimAccess(this.repo, this.credentials)
+  }
+
+  async rename(name: string): Promise<WorldRepo> {
+    const renamed = await GitHubClient.forRepo(this.repo, this.credentials).requestJson<RepoResponse>('PATCH', '', { body: { name } })
+    return { owner: renamed.owner.login, name: renamed.name }
+  }
+
+  listMembers(): Promise<MemberSummary[]> {
+    return listMembers(this.repo, this.credentials)
+  }
+
+  addMember(login: string): Promise<void> {
+    return addMember(this.repo, this.credentials, login)
+  }
+
+  removeMember(login: string): Promise<void> {
+    return removeMember(this.repo, this.credentials, login)
+  }
+
+  listInvites(): Promise<PendingInvite[]> {
+    return listInvites(this.repo, this.credentials)
+  }
+
+  reinvite(login: string): Promise<void> {
+    return reinvite(this.repo, this.credentials, login)
+  }
+}

@@ -1,3 +1,4 @@
+import type { SnapshotAuthor, StoredBlob } from '../group-storage/group-storage'
 import { GitHubClient, hasStatus, isAmbiguousFailure } from './client'
 import { HttpStatus } from './http-status'
 
@@ -5,14 +6,9 @@ const BLOB_MODE = '100644'
 const HEADS_REF_PREFIX = 'refs/heads/'
 const TOO_LARGE_MESSAGE = 'Repositório grande demais para sincronizar'
 
-export interface RemoteBlob {
-  sha: string
-  size: number
-}
-
 export interface CommitTree {
   treeSha: string
-  blobs: Map<string, RemoteBlob>
+  blobs: Map<string, StoredBlob>
 }
 
 export interface TreeChange {
@@ -40,7 +36,7 @@ export async function readBranchHead(client: GitHubClient, branch: string, signa
 export async function readCommitTree(client: GitHubClient, commitSha: string, signal: AbortSignal): Promise<CommitTree> {
   const tree = await client.requestJson<TreeResponse>('GET', `/git/trees/${commitSha}?recursive=1`, { signal })
   if (tree.truncated) throw new Error(TOO_LARGE_MESSAGE)
-  const blobs = new Map<string, RemoteBlob>()
+  const blobs = new Map<string, StoredBlob>()
   for (const entry of tree.tree) {
     if (entry.type === 'blob') blobs.set(entry.path, { sha: entry.sha, size: entry.size ?? 0 })
   }
@@ -51,7 +47,7 @@ interface CommitResponse {
   author: { name: string; date: string }
 }
 
-export async function readCommitAuthor(client: GitHubClient, commitSha: string, signal: AbortSignal): Promise<{ name: string; date: string }> {
+export async function readCommitAuthor(client: GitHubClient, commitSha: string, signal: AbortSignal): Promise<SnapshotAuthor> {
   return (await client.requestJson<CommitResponse>('GET', `/git/commits/${commitSha}`, { signal })).author
 }
 

@@ -1,6 +1,7 @@
-import type { GroupMember, PendingInvite, WorldRepo } from '../../shared/contract'
+import type { PendingInvite, WorldRepo } from '../../shared/contract'
 import { isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, hasStatus, type GitHubCredentials } from '../github/client'
+import type { MemberSummary } from '../group-storage/group-access'
 import { HttpStatus } from '../github/http-status'
 import { fetchRepoSummary, type RepoSummary } from '../github/repo-summary'
 
@@ -25,8 +26,6 @@ interface SentInvitation {
   created_at: string
   expired?: boolean
 }
-
-export type MemberSummary = Omit<GroupMember, 'isOnline' | 'playerName' | 'isOperator'>
 
 export async function listMembers(repo: WorldRepo, credentials: GitHubCredentials): Promise<MemberSummary[]> {
   const client = GitHubClient.forRepo(repo, credentials)

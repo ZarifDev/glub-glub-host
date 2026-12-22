@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HostLock } from '../../shared/contract'
-import { GitHubClient } from '../github/client'
+import { GitHubStorage } from '../github/github-storage'
 import { HostLease, isLockHeld, LOCK_STALE_AFTER_MS, UNSENT_WORLD_GRACE_MS } from './host-lease'
 
 const githubNow = new Date('2026-01-01T12:00:00Z')
@@ -37,7 +37,7 @@ describe('HostLease', () => {
     const request = vi.fn(async () => new Response(JSON.stringify({ sha: 'abc', content })))
     vi.stubGlobal('fetch', request)
     const lease = new HostLease({
-      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
       login: 'bia',
       isServing: async () => false
     })
@@ -54,7 +54,7 @@ describe('HostLease', () => {
       vi.fn(async () => new Response(JSON.stringify({ sha: 'abc', content }), { headers: { date: githubNow.toUTCString() } }))
     )
     const lease = new HostLease({
-      client: GitHubClient.forRepo({ owner: 'amigos', name: 'mundo' }, credentials),
+      storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
       login: 'bia',
       isServing: async () => false
     })

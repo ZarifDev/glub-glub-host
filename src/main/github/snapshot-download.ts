@@ -2,17 +2,12 @@ import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { makeWorkFolder } from '../storage/work-folder'
 import { unzipInto } from '../mods/pack-archive'
+import type { SnapshotFiles } from '../group-storage/group-storage'
 import type { GitHubClient } from './client'
 import { gitBlobSha } from './git-blob-sha'
 
 const ARCHIVE_FILE = 'snapshot.tar.gz'
 const EXTRACTED_FOLDER = 'files'
-
-export interface SnapshotFiles {
-  /** The file's bytes, only when they are exactly the blob asked for; undefined otherwise. */
-  read(repoPath: string, blobSha: string): Promise<Buffer | undefined>
-  dispose(): Promise<void>
-}
 
 /**
  * One request for the whole commit instead of one per file. A file the archive lacks or holds differently is

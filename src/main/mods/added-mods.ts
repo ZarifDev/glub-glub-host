@@ -1,9 +1,8 @@
 import { rm, stat } from 'node:fs/promises'
 import { makeWorkFolder } from '../storage/work-folder'
 import { basename, dirname, join } from 'node:path'
-import type { ModFile, ModLoader, ModPack, WorldRepo } from '../../shared/contract'
-import type { GitHubCredentials } from '../github/client'
-import { openReleaseStore } from '../github/release-assets'
+import type { ModFile, ModLoader, ModPack, StoredRepo } from '../../shared/contract'
+import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { downloadVerified, hashFile } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { readFileIfExists } from '../storage/stored-file'
@@ -12,7 +11,6 @@ import { createLocalModFinder, listLauncherModFolders, type FindLocalMod } from 
 import { readModJar, type ModJar } from './mod-jar'
 import { latestLoaderVersion } from './mod-loader'
 import { findModSources, findNewerFiles, findRequiredFiles, type ModrinthFile } from './modrinth'
-import { MODS_RELEASE_TAG } from './publish-mods'
 import { jarEntryReader, METADATA_ENTRIES } from './server-mods'
 import { isInVersionRange } from './version-range'
 
@@ -24,8 +22,8 @@ const NAME_PREFIX_LENGTH = 8
 
 export interface ModGroup {
   signal?: AbortSignal
-  repo: WorldRepo
-  credentials: GitHubCredentials
+  repo: StoredRepo
+  credentials: StorageCredentials
   installedModsDir: string
   minecraftVersion: string
 }
@@ -88,13 +86,13 @@ async function readListed(group: ModGroup, loader: ModLoader, files: ModFile[], 
   return listed
 }
 
-/** A Modrinth address when it has the file, else the group's own release. */
+/** A Modrinth address when it has the file, else the group's own storage. */
 async function publishJar(group: ModGroup, path: string): Promise<ModFile> {
   const sha1 = (await hashFile(path, 'sha1'))!
   const file = { name: basename(path), sha1, size: (await stat(path)).size, isAdded: true }
   const known = (await findModSources([sha1], group.signal)).get(sha1)
   if (known) return { ...file, ...known }
-  const store = await openReleaseStore(group.repo, group.credentials, MODS_RELEASE_TAG, group.signal)
+  const store = await openGroupStorage(group.repo, group.credentials).openAssetStore(group.signal)
   const url = await store.put(`${sha1}.jar`, async () => (await readFileIfExists(path))!)
   return { ...file, url, isClientOnly: false }
 }

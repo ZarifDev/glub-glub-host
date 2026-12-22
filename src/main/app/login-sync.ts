@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Group, LocalProfile } from '../../shared/contract'
 import type { LoginFlow } from '../account/login-flow'
 import type { ProfileStore } from '../account/profile-store'
-import { GitHubClient, type GitHubCredentials } from '../github/client'
+import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { createGroupLease } from '../session/host-lease'
 import { runSyncPass } from '../session/sync-pass'
 import { retryDelay } from '../sync/retry-backoff'
@@ -24,17 +24,17 @@ export interface LoginSyncDeps {
 
 interface Account {
   login: string
-  credentials: GitHubCredentials
+  credentials: StorageCredentials
   profile: LocalProfile
 }
 
 const NO_PROGRESS = { onProgress: () => undefined, onRateLimitWait: () => undefined }
 
 function passOnce(group: Group, account: Account, deps: LoginSyncDeps, signal: AbortSignal): Promise<unknown> {
-  const client = GitHubClient.forRepo(group, account.credentials)
+  const storage = openGroupStorage(group, account.credentials)
   const resolveWorldDir = () => deps.worldLocation.resolveWorldDir(group)
   const worldSync = new WorldSync({
-    client,
+    storage,
     serverDir: getServerDir(group),
     playerName: account.profile.playerName,
     listener: NO_PROGRESS,
@@ -45,7 +45,7 @@ function passOnce(group: Group, account: Account, deps: LoginSyncDeps, signal: A
   return runSyncPass(
     {
       worldSync,
-      lease: createGroupLease(client, account.login),
+      lease: createGroupLease(storage, account.login),
       playerName: account.profile.playerName,
       isWorldOpen: async () => isWorldOpen(await resolveWorldDir()),
       onAction: () => undefined

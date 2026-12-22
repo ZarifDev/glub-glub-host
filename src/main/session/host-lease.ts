@@ -1,8 +1,7 @@
 import type { HostLock } from '../../shared/contract'
 import { RecoverableError } from '../../shared/describe-error'
 import { isUploadLock } from '../../shared/host-lock'
-import { isAmbiguousFailure, type GitHubClient } from '../github/client'
-import { deleteRepoFile, isWriteConflict, readRepoFile, writeRepoFile } from '../github/repo-file'
+import type { GroupStorage } from '../group-storage/group-storage'
 import { LOCK_BRANCH, LOCK_FILE } from '../group/repo-layout'
 import { SerialQueue } from '../storage/serial-queue'
 import { MINECRAFT_PORT } from './minecraft/server-files'
@@ -57,23 +56,23 @@ function parseLock(content: Buffer): HostLock | undefined {
 
 const encodeLock = (lock: HostLock): Buffer => Buffer.from(JSON.stringify(lock, null, 2))
 
-export async function readLock(client: GitHubClient, signal?: AbortSignal): Promise<StoredLock | undefined> {
-  const file = await readRepoFile(client, LOCK_LOCATION, signal)
+export async function readLock(storage: GroupStorage, signal?: AbortSignal): Promise<StoredLock | undefined> {
+  const file = await storage.readFile(LOCK_LOCATION, signal)
   return file && { lock: parseLock(file.content), sha: file.sha }
 }
 
 /** Group changes that rewrite the repository wait until nobody hosts or owes the world. */
-export async function isHostActive(client: GitHubClient, signal?: AbortSignal): Promise<boolean> {
-  const lock = (await readLock(client, signal))?.lock
-  return lock !== undefined && isLockHeld(lock, client.serverNow())
+export async function isHostActive(storage: GroupStorage, signal?: AbortSignal): Promise<boolean> {
+  const lock = (await readLock(storage, signal))?.lock
+  return lock !== undefined && isLockHeld(lock, storage.serverNow())
 }
 
-export async function assertNoActiveHost(client: GitHubClient): Promise<void> {
-  if (await isHostActive(client)) throw new Error(HOST_ACTIVE_MESSAGE)
+export async function assertNoActiveHost(storage: GroupStorage): Promise<void> {
+  if (await isHostActive(storage)) throw new Error(HOST_ACTIVE_MESSAGE)
 }
 
 export interface HostLeaseDeps {
-  client: GitHubClient
+  storage: GroupStorage
   login: string
   /** A stale heartbeat may only mean the host lost internet while still serving over Radmin. */
   isServing(lock: HostLock): Promise<boolean>
@@ -101,7 +100,7 @@ export class HostLease {
   /** The lock of someone else who still holds it, or undefined when the server is free or ours. */
   findRemoteHost(): Promise<HostLock | undefined> {
     return this.queue.run(async () => {
-      const lock = (await readLock(this.deps.client, AbortSignal.timeout(HOST_LOOKUP_TIMEOUT_MS)))?.lock
+      const lock = (await readLock(this.deps.storage, AbortSignal.timeout(HOST_LOOKUP_TIMEOUT_MS)))?.lock
       if (!lock || isOwnLock(lock, this.deps.login)) return undefined
       return (await this.isHeldByOther(lock)) ? lock : undefined
     })
@@ -111,17 +110,17 @@ export class HostLease {
     return this.queue.run(async () => {
       this.addresses = {}
       for (let attempt = 1; attempt <= CLAIM_ATTEMPTS; attempt++) {
-        const current = await readLock(this.deps.client)
+        const current = await readLock(this.deps.storage)
         const other = current?.lock && !isOwnLock(current.lock, this.deps.login) ? current.lock : undefined
         if (other && (await this.isHeldByOther(other))) return { kind: 'taken', lock: other }
-        const lock: HostLock = { ...this.buildLock(fields), startedAt: this.deps.client.serverNow().toISOString() }
+        const lock: HostLock = { ...this.buildLock(fields), startedAt: this.deps.storage.serverNow().toISOString() }
         const sha = await this.writeLock(lock, current?.sha)
         if (sha) {
           this.held = { lock, sha }
           return { kind: 'claimed' }
         }
       }
-      const winner = (await readLock(this.deps.client))?.lock
+      const winner = (await readLock(this.deps.storage))?.lock
       if (winner && !isOwnLock(winner, this.deps.login)) return { kind: 'taken', lock: winner }
       throw new RecoverableError(CLAIM_RACE_MESSAGE, 'retry')
     })
@@ -130,11 +129,11 @@ export class HostLease {
   /** An upload lock of ours left by an app that died mid-upload; a fresh one may belong to this account on another PC. */
   releaseLeftoverUploadLock(): Promise<void> {
     return this.queue.run(async () => {
-      const current = await readLock(this.deps.client)
+      const current = await readLock(this.deps.storage)
       const lock = current?.lock
       if (!current || !lock || !isOwnLock(lock, this.deps.login) || !isUploadLock(lock)) return
-      if (!isLockStale(lock, this.deps.client.serverNow())) return
-      await deleteRepoFile(this.deps.client, { ...LOCK_LOCATION, sha: current.sha, message: RELEASE_MESSAGE })
+      if (!isLockStale(lock, this.deps.storage.serverNow())) return
+      await this.deps.storage.deleteFile({ ...LOCK_LOCATION, sha: current.sha, message: RELEASE_MESSAGE })
     })
   }
 
@@ -142,7 +141,7 @@ export class HostLease {
   requestClose(host: Pick<HostLock, 'login' | 'startedAt'>): Promise<void> {
     return this.queue.run(async () => {
       for (let attempt = 1; attempt <= LOCK_WRITE_ATTEMPTS; attempt++) {
-        const current = await readLock(this.deps.client)
+        const current = await readLock(this.deps.storage)
         const lock = current?.lock
         if (!current || !lock?.acceptsClose || isOwnLock(lock, this.deps.login) ||
             !host.startedAt || lock.login !== host.login || lock.startedAt !== host.startedAt) {
@@ -159,7 +158,7 @@ export class HostLease {
   private findCloseRequest(): Promise<string | undefined> {
     return this.queue.run(async () => {
       if (!this.held) return undefined
-      const lock = (await readLock(this.deps.client))?.lock
+      const lock = (await readLock(this.deps.storage))?.lock
       return lock && isOwnLock(lock, this.deps.login) ? lock.closeRequestedBy : undefined
     })
   }
@@ -209,10 +208,10 @@ export class HostLease {
     return this.queue.run(async () => {
       for (let attempt = 1; this.held; attempt++) {
         try {
-          await deleteRepoFile(this.deps.client, { ...LOCK_LOCATION, sha: this.held.sha, message: RELEASE_MESSAGE })
+          await this.deps.storage.deleteFile({ ...LOCK_LOCATION, sha: this.held.sha, message: RELEASE_MESSAGE })
           this.held = undefined
         } catch (error) {
-          const isRecoverable = isWriteConflict(error) || isAmbiguousFailure(error)
+          const isRecoverable = this.deps.storage.isWriteConflict(error) || this.deps.storage.isAmbiguousFailure(error)
           if (!isRecoverable || attempt === LOCK_WRITE_ATTEMPTS) throw error
           await this.adoptCurrentIfOwn()
         }
@@ -221,11 +220,11 @@ export class HostLease {
   }
 
   private async isHeldByOther(lock: HostLock): Promise<boolean> {
-    return isLockHeld(lock, this.deps.client.serverNow()) || this.deps.isServing(lock)
+    return isLockHeld(lock, this.deps.storage.serverNow()) || this.deps.isServing(lock)
   }
 
   private buildLock(fields: LockFields): HostLock {
-    return { ...fields, login: this.deps.login, heartbeatAt: this.deps.client.serverNow().toISOString() }
+    return { ...fields, login: this.deps.login, heartbeatAt: this.deps.storage.serverNow().toISOString() }
   }
 
   private async rewrite(change: Partial<LockFields>): Promise<boolean> {
@@ -243,7 +242,7 @@ export class HostLease {
 
   /** After a conflict: still ours means an earlier write landed unseen; otherwise the lock is lost. */
   private async adoptCurrentIfOwn(): Promise<void> {
-    const current = await readLock(this.deps.client)
+    const current = await readLock(this.deps.storage)
     this.held = current?.lock && isOwnLock(current.lock, this.deps.login) ? { lock: current.lock, sha: current.sha } : undefined
   }
 
@@ -252,11 +251,11 @@ export class HostLease {
     const content = encodeLock(lock)
     for (let attempt = 1; ; attempt++) {
       try {
-        return (await writeRepoFile(this.deps.client, { ...LOCK_LOCATION, content, sha: expectedSha, message: `Host: ${lock.playerName}` })).sha
+        return (await this.deps.storage.writeFile({ ...LOCK_LOCATION, content, sha: expectedSha, message: `Host: ${lock.playerName}` })).sha
       } catch (error) {
-        if (isWriteConflict(error)) return undefined
-        if (!isAmbiguousFailure(error) || attempt === LOCK_WRITE_ATTEMPTS) throw error
-        const current = await readRepoFile(this.deps.client, LOCK_LOCATION)
+        if (this.deps.storage.isWriteConflict(error)) return undefined
+        if (!this.deps.storage.isAmbiguousFailure(error) || attempt === LOCK_WRITE_ATTEMPTS) throw error
+        const current = await this.deps.storage.readFile(LOCK_LOCATION)
         if (current?.content.equals(content)) return current.sha
         if (current?.sha !== expectedSha) return undefined
       }
@@ -265,9 +264,9 @@ export class HostLease {
 }
 
 /** A stale heartbeat may only mean the host lost internet while still serving over Radmin, so the port is probed. */
-export const createGroupLease = (client: GitHubClient, login: string): HostLease =>
+export const createGroupLease = (storage: GroupStorage, login: string): HostLease =>
   new HostLease({
-    client,
+    storage,
     login,
     isServing: async (lock) => !isUploadLock(lock) && (await isPortOpen(lock.radminIp, MINECRAFT_PORT, PORT_PROBE_TIMEOUT_MS))
   })

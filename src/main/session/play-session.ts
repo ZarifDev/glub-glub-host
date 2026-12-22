@@ -11,7 +11,8 @@ import { openGuestBridge, openHostBridge, type Bridge } from '../bridge/bridge'
 import { openPublicTunnel } from '../bridge/public-tunnel'
 import { peerAddressOf } from '../bridge/peer-address'
 import { untilAborted } from '../storage/until-aborted'
-import { GitHubClient, type GitHubCredentials } from '../github/client'
+import type { GroupStorage } from '../group-storage/group-storage'
+import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { readGroupSettings } from '../group/group-settings'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
@@ -41,9 +42,9 @@ const SAVING_MESSAGE = 'Enviando o mundo'
 const CANCELING_MESSAGE = 'Cancelando'
 const MODS_MESSAGE = 'Baixando os mods'
 const PULLING_MESSAGE = 'Baixando o mundo'
-const CHECKING_WORLD_MESSAGE = 'Comparando com o GitHub'
+const CHECKING_WORLD_MESSAGE = 'Comparando com a nuvem'
 const JOINING_NETWORK_MESSAGE = 'Configurando o Radmin'
-const WAITING_FOR_GITHUB_MESSAGE = 'Aguardando o GitHub'
+const WAITING_FOR_STORAGE_MESSAGE = 'Aguardando a nuvem'
 const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo ausente'
 const LEASE_LOST_MESSAGE = 'Outro jogador assumiu o servidor'
 const UNSENT_KEPT_MESSAGE = 'Mundo guardado, envio pendente'
@@ -68,7 +69,7 @@ const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "$
 
 export interface PlaySessionDeps {
   repo: WorldRepo
-  credentials: GitHubCredentials
+  credentials: StorageCredentials
   login: string
   playerName: string
   serverDir: string
@@ -152,7 +153,7 @@ interface SendRun {
 /** One group's play loop: claim the lock, sync the world, run the server and send the world back. */
 export class PlaySession {
   private hasLooked = false
-  private readonly client: GitHubClient
+  private readonly storage: GroupStorage
   private isAnsweringClose = false
   /** Who closed the server from another PC, to be told once it is down. */
   private closedBy?: string
@@ -175,10 +176,10 @@ export class PlaySession {
   private releasing: Promise<void> = Promise.resolve()
 
   constructor(private readonly deps: PlaySessionDeps) {
-    const client = (this.client = GitHubClient.forRepo(deps.repo, deps.credentials))
-    this.lease = createGroupLease(client, deps.login)
+    const storage = (this.storage = openGroupStorage(deps.repo, deps.credentials))
+    this.lease = createGroupLease(storage, deps.login)
     this.worldSync = new WorldSync({
-      client,
+      storage,
       serverDir: deps.serverDir,
       resolveWorldDir: deps.resolveWorldDir,
       readBackupLimit: deps.readBackupLimit,
@@ -186,7 +187,7 @@ export class PlaySession {
       playerName: deps.playerName,
       listener: {
         onProgress: (progress) => (this.isWorking ? this.showTransfer({ progress }) : this.autoSync.showProgress(progress)),
-        onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_GITHUB_MESSAGE })
+        onRateLimitWait: () => this.showTransfer({ message: WAITING_FOR_STORAGE_MESSAGE })
       }
     })
     this.watch = new RemoteHostWatch({
@@ -315,7 +316,7 @@ export class PlaySession {
     this.isAnsweringClose = true
     try {
       // Read now: operators change while the server is open.
-      const settings = await readGroupSettings(this.client)
+      const settings = await readGroupSettings(this.storage)
       if (!canManage({ ...this.deps.repo, operators: settings?.operators }, login)) return
       this.closedBy = login
       await this.closeServer()

@@ -1,17 +1,18 @@
-import type { WorldRepo } from '../../shared/contract'
-import { GitHubClient, type GitHubCredentials } from '../github/client'
+import type { Group } from '../../shared/contract'
+import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { readGroupSettings } from '../group/group-settings'
 import { canUseRelayMod } from '../setup/relay-mod'
 import { cachedJavaMajor } from '../setup/server-jar'
 import type { RuntimeNeeds } from './app-cleanup'
 
 /** Asked of each group itself. No groups, one that cannot be read or one without settings leaves the answer unknown. */
-export async function readRuntimeNeeds(groups: WorldRepo[], credentials: GitHubCredentials, signal: AbortSignal): Promise<RuntimeNeeds | undefined> {
+export async function readRuntimeNeeds(groups: Group[], credentialsFor: (group: Group) => Promise<StorageCredentials | undefined>, signal: AbortSignal): Promise<RuntimeNeeds | undefined> {
   if (groups.length === 0) return undefined
   const needs: RuntimeNeeds = { minecraftVersions: [], javaMajors: [], loaderBuilds: [], isRelayNeeded: false }
   try {
     for (const group of groups) {
-      const settings = await readGroupSettings(GitHubClient.forRepo(group, credentials))
+      const credentials = await credentialsFor(group)
+      const settings = credentials && (await readGroupSettings(openGroupStorage(group, credentials)))
       if (!settings) return undefined
       const { minecraftVersion, mods } = settings
       needs.minecraftVersions.push(minecraftVersion)

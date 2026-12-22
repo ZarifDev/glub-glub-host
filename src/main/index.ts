@@ -355,7 +355,7 @@ function startApp(): void {
       if (await isAnyGameRunning()) return
       const profile = await profiles.load()
       const credentials = await loginFlow.loadCredentials()
-      const needs = credentials ? await readRuntimeNeeds(profile.groups, credentials, AbortSignal.timeout(CLEANUP_READ_TIMEOUT_MS)) : undefined
+      const needs = credentials ? await readRuntimeNeeds(profile.groups, async () => credentials, AbortSignal.timeout(CLEANUP_READ_TIMEOUT_MS)) : undefined
       const owned = await Promise.all(
         profile.groups.map(async (group) => {
           const serverDir = getServerDir(group)

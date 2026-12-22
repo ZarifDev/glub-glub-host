@@ -5,6 +5,11 @@ export interface WorldRepo {
   name: string
 }
 
+export interface StoredRepo extends WorldRepo {
+  /** Set only when the group is kept in Google Drive; without it, owner and name are a GitHub repository. */
+  driveFolderId?: string
+}
+
 export interface GroupActivity {
   repo: WorldRepo
   activity?: HostedActivity
@@ -12,12 +17,12 @@ export interface GroupActivity {
   loginsInGame: string[]
 }
 
-export interface Group extends WorldRepo {
+export interface Group extends StoredRepo {
   radminNetwork: string
   radminPassword: string
   /** Folder name inside the saves folder, chosen the first time the world is needed on this PC. */
   worldFolder?: string
-  /** Mirrors the group settings, so the world is looked for in the right place before GitHub answers. */
+  /** Mirrors the group settings, so the world is looked for in the right place before the storage answers. */
   hasMods?: boolean
   /** Mirrors the group settings. */
   operators?: string[]
@@ -171,7 +176,7 @@ export interface JoinRequest {
 export type JoinPhase = 'idle' | 'waiting' | 'accepted' | 'declined'
 
 /** Why a waiting request has no answer yet, most blocking first. */
-export type JoinWaitReason = 'github-unreachable' | 'radmin-unavailable' | 'radmin-not-joined' | 'owner-offline'
+export type JoinWaitReason = 'storage-unreachable' | 'radmin-unavailable' | 'radmin-not-joined' | 'owner-offline'
 
 export interface JoinState {
   phase: JoinPhase
@@ -348,7 +353,7 @@ export interface PcMod {
   fileName: string
 }
 
-export type BackupLocation = 'local' | 'github'
+export type BackupLocation = 'local' | 'cloud'
 
 export interface BackupEntry {
   name: string

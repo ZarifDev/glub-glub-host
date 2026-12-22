@@ -1,8 +1,7 @@
 import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BackupEntry } from '../../shared/contract'
-import type { GitHubClient } from '../github/client'
-import { listBranches, readBranchHead, readCommitTree } from '../github/git-data'
+import type { GroupStorage } from '../group-storage/group-storage'
 import { isMissingFileError, PARTIAL_FILE_SUFFIX } from '../storage/stored-file'
 import { backupDate } from '../sync/backup-retention'
 import { BACKUP_BRANCH_PREFIX } from './backup-branches'
@@ -43,15 +42,15 @@ export async function listLocalBackups(backupsDirs: string[]): Promise<BackupEnt
   return perFolder.flat()
 }
 
-export async function listGitHubBackups(client: GitHubClient, signal: AbortSignal): Promise<BackupEntry[]> {
-  const branches = await listBranches(client, BACKUP_BRANCH_PREFIX, signal)
+export async function listCloudBackups(storage: GroupStorage, signal: AbortSignal): Promise<BackupEntry[]> {
+  const branches = await storage.listBranches(BACKUP_BRANCH_PREFIX, signal)
   return Promise.all(
     branches.map(async (branch) => {
-      const head = await readBranchHead(client, branch, signal)
-      const blobs = head ? (await readCommitTree(client, head, signal)).blobs : new Map()
+      const head = await storage.readHead(branch, signal)
+      const blobs = head ? (await storage.readSnapshot(head, signal)).blobs : new Map()
       const bytes = [...blobs.values()].reduce((sum, blob) => sum + blob.size, 0)
       const createdAt = backupDate(branch.slice(BACKUP_BRANCH_PREFIX.length))?.toISOString()
-      return { name: branch, location: 'github' as const, createdAt, bytes }
+      return { name: branch, location: 'cloud' as const, createdAt, bytes }
     })
   )
 }

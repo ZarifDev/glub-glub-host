@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { zipFolders } from '../mods/pack-archive'
 import type { GitHubClient } from './client'
 import { gitBlobSha } from './git-blob-sha'
-import { downloadSnapshot, type SnapshotFiles } from './snapshot-download'
+import type { SnapshotFiles } from '../group-storage/group-storage'
+import { downloadSnapshot } from './snapshot-download'
 
 describe('downloadSnapshot', () => {
   let workDir: string

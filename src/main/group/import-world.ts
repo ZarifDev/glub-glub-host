@@ -1,4 +1,4 @@
-import type { GitHubClient } from '../github/client'
+import type { GroupStorage } from '../group-storage/group-storage'
 import { HashCache } from '../sync/hash-cache'
 import { inMemoryFile, listLocalFiles } from '../sync/local-files'
 import { pushFiles, type SyncListener } from '../sync/world-sync'
@@ -9,12 +9,12 @@ const IMPORT_COMMIT_MESSAGE = 'Mundo importado'
 
 const IMPORT_LISTENER: SyncListener = {
   onProgress: () => undefined,
-  onRateLimitWait: () => console.info('Importação aguardando o GitHub')
+  onRateLimitWait: () => console.info('Importação aguardando a nuvem')
 }
 
 /** Replaces the world branch, expected at `baseCommit`, with the folder's world and the group settings. */
 export async function importWorld(
-  client: GitHubClient,
+  storage: GroupStorage,
   worldFolder: string,
   settingsContent: Buffer,
   baseCommit: string | undefined,
@@ -24,5 +24,5 @@ export async function importWorld(
   // Changed in memory: the folder the player picked stays untouched.
   for (const [path, content] of await readSharedPlayerChanges(worldFolder)) files.set(`${WORLD_FOLDER}/${path}`, inMemoryFile(content))
   files.set(SETTINGS_FILE, inMemoryFile(settingsContent))
-  await pushFiles({ client, files, cache: new HashCache(), baseCommit, message: IMPORT_COMMIT_MESSAGE, listener: IMPORT_LISTENER, signal })
+  await pushFiles({ storage, files, cache: new HashCache(), baseCommit, message: IMPORT_COMMIT_MESSAGE, listener: IMPORT_LISTENER, signal })
 }

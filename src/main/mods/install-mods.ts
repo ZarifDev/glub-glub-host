@@ -1,7 +1,7 @@
 import { cp, link, lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ModDownload, ModFile, ModPack, WorldRepo } from '../../shared/contract'
-import type { GitHubCredentials } from '../github/client'
+import type { ModDownload, ModFile, ModPack, StoredRepo } from '../../shared/contract'
+import type { StorageCredentials } from '../group-storage/open-group-storage'
 import { downloadVerified, hashFile, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
@@ -31,8 +31,8 @@ interface InstalledMods {
 }
 
 export interface ModAccess {
-  repo: WorldRepo
-  credentials: GitHubCredentials
+  repo: StoredRepo
+  credentials: StorageCredentials
 }
 
 /** The list is written by whoever can push to the group, so nothing in it picks a path or an unsafe address. */

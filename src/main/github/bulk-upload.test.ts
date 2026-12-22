@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { GitHubClient } from './client'
 import { gitBlobSha } from './git-blob-sha'
-import { splitIntoBatches, uploadInBatches, type BulkFile } from './bulk-upload'
+import type { BulkFile } from '../group-storage/group-storage'
+import { splitIntoBatches, uploadInBatches } from './bulk-upload'
 
 const bulkFile = (path: string, text: string, size = text.length): BulkFile => {
   const content = Buffer.from(text)

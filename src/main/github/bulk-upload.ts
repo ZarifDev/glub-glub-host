@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { BulkFile } from '../group-storage/group-storage'
 import type { GitHubClient } from './client'
 import { createBranch, deleteBranch, listBranches, readCommitTree } from './git-data'
 
@@ -10,13 +11,6 @@ const MUTATION = `mutation ($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
 }`
 const STORED_DIFFERENTLY_MESSAGE = 'O GitHub guardou um arquivo diferente do enviado'
-
-export interface BulkFile {
-  path: string
-  size: number
-  sha: string
-  read(): Promise<Buffer>
-}
 
 export interface BulkUpload {
   client: GitHubClient

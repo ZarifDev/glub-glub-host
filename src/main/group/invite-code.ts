@@ -2,6 +2,9 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import type { Group } from '../../shared/contract'
 
 const INVITE_PREFIX = 'ggh2.'
+// Its own prefix, so a version that only knows GitHub refuses the code instead of looking for the group there.
+const DRIVE_INVITE_PREFIX = 'ggd1.'
+const DRIVE_FOLDER_ID = /^[\w-]+$/
 const CIPHER = 'aes-256-gcm'
 const NONCE_BYTES = 12
 const AUTH_TAG_BYTES = 16
@@ -11,7 +14,7 @@ const INVALID_MESSAGE = 'Código de convite inválido'
 const missingFieldMessage = (label: string): string => `Convite sem ${label}`
 
 /** What each PC decides or reads on its own never travels in an invite. */
-type InvitedGroup = Omit<Group, 'worldFolder' | 'hasMods' | 'modsSource' | 'operators'>
+type InvitedGroup = Omit<Group, 'worldFolder' | 'hasMods' | 'modsSource' | 'operators' | 'driveFolderId'>
 
 const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',
@@ -21,9 +24,9 @@ const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
 }
 const OPTIONAL_FIELDS = new Set<keyof InvitedGroup>(['radminPassword'])
 
-export function encodeInvite({ owner, name, radminNetwork, radminPassword }: Group): string {
-  const json = JSON.stringify({ owner, name, radminNetwork, radminPassword })
-  return INVITE_PREFIX + scramble(json)
+export function encodeInvite({ owner, name, radminNetwork, radminPassword, driveFolderId }: Group): string {
+  const json = JSON.stringify({ owner, name, radminNetwork, radminPassword, driveFolderId })
+  return (driveFolderId ? DRIVE_INVITE_PREFIX : INVITE_PREFIX) + scramble(json)
 }
 
 function scramble(text: string): string {
@@ -67,6 +70,12 @@ function readGroup(payload: Record<string, unknown>): InvitedGroup {
 
 export function decodeInvite(code: string): Group {
   const trimmed = code.trim()
-  if (!trimmed.startsWith(INVITE_PREFIX)) throw new Error(INVALID_MESSAGE)
-  return readGroup(parsePayload(trimmed.slice(INVITE_PREFIX.length)))
+  const prefix = [INVITE_PREFIX, DRIVE_INVITE_PREFIX].find((known) => trimmed.startsWith(known))
+  if (!prefix) throw new Error(INVALID_MESSAGE)
+  const payload = parsePayload(trimmed.slice(prefix.length))
+  const group = readGroup(payload)
+  if (prefix === INVITE_PREFIX) return group
+  const { driveFolderId } = payload
+  if (typeof driveFolderId !== 'string' || !DRIVE_FOLDER_ID.test(driveFolderId)) throw new Error(INVALID_MESSAGE)
+  return { ...group, driveFolderId }
 }

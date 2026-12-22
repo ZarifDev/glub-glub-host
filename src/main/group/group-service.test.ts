@@ -10,7 +10,7 @@ import { NO_SERVER_ADDRESS } from '../../shared/host-lock'
 import { listMembers } from './collaborators'
 import { createGroupLease, HostLease, readLock, isHostActive } from '../session/host-lease'
 import { fetchOnlinePlayers } from '../session/minecraft/server-list-ping'
-import { GitHubClient } from '../github/client'
+import { GitHubStorage } from '../github/github-storage'
 import { fetchRepoSummary } from '../github/repo-summary'
 import { readGroupSettings, requireGroupSettings } from './group-settings'
 import { GroupService, type GroupServiceDeps } from './group-service'
@@ -83,8 +83,8 @@ describe('group activity', () => {
       heartbeatAt: new Date().toISOString(),
       hasUnsentWorld: true
     }
-    const client = GitHubClient.forRepo(other, CREDENTIALS)
-    const lease = new HostLease({ client, login: 'dono', isServing: async () => false })
+    const storage = new GitHubStorage(other, CREDENTIALS)
+    const lease = new HostLease({ storage, login: 'dono', isServing: async () => false })
     const findRemoteHost = vi.spyOn(lease, 'findRemoteHost')
       .mockResolvedValueOnce(lock)
       .mockResolvedValueOnce(lock)
@@ -98,7 +98,7 @@ describe('group activity', () => {
     await expect(service.getGroupActivity(other)).resolves.toBe('unreachable')
     await expect(service.getGroupActivity(other)).resolves.toBe('transferring')
     await expect(service.getGroupActivity(other)).resolves.toBe('closed')
-    expect(createGroupLease).toHaveBeenLastCalledWith(client, 'dono')
+    expect(createGroupLease).toHaveBeenLastCalledWith(storage, 'dono')
     expect(active()).toBe(selected)
   })
 })

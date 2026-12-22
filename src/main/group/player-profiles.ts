@@ -1,7 +1,5 @@
 import type { Picture } from '../../shared/contract'
-import type { GitHubClient } from '../github/client'
-import { createBranch, readBranchHead } from '../github/git-data'
-import { readRepoFile, writeRepoFile } from '../github/repo-file'
+import type { GroupStorage } from '../group-storage/group-storage'
 import { LOCK_BRANCH, PLAYERS_BRANCH, PLAYERS_FOLDER } from './repo-layout'
 
 const MAX_NICK_LENGTH = 16
@@ -36,27 +34,27 @@ export function parsePlayerProfile(content: string): PlayerProfile | undefined {
   }
 }
 
-export async function readPlayerProfile(client: GitHubClient, login: string): Promise<PlayerProfile | undefined> {
-  const file = await readRepoFile(client, locationOf(login))
+export async function readPlayerProfile(storage: GroupStorage, login: string): Promise<PlayerProfile | undefined> {
+  const file = await storage.readFile(locationOf(login))
   return file && parsePlayerProfile(file.content.toString('utf8'))
 }
 
 /** Starts from the lock branch, which every group has and which holds no world files. */
-async function ensurePlayersBranch(client: GitHubClient, signal: AbortSignal): Promise<void> {
-  if (await readBranchHead(client, PLAYERS_BRANCH, signal)) return
-  const start = await readBranchHead(client, LOCK_BRANCH, signal)
-  if (start) await createBranch(client, PLAYERS_BRANCH, start, signal)
+async function ensurePlayersBranch(storage: GroupStorage, signal: AbortSignal): Promise<void> {
+  if (await storage.readHead(PLAYERS_BRANCH, signal)) return
+  const start = await storage.readHead(LOCK_BRANCH, signal)
+  if (start) await storage.createBranch(PLAYERS_BRANCH, start, signal)
 }
 
-export async function publishPlayerProfile(client: GitHubClient, login: string, profile: PlayerProfile): Promise<void> {
+export async function publishPlayerProfile(storage: GroupStorage, login: string, profile: PlayerProfile): Promise<void> {
   // Publishing happens in the background and has no cancel button.
-  await ensurePlayersBranch(client, new AbortController().signal)
+  await ensurePlayersBranch(storage, new AbortController().signal)
   const location = locationOf(login)
-  const current = await readRepoFile(client, location)
+  const current = await storage.readFile(location)
   const saved = current && parsePlayerProfile(current.content.toString('utf8'))
   const past = saved ? [saved.nick, ...(saved.previousNicks ?? [])] : []
   const previousNicks = [...new Set(past)].filter((nick) => nick !== profile.nick).slice(0, MAX_PREVIOUS_NICKS)
   const content = Buffer.from(JSON.stringify({ ...profile, previousNicks: previousNicks.length > 0 ? previousNicks : undefined }))
   if (current?.content.equals(content)) return
-  await writeRepoFile(client, { ...location, content, sha: current?.sha, message: `Perfil: ${profile.nick}` })
+  await storage.writeFile({ ...location, content, sha: current?.sha, message: `Perfil: ${profile.nick}` })
 }
