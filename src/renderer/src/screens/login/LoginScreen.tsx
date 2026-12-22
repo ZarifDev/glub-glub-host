@@ -43,7 +43,7 @@ export function LoginScreen({ kind, onLoggedIn, onBack }: LoginScreenProps) {
     return (
       <StepScreen
         title="Continue no navegador"
-        description="Se o Google avisar que não verificou o app, toque em Avançado."
+        description="Permita o acesso ao seu Drive. Se aparecer um aviso, toque em Avançado."
         actions={<Button label="Cancelar" variant="danger-secondary" onClick={() => void google.cancel()} />}
       />
     )

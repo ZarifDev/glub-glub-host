@@ -125,9 +125,16 @@ export function registerIpc(deps: IpcDeps): () => boolean {
     await profiles.update((profile) => ({ ...profile, skin: undefined }))
   })
 
+  /** Signing in ends in the browser, and the person goes on in the app. */
+  const thenShowApp = async (signIn: Promise<unknown>): Promise<void> => {
+    await signIn
+    const window = getWindow()
+    window?.show()
+    window?.focus()
+  }
   handle(IpcChannel.startLogin, () => loginFlow.start())
-  handle(IpcChannel.finishLogin, () => loginFlow.finish())
-  handle(IpcChannel.signInWithGoogle, () => googleLogin.signIn())
+  handle(IpcChannel.finishLogin, () => thenShowApp(loginFlow.finish()))
+  handle(IpcChannel.signInWithGoogle, () => thenShowApp(googleLogin.signIn()))
   handle(IpcChannel.cancelLogin, () => accounts.cancelSignIn())
   handle(IpcChannel.logout, (_event, kind?: StorageKind) => groups.logout(kind))
 
