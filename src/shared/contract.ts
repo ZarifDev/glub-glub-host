@@ -236,6 +236,8 @@ export interface SessionStatus {
   hostAddress?: string
   isHostReachable?: boolean
   isHostStarting?: boolean
+  /** Everything is ready and the world opens as soon as the player enters it in the game. */
+  isWaitingForPlayer?: boolean
   advertisedActivity?: HostedActivity
   /** Nobody knows yet whether someone is already hosting, so there is nothing to offer. */
   isLookingForHost?: boolean

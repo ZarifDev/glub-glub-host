@@ -3,7 +3,8 @@ import type { LauncherShortcut, MinecraftLauncher } from '../../shared/contract'
 import { pickLauncher, readLauncherHistory } from './launcher-history'
 import { installedLauncherIcon, listInstalledLaunchers, openInstalledLauncher, type InstalledLauncher } from './windows-launchers'
 
-const INSTALLATION_CACHE_MS = 30_000
+// Looking takes a PowerShell, asked at each return to the app in the middle of a match; one that fails to open is looked for again.
+const INSTALLATION_CACHE_MS = 10 * 60_000
 let installationCache: { expiresAt: number; result: ReturnType<typeof listInstalledLaunchers> } | undefined
 const icons = new Map<MinecraftLauncher, Promise<string | undefined>>()
 

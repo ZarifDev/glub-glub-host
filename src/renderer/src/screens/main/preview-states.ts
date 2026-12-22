@@ -8,6 +8,7 @@ export const PREVIEW_STATES = [
   { value: 'checking', label: 'Preparando' },
   { value: 'downloading', label: 'Baixando o mundo' },
   { value: 'starting', label: 'Abrindo' },
+  { value: 'lan-waiting', label: 'LAN esperando você' },
   { value: 'hosting', label: 'Aberto neste PC' },
   { value: 'lan', label: 'LAN aberta' },
   { value: 'remote', label: 'Aberto por outra pessoa' },
@@ -57,6 +58,7 @@ export function previewSnapshot(state: PreviewState, playerName: string, started
     case 'checking': return { status: { ...idle, phase: state, message: 'Preparando o mundo' }, sync }
     case 'downloading': return { status: { ...idle, phase: state, message: 'Baixando o mundo', progress }, sync }
     case 'starting': return { status: { ...idle, phase: state }, sync }
+    case 'lan-waiting': return { status: { ...idle, phase: 'starting', message: 'Abra Um jogador › Mundo', isWaitingForPlayer: true }, sync }
     case 'hosting': return { status: { ...idle, phase: state, host: localHost, players: [playerName, 'Alex'] }, sync }
     case 'lan': return { status: { ...idle, phase: 'hosting', host: localHost, players: [playerName, 'Alex', 'Sam'] }, sync }
     case 'remote': return { status: { ...idle, phase: 'remote-host', host: remoteHost, players: ['Alex', 'Sam'] }, sync }

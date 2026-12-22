@@ -235,29 +235,27 @@
   --progress-ring-inset: calc(-1 * var(--space-md));
 }
 
-.server-hero-asleep-animation {
-  display: none;
+.server-asleep-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  visibility: hidden;
+  opacity: 0;
+  scale: var(--scale-server-asleep);
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    visibility var(--duration-fast);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .server-hero-icon[data-asleep] > svg {
-    opacity: 0;
-    transition: opacity var(--duration-fast) var(--ease-standard) var(--duration-icon-morph);
-  }
-
-  .server-hero-asleep-animation {
-    position: absolute;
-    inset: 0;
-    display: block;
-    background: currentColor;
-    mask: url('./server-asleep-animated.svg') center / contain no-repeat;
-    scale: var(--scale-server-asleep);
-    animation: server-asleep-enter var(--duration-fast) var(--ease-standard) var(--duration-icon-morph) both;
-  }
+/* Both show the same pose at this moment, so the change is not seen. */
+.server-asleep-face[data-breathing] {
+  visibility: visible;
+  opacity: 1;
+  transition: none;
 }
 
-@keyframes server-asleep-enter {
-  from { opacity: 0; }
+.server-hero-icon:has(> [data-breathing]) > svg {
+  opacity: 0;
 }
 
 .server-hero:not([data-appearance='neutral']) :is(.icon-badge[data-size='state'], .group-title-pencil) {

@@ -1,4 +1,4 @@
-import { faCircleCheck, faCircleXmark, faCloudArrowDown, faCloudArrowUp, faFolder, faSpinner, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { faCircleCheck, faCircleXmark, faCloudArrowDown, faCloudArrowUp, faEarthAmericas, faFolder, faSpinner, faXmark } from '@fortawesome/free-solid-svg-icons'
 import type { SessionStatus, SyncStatus } from '../../../../shared/contract'
 import { describeRemoteActivity } from '../../../../shared/session-phases'
 import { describeTransferProgress } from '../../format/format-bytes'
@@ -35,8 +35,10 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
     : status.isHostStatusUnavailable || remoteActivity === 'unreachable' ? 'unavailable'
     : status.isLookingForHost && !isStopped ? 'lookup'
     : 'idle'
+  const isWaitingForPlayer = isStarting && Boolean(status.isWaitingForPlayer)
   let icon = session.icon
-  if (isStopping || isStarting) icon = faSpinner
+  if (isWaitingForPlayer) icon = faEarthAmericas
+  else if (isStopping || isStarting) icon = faSpinner
   else if (isTransferring) icon = isUploading ? faCloudArrowUp : faCloudArrowDown
   else if (isOpen) icon = faCircleCheck
   else if (isError) icon = recovery === 'choose-minecraft-folder' ? faFolder : faCircleXmark
@@ -58,7 +60,7 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
     icon,
     cutout: icon === faFolder ? faXmark : undefined,
     isStopped,
-    isSpinning: isStopping || isStarting || session.isSpinning,
+    isSpinning: !isWaitingForPlayer && (isStopping || isStarting || session.isSpinning),
     tone: isTransferring ? 'accent' as const : isError ? 'danger' as const : session.tone,
     showsProgress: isTransferring || Boolean(status.isLookingForHost && !status.lastKnownAvailability),
     fraction: progress?.fraction,

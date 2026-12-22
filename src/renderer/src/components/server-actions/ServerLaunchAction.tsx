@@ -1,4 +1,4 @@
-import { faBox, faChevronDown, faCube, faFire, faGem, faPowerOff } from '@fortawesome/free-solid-svg-icons'
+import { faBox, faCaretDown, faCube, faFire, faGem, faPowerOff } from '@fortawesome/free-solid-svg-icons'
 import { useId, useRef, useState } from 'react'
 import type { MinecraftLauncher } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
@@ -44,14 +44,14 @@ export function ServerLaunchAction({ canOpen, start }: ServerLaunchActionProps) 
         <Button
           size="prominent"
           label={start ? 'Ligar Servidor' : presentation ? `Abrir no ${presentation.name}` : 'Abrir no launcher'}
-          variant={start ? 'success' : 'surface'}
+          variant={start ? 'success' : canOpen ? 'primary' : 'surface'}
           icon={start ? faPowerOff : presentation?.icon ?? faBox}
           iconUrl={start ? undefined : selected?.iconUrl}
           isDisabled={start?.isDisabled ?? (!canOpen || !selected)}
           isBusy={!start && isBusy}
           onClick={start?.onClick ?? launch}
         />
-        {hasPicker && <IconButton variant="surface" icon={faChevronDown} label="Escolher launcher" popoverTarget={pickerId} isDisabled={isBusy} />}
+        {hasPicker && <IconButton variant="prominent" icon={faCaretDown} label="Escolher launcher" popoverTarget={pickerId} isDisabled={isBusy} />}
       </div>
       {hasPicker && (
         <div className="launcher-picker" id={pickerId} ref={picker} popover="auto" role="group" aria-label="Launchers instalados">

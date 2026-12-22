@@ -777,7 +777,9 @@ describe('cancelling the opening', { timeout: 60_000 }, () => {
 
     await ana.play(mode)
     await ana.until('starting')
+    expect(Boolean(ana.status().isWaitingForPlayer)).toBe(mode === 'lan')
     await stop(ana)
+    expect(ana.status().isWaitingForPlayer).toBeUndefined()
 
     expect(ana.phases).not.toContain('saving')
     expect(await backups(ana)).toEqual(copies)

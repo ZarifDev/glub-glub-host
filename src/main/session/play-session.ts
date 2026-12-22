@@ -58,7 +58,7 @@ const OPENING_PHASES: SessionPhase[] = ['checking', 'downloading', 'starting']
 const STOP_REQUESTED = new Error('Parado')
 
 const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do grupo'
-const openWorldMessage = (levelName: string): string => `Reabra Um jogador e escolha “${levelName}”`
+const openWorldMessage = (levelName: string): string => `Abra Um jogador › ${levelName}`
 // The only game the LAN agent knows the insides of.
 const LAN_MINECRAFT_VERSION = '1.20.1'
 const LAN_UNSUPPORTED_MESSAGE = 'A LAN só abre em Forge 1.20.1'
@@ -109,7 +109,7 @@ export interface PlaySessionDeps {
   rejectCrashingMods(since: number): Promise<boolean>
 }
 
-type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery' | 'isHostStatusUnavailable' | 'isBackingUp'>
+type StatusFields = Pick<SessionStatus, 'message' | 'progress' | 'recovery' | 'isHostStatusUnavailable' | 'isBackingUp' | 'isWaitingForPlayer'>
 
 interface PreparingRun {
   abort: AbortController
@@ -394,7 +394,7 @@ export class PlaySession {
         startAgent: this.deps.startLanAgent,
         signal,
         onWorldListed: (levelName) => {
-          if (this.phase === 'starting') this.publish('starting', { message: openWorldMessage(levelName) })
+          if (this.phase === 'starting') this.publish('starting', { message: openWorldMessage(levelName), isWaitingForPlayer: true })
         },
         isOnlineMode,
         options: settings.serverOptions
@@ -404,7 +404,7 @@ export class PlaySession {
     if (signal.aborted) await server.stop()
     signal.throwIfAborted()
     this.runHosted({ server, wasWorldOwed: await this.worldSync.markServerStarted() })
-    this.publish('starting', { message: server.isListed ? openWorldMessage(server.levelName) : WAITING_GAME_MESSAGE })
+    this.publish('starting', { message: server.isListed ? openWorldMessage(server.levelName) : WAITING_GAME_MESSAGE, isWaitingForPlayer: true })
   }
 
   /** Same rules as the background sync, then singleplayer's player moves to playerdata so the server loads it. */

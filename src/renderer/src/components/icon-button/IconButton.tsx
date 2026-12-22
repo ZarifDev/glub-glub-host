@@ -8,7 +8,7 @@ interface IconButtonProps {
   label: string
   isDestructive?: boolean
   isDisabled?: boolean
-  variant?: 'prominent' | 'surface'
+  variant?: 'prominent'
   popoverTarget?: string
   onClick?: () => void
 }

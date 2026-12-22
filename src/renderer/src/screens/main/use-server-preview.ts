@@ -50,12 +50,12 @@ export function useServerPreview(playerName: string, isEnabled: boolean) {
   const play = (mode: HostingMode) => {
     setStartedAt(new Date().toISOString())
     setCompletion(0)
-    setSequence(['checking', 'downloading', 'starting', mode === 'lan' ? 'lan' : 'hosting'])
+    setSequence(['checking', 'downloading', ...(mode === 'lan' ? (['lan-waiting', 'lan'] as const) : (['starting', 'hosting'] as const))])
   }
   const stop = () => {
     setIsConfirming(false)
     setCompletion(0)
-    setSequence(state === 'checking' || state === 'starting' ? ['idle'] : STOP_SEQUENCE)
+    setSequence(state === 'checking' || state === 'starting' || state === 'lan-waiting' ? ['idle'] : STOP_SEQUENCE)
   }
 
   return state ? {

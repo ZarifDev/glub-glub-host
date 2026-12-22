@@ -32,7 +32,7 @@ export function ServerActions({ status, sync, isPlayBlocked, isPlayBusy, isStopB
   const isClosingRemote = isLooking ? status.lastKnownCloseAction === 'closing' : canCloseRemote &&
     (remoteActivity === 'stopping' || remoteActivity === 'transferring')
   const isClosing = status.phase === 'stopping' || (isRemote && isClosingRemote)
-  const isPreparing = status.phase === 'checking' || status.phase === 'starting'
+  const isPreparing = !status.isWaitingForPlayer && (status.phase === 'checking' || status.phase === 'starting')
   let stopLabel = 'Parar'
   if (status.isBackingUp) stopLabel = 'Fazendo backup'
   else if (status.phase === 'stopping') stopLabel = status.message ?? 'Parando'
@@ -40,7 +40,7 @@ export function ServerActions({ status, sync, isPlayBlocked, isPlayBusy, isStopB
   else if (isPreparing) stopLabel = 'Cancelar abertura'
   const canStop = isRemote ? canClose && canCloseRemote && !isLooking && !isPlayBusy : ['checking', 'starting', 'hosting'].includes(status.phase)
   const canOpenLauncher = !isSimulating && !isLooking && !transfer && !isClosing &&
-    (status.phase === 'hosting' || (isRemote && remoteActivity === 'open'))
+    (status.phase === 'hosting' || Boolean(status.isWaitingForPlayer) || (isRemote && remoteActivity === 'open'))
   const isPlayDisabled = isLooking || isPlayBusy || isPlayBlocked
   const start = showsSessionActions ? undefined : { isDisabled: isPlayDisabled, onClick: () => onPlay('server') }
   const sessionAction = transfer

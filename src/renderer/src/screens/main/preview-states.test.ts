@@ -9,6 +9,7 @@ const EXPECTED_GLOW_STATES: Record<PreviewState, ServerGlowState> = {
   checking: 'preparing',
   downloading: 'downloading',
   starting: 'starting',
+  'lan-waiting': 'starting',
   hosting: 'open',
   lan: 'open',
   remote: 'open',

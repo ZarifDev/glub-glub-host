@@ -14,6 +14,8 @@ interface MorphIconProps {
   outline?: string
   className?: string
   isSpinning?: boolean
+  /** The icon reached its shape and stands still. */
+  onSettle?: () => void
 }
 
 function durationMs(styles: CSSStyleDeclaration, token: string) {
@@ -23,11 +25,12 @@ function durationMs(styles: CSSStyleDeclaration, token: string) {
 
 type IconTarget = { path: string; isSpinning: boolean }
 
-export function MorphIcon({ icon, cutout, outline, className, isSpinning = false }: MorphIconProps) {
+export function MorphIcon({ icon, cutout, outline, className, isSpinning = false, onSettle }: MorphIconProps) {
   const targetPath = useMemo(() => outline ?? (icon ? getIconPath(icon, cutout) : COLLAPSED_ICON_PATH), [icon, cutout, outline])
   const initialPath = useRef(targetPath)
   const svgRef = useRef<SVGSVGElement>(null)
   const pathRef = useRef<SVGPathElement>(null)
+  const settleListener = useRef(onSettle)
   const updateMotion = useRef<((target: IconTarget) => void) | undefined>(undefined)
 
   useLayoutEffect(() => {
@@ -46,6 +49,12 @@ export function MorphIcon({ icon, cutout, outline, className, isSpinning = false
     let morph: ReturnType<typeof Gsap.to> | undefined
     let rotation: { animation: Animation; from: number; to: number } | undefined
 
+    const settle = (path: string) => {
+      settledPath = path
+      // Another icon may have been asked for since.
+      if (latest.path === path) settleListener.current?.()
+    }
+
     const cancelRotation = () => {
       const progress = rotation?.animation.effect?.getComputedTiming().progress
       const angle = rotation && progress != null ? rotation.from + (rotation.to - rotation.from) * progress : 0
@@ -63,8 +72,8 @@ export function MorphIcon({ icon, cutout, outline, className, isSpinning = false
         morph?.kill()
         cancelRotation()
         path.setAttribute('d', target.path)
-        settledPath = target.path
         activeTarget = undefined
+        settle(target.path)
         return
       }
       const hasNewShape = path.getAttribute('d') !== target.path
@@ -81,7 +90,10 @@ export function MorphIcon({ icon, cutout, outline, className, isSpinning = false
         })
         return
       }
-      if (activeTarget?.path === target.path && activeTarget.isSpinning === target.isSpinning) return
+      if (activeTarget?.path === target.path && activeTarget.isSpinning === target.isSpinning) {
+        if (settledPath === target.path) settle(target.path)
+        return
+      }
       activeTarget = target
       morph?.kill()
       const angle = cancelRotation()
@@ -99,7 +111,7 @@ export function MorphIcon({ icon, cutout, outline, className, isSpinning = false
           }
         }
       }
-      if (!hasNewShape) settledPath = target.path
+      if (!hasNewShape) settle(target.path)
       if (angle !== aligned) {
         const ease = styles.getPropertyValue('--ease-standard').trim()
         const animation = svg.animate([{ transform: `rotate(${angle}deg)` }, { transform: `rotate(${aligned}deg)` }],
@@ -118,8 +130,8 @@ export function MorphIcon({ icon, cutout, outline, className, isSpinning = false
           ease: styles.getPropertyValue('--ease-icon-morph').trim(),
           morphSVG: { shape: target.path, precompile },
           onComplete: () => {
-            settledPath = target.path
             startSpin()
+            settle(target.path)
           }
         })
       }
@@ -146,6 +158,10 @@ export function MorphIcon({ icon, cutout, outline, className, isSpinning = false
       cancelRotation()
     }
   }, [])
+
+  useLayoutEffect(() => {
+    settleListener.current = onSettle
+  }, [onSettle])
 
   useLayoutEffect(() => {
     updateMotion.current?.({ path: targetPath, isSpinning })
