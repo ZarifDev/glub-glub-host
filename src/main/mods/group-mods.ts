@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { WorldRepo, ModPack } from '../../shared/contract'
 import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { readGroupSettings } from '../group/group-settings'
+import { timed } from '../session/step-timing'
 import { serverMemoryMb } from '../session/minecraft/memory-budget'
 import { protectEntityTicks } from '../session/minecraft/entity-ticks'
 import type { ProgressListener } from '../setup/download-file'
@@ -18,7 +19,7 @@ import { GAME_FOLDERS_RECORD, isAnyGameRunning, isLoadedOutdated, listOpenGames,
 import { findPackCopies, findWholeCopies, syncPackCopy } from './launcher-copies'
 import { installMods } from './install-mods'
 import { MODS_FOLDER } from './pack-folders'
-import { sharePlayerSettings } from './player-settings'
+import { isStampedWith, readSettingsStamp, sharePlayerSettings, stampSettings } from './player-settings'
 import { unifyServerData } from './server-data'
 import { shareJarStorage } from './shared-jars'
 import { shareMarks } from './shared-marks'
@@ -62,6 +63,7 @@ export interface ModsRun {
 /** Leaves this PC ready to play the group: game folder, mods, loader, launcher profile and Prism instance. */
 export class GroupMods {
   private settingsRetry?: NodeJS.Timeout
+  private sharing: Promise<void> = Promise.resolve()
   private isClosed = false
   private hasOpenedInstaller = false
   private isSharingJars = false
@@ -76,10 +78,16 @@ export class GroupMods {
     clearTimeout(this.settingsRetry)
   }
 
-  private retrySettings(gameDirs: string[]): void {
+  /** Apart from the preparation: on a slow disk it takes minutes, and no server needs it to open. One at a time. */
+  private startSharingSettings(gameDirs: string[], packSettings?: string): void {
+    clearTimeout(this.settingsRetry)
+    this.sharing = this.sharing.then(() => this.shareSettings(gameDirs, packSettings))
+  }
+
+  private retrySettings(gameDirs: string[], packSettings?: string): void {
     if (this.isClosed) return
     clearTimeout(this.settingsRetry)
-    this.settingsRetry = setTimeout(() => void this.shareSettings(gameDirs), SETTINGS_RETRY_MS).unref()
+    this.settingsRetry = setTimeout(() => this.startSharingSettings(gameDirs, packSettings), SETTINGS_RETRY_MS).unref()
   }
 
   /** The games that may open the group's world: one lacking a mod would erase its blocks. */
@@ -141,26 +149,37 @@ export class GroupMods {
   }
 
   /** Keybinds and the like follow the player from one launcher to another. */
-  private async shareSettings(gameDirs: string[], signal?: AbortSignal): Promise<void> {
-    clearTimeout(this.settingsRetry)
+  private async shareSettings(gameDirs: string[], packSettings?: string): Promise<void> {
     if (this.isClosed) return
-    if (signal?.aborted) return this.retrySettings(gameDirs)
     try {
-      if (await isAnyGameRunning()) return this.retrySettings(gameDirs)
-      // Before the copy between launchers, so what is copied is already whole.
-      await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => console.warn('Mapas e itens salvos não juntados', error))
-      const shouldPause = async () => this.isClosed || Boolean(signal?.aborted) || isAnyGameRunning()
-      if (!(await sharePlayerSettings(gameDirs, shouldPause)) || (await shouldPause())) return this.retrySettings(gameDirs)
-      for (const dir of this.lanDirs) {
-        if (await shouldPause()) return this.retrySettings(gameDirs)
-        await protectEntityTicks(dir, shouldPause)
-      }
-      // Both names the world may have in a game's saves.
-      const world = basename(await this.deps.worldLocation.resolveWorldDir(this.deps.repo))
-      await shareMarks(gameDirs, [world, `${world} (Glub Glub)`], listedNameOf(this.deps.repo))
+      const stamp = await readSettingsStamp(gameDirs, packSettings)
+      if (await isStampedWith(stamp, gameDirs)) return
+      const isDone = !(await isAnyGameRunning()) && (await timed('levar os ajustes aos outros launchers', () => this.copySettings(gameDirs)))
+      if (isDone) await stampSettings(stamp, gameDirs)
+      else this.retrySettings(gameDirs, packSettings)
     } catch (error) {
       console.warn('Ajustes de jogo não copiados entre os launchers', error)
     }
+  }
+
+  /** Answers whether it got to the end, with no game opened on the way. */
+  private async copySettings(gameDirs: string[]): Promise<boolean> {
+    let unifyError: unknown
+    // Before the copy between launchers, so what is copied is already whole.
+    await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => (unifyError = error))
+    const shouldPause = async () => this.isClosed || isAnyGameRunning()
+    if (!(await sharePlayerSettings(gameDirs, shouldPause))) return false
+    for (const dir of this.lanDirs) {
+      if (await shouldPause()) return false
+      await protectEntityTicks(dir, shouldPause)
+    }
+    if (await shouldPause()) return false
+    // Both names the world may have in a game's saves.
+    const world = basename(await this.deps.worldLocation.resolveWorldDir(this.deps.repo))
+    await shareMarks(gameDirs, [world, `${world} (Glub Glub)`], listedNameOf(this.deps.repo))
+    // The rest went well. Left without the stamp, all of it is tried again next time, but not in a loop.
+    if (unifyError) throw new Error('Mapas e itens salvos não juntados', { cause: unifyError })
+    return true
   }
 
   /**
@@ -273,7 +292,7 @@ export class GroupMods {
     await removeLanFiles(gameDirs)
     // A shortcut left by a power cut would open the world with no app looking after it.
     await removeWorldLinks(await worldLocation.resolveWorldDir(repo), gameDirs)
-    await this.shareSettings(gameDirs, signal)
+    this.startSharingSettings(gameDirs, pack.extras?.sha1)
     signal.throwIfAborted()
     this.shareJars(pack, updatedDirs.filter((dir) => dir === game || dir === prismGame || dir === curseForgeGame))
     // Without the official launcher there is nothing left to install into.

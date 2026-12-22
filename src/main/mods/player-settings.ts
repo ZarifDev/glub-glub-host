@@ -4,12 +4,14 @@ import { createInterface } from 'node:readline'
 import { join, sep } from 'node:path'
 import { isSameDate } from '../storage/copy-changed'
 import { runConcurrently } from '../storage/run-concurrently'
-import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
+import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, readOwnJson, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 import { adaptToFolder } from './folder-marks'
 import { backupSettings } from './settings-backups'
 
 /** Keybinds, video, server list, mod settings, waypoints and maps. Memory and Java stay with each launcher. */
 const PLAYER_ENTRIES = ['options.txt', 'servers.dat', 'config', 'xaero', 'XaeroWaypoints', 'XaeroWorldMap', 'journeymap', 'local', 'shaderpacks']
+// Few and small, and the ones missed at once: they go to every folder before the rest is even listed.
+const FIRST_ENTRIES = ['options.txt', 'servers.dat', join('xaero', 'minimap'), 'XaeroWaypoints', join('config', 'jei', 'world')]
 // What the player collects while playing: an older copy never goes over a newer one.
 const COLLECTED_ENTRIES = ['xaero', 'XaeroWaypoints', 'XaeroWorldMap', 'journeymap', 'local', join('config', 'jei', 'world')]
 const LAST_PLAY_FILE = join('logs', 'latest.log')
@@ -57,6 +59,21 @@ async function findSource(gameDirs: string[]): Promise<string | undefined> {
   return candidates[0]?.gameDir
 }
 
+/** Changes when any of these games is played or the pack brings other settings: until then there is nothing to share. */
+export async function readSettingsStamp(gameDirs: string[], packSettings = ''): Promise<string> {
+  const played = await Promise.all(gameDirs.map(async (gameDir) => (await statIfExists(join(gameDir, LAST_PLAY_FILE)))?.mtimeMs ?? 0))
+  return [packSettings, ...gameDirs.map((gameDir, index) => `${gameDir.toLowerCase()}|${played[index]}`).sort()].join('\n')
+}
+
+export async function isStampedWith(stamp: string, gameDirs: string[]): Promise<boolean> {
+  const stamps = await Promise.all(gameDirs.map((gameDir) => readOwnJson<string | true>(join(gameDir, SHARED_MARK))))
+  return stamps.every((known) => known === stamp)
+}
+
+export async function stampSettings(stamp: string, gameDirs: string[]): Promise<void> {
+  for (const gameDir of gameDirs) await writeJsonAtomic(join(gameDir, SHARED_MARK), stamp)
+}
+
 async function listFiles(root: string, entry: string): Promise<string[]> {
   const stats = await statIfExists(join(root, entry))
   if (!stats) return []
@@ -100,17 +117,23 @@ export async function sharePlayerSettings(gameDirs: string[], isGameRunning?: ()
   const unique = [...new Map(gameDirs.map((gameDir) => [gameDir.toLowerCase(), gameDir])).values()]
   const source = await findSource(unique)
   if (!source) return true
-  const files = (await Promise.all(PLAYER_ENTRIES.map((entry) => listFiles(source, entry)))).flat()
-  for (const target of unique) {
-    if (target === source) continue
+  const targets = unique.filter((gameDir) => gameDir !== source)
+  for (const entries of [FIRST_ENTRIES, PLAYER_ENTRIES]) {
+    if (!(await copyEntries(source, targets, entries, isGameRunning))) return false
+  }
+  for (const gameDir of unique) await writeJsonAtomic(join(gameDir, SHARED_MARK), true)
+  return true
+}
+
+async function copyEntries(source: string, targets: string[], entries: string[], isGameRunning?: () => Promise<boolean>): Promise<boolean> {
+  const files = (await Promise.all(entries.map((entry) => listFiles(source, entry)))).flat()
+  for (const target of targets) {
     let isPaused = false
     await runConcurrently(files, async (file) => {
       if (await isGameRunning?.()) isPaused = true
       if (!isPaused) await copyIfDifferent(source, target, file)
     }, new AbortController().signal)
     if (isPaused) return false
-    await writeJsonAtomic(join(target, SHARED_MARK), true)
   }
-  await writeJsonAtomic(join(source, SHARED_MARK), true)
   return true
 }

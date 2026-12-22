@@ -2,6 +2,7 @@ import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -21,11 +22,39 @@ final class ModListeners {
   }
 
   void hush() throws Exception {
-    listenersTo(leaving).set(emptyLike(listenersTo(leaving).get()));
+    replaceListeners(leaving, emptyLike(listenersTo(leaving)));
     for (Class<?> event : everyFrame) {
       hearAgain(event);
-      AtomicReference<Object> listeners = listenersTo(event);
-      listeners.set(guarded(listeners.get()));
+      replaceListeners(event, guarded(listenersTo(event)));
+    }
+  }
+
+  /** From here on, those listening now hear this event only when it is allowed. */
+  void holdBack(Class<?> event, Callable<Boolean> isAllowed) throws Exception {
+    Object held = listenersTo(event);
+    Class<?> type = held.getClass().getComponentType();
+    Object gate = Array.newInstance(type, 1);
+    Array.set(gate, 0, Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> {
+      if (method.isDefault() || method.getDeclaringClass() == Object.class) return method.getReturnType() == String.class ? "glub-glub" : null;
+      if (!isAllowedOrFails(isAllowed)) return null;
+      for (int index = 0; index < Array.getLength(held); index++) {
+        try {
+          method.invoke(Array.get(held, index), args);
+        } catch (InvocationTargetException error) {
+          throw error.getCause();
+        }
+      }
+      return null;
+    }));
+    replaceListeners(event, gate);
+  }
+
+  private static boolean isAllowedOrFails(Callable<Boolean> isAllowed) {
+    try {
+      return isAllowed.call();
+    } catch (Exception error) {
+      error.printStackTrace();
+      return true;
     }
   }
 
@@ -41,11 +70,17 @@ final class ModListeners {
   }
 
   /** The list Forge goes through, which it makes again from what is registered whenever asked to. */
+  private Object listenersTo(Class<?> event) throws Exception {
+    return GlubLanAgent.call(listOf(event), "getListeners");
+  }
+
+  /** Which list that is depends on Forge: older ones keep it inside a reference. */
   @SuppressWarnings("unchecked")
-  private AtomicReference<Object> listenersTo(Class<?> event) throws Exception {
+  private void replaceListeners(Class<?> event, Object replacement) throws Exception {
     Object list = listOf(event);
-    GlubLanAgent.call(list, "getListeners");
-    return (AtomicReference<Object>) GlubLanAgent.field(list, "listeners");
+    Object kept = GlubLanAgent.field(list, "listeners");
+    if (kept instanceof AtomicReference) ((AtomicReference<Object>) kept).set(replacement);
+    else GlubLanAgent.setField(list, "listeners", replacement);
   }
 
   private void hearAgain(Class<?> event) throws Exception {

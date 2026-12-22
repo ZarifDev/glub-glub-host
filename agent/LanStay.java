@@ -3,7 +3,6 @@ import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -69,6 +68,8 @@ final class LanStay {
         LanHide.beforeFrame(minecraft);
       }
 
+      @Override public void afterFrame() throws Exception { LanHide.afterFrame(minecraft); }
+
       @Override public void beforeLeaving() throws Exception {
         if (watched != null) holdIfLeft(minecraft, playedServer);
         // A return that fails leaves the world all the same.
@@ -110,6 +111,10 @@ final class LanStay {
     GlubLanAgent.call(server, "m_236740_", profile);
   }
 
+  static boolean hasWorldToKeep() throws Exception {
+    return isStaying(watched);
+  }
+
   private static boolean isStaying(Object server) throws Exception {
     // Asked to close, by the app or by the game: that goes on as usual.
     return server != null && server == watched && (Boolean) GlubLanAgent.call(server, "m_130010_");
@@ -129,8 +134,7 @@ final class LanStay {
       if (screen == null || GlubLanAgent.field(minecraft, "f_91073_") != null) return;
       if (opens(screen.getClass().getName())) GlubLanAgent.call(event, "setCanceled", true);
     });
-    subscribe(loader, "net.minecraftforge.client.event.ScreenEvent$Init$Post",
-        (event) -> LanHide.watchQuitButtons(minecraft, (List<?>) GlubLanAgent.call(event, "getListenersList")));
+    mods.holdBack(Class.forName("net.minecraftforge.event.GameShuttingDownEvent", false, loader), LanHide::letsClose);
     // For a game that ends without saying so.
     Runtime.getRuntime().addShutdownHook(new Thread(LanStay::end, "glub-glub-lan-end"));
     isListening = true;

@@ -2,7 +2,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 
 /**
- * Tells of two moments of the game's loop that no event covers. The game asks its recorder something at each of them,
+ * Tells of the moments of the game's loop that no event covers. The game asks its recorder something at each of them,
  * so a recorder of ours stands in front of the game's own.
  */
 final class GameLoop {
@@ -10,8 +10,11 @@ final class GameLoop {
   /** Also asked at every frame, and then right before the game takes the server it will wait for. */
   private static final String BEFORE_LEAVING = "m_142763_";
 
+  private static final String AFTER_FRAME = "m_142758_";
+
   interface Listener {
     void beforeFrame() throws Exception;
+    void afterFrame() throws Exception;
     void beforeLeaving() throws Exception;
   }
 
@@ -37,6 +40,7 @@ final class GameLoop {
   private static void tell(Listener listener, String moment) {
     try {
       if (moment.equals(BEFORE_FRAME)) listener.beforeFrame();
+      else if (moment.equals(AFTER_FRAME)) listener.afterFrame();
       else if (moment.equals(BEFORE_LEAVING)) listener.beforeLeaving();
     } catch (Exception error) {
       // The game goes on as it would without this.

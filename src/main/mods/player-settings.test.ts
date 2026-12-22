@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile, readdir } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { sharePlayerSettings } from './player-settings'
+import { isStampedWith, readSettingsStamp, sharePlayerSettings, stampSettings } from './player-settings'
 
 async function gameFolder(root: string, name: string, options: string, playedAt?: Date): Promise<string> {
   const folder = join(root, name)
@@ -55,7 +55,45 @@ describe('sharePlayerSettings', () => {
   })
 })
 
+describe('the stamp of settings already shared', () => {
+  it('holds until a game is played, the pack brings other settings or a folder joins', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'settings-'))
+    const prism = await gameFolder(root, 'prism', 'keys', new Date('2026-01-01'))
+    const curse = await gameFolder(root, 'curse', 'keys')
+    const isShared = async (dirs: string[], pack: string) => isStampedWith(await readSettingsStamp(dirs, pack), dirs)
+    // Left by an older version.
+    await sharePlayerSettings([prism, curse])
+    expect(await isShared([prism, curse], 'pack')).toBe(false)
+    await stampSettings(await readSettingsStamp([prism, curse], 'pack'), [prism, curse])
+    expect(await isShared([curse, prism], 'pack')).toBe(true)
+    expect(await isShared([prism, curse], 'newer pack')).toBe(false)
+    expect(await isShared([prism, curse, await gameFolder(root, 'fresh', 'defaults')], 'pack')).toBe(false)
+    await utimes(join(prism, 'logs', 'latest.log'), new Date(), new Date())
+    expect(await isShared([prism, curse], 'pack')).toBe(false)
+    await rm(root, { recursive: true })
+  })
+})
+
 describe('what the player collects', () => {
+  it('has waypoints reaching every folder before the maps, which take minutes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'settings-'))
+    const played = await gameFolder(root, 'played', 'keys', new Date())
+    const others = [await gameFolder(root, 'first', 'old'), await gameFolder(root, 'second', 'old')]
+    for (const folder of ['minimap', 'world-map']) {
+      await mkdir(join(played, 'xaero', folder), { recursive: true })
+      await writeFile(join(played, 'xaero', folder, 'mine.txt'), folder)
+    }
+    // Two files in each of the two folders, and then a game opens.
+    let asked = 0
+    expect(await sharePlayerSettings([played, ...others], async () => ++asked > 4)).toBe(false)
+    for (const folder of others) {
+      expect(await optionsOf(folder)).toBe('keys')
+      expect(await readFile(join(folder, 'xaero', 'minimap', 'mine.txt'), 'utf8')).toBe('minimap')
+      await expect(stat(join(folder, 'xaero', 'world-map'))).rejects.toThrow()
+    }
+    await rm(root, { recursive: true })
+  })
+
   it('is never replaced by an older copy, while settings still follow the game played last', async () => {
     const root = await mkdtemp(join(tmpdir(), 'settings-'))
     const recent = await gameFolder(root, 'recent', 'my keys', new Date('2026-02-01'))

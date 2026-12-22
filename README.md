@@ -36,7 +36,7 @@ O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Mem
 - **Ligar Servidor:** roda um servidor à parte do seu jogo. Leva mais para abrir e usa mais memória.
 - **Abrir LAN:** o servidor roda dentro do seu próprio jogo, sem um segundo programa. Depois de clicar, entre no mundo por **Um jogador**. Só para grupos em Forge 1.20.1.
 
-Nos dois, você pode sair e os outros continuam. Na LAN, fechar o Minecraft só esconde a janela: use **Voltar ao jogo** no app para voltar e **Parar** para encerrar de vez. Enquanto escondido, o jogo segue ocupando memória.
+Nos dois, você pode sair e os outros continuam. Na LAN, fechar o Minecraft, pelo X, Alt+F4 ou menu, só esconde a janela: use **Voltar ao jogo** no app para voltar e **Parar** para encerrar de vez. Enquanto escondido, o jogo segue ocupando memória. Não encerre o Minecraft pelo Gerenciador de Tarefas: isso derruba o servidor.
 
 **Alguém já hospedando?** Deixe o app aberto e, no Minecraft, vá em **Multijogador** e escolha **Nome do grupo (Glub Glub)**.
 

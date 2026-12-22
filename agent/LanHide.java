@@ -1,20 +1,16 @@
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.util.List;
 import java.util.function.Consumer;
 
 /**
  * Closing the game while it hosts only takes its window away: the server lives in the same program, and to everyone
  * else the host is one more player who left. The app brings the window back, or closes the world and then the game.
  *
- * <p>This acts before the game announces it is closing, because mods take themselves apart at that and would be
- * broken when the host came back.
+ * <p>Every way out of the game, from the window, a key or a button of any mod, asks the game itself to close, and
+ * there it is held back. The mods are not told, because they take themselves apart and would be broken when the host
+ * came back.
  */
 final class LanHide {
   /** Nobody is watching: enough for the game's own tasks, and next to nothing for the processor. */
   private static final long HIDDEN_FRAME_MILLISECONDS = 100;
-  private static final String QUIT_LABEL = "menu.quit";
   private static final String SAVING = "Saindo do mundo";
 
   private enum Window { SHOWN, LEAVING_FULLSCREEN, HIDDEN }
@@ -25,15 +21,15 @@ final class LanHide {
   private static boolean wasFullscreen;
   private static Class<?> glfw;
   private static long handle;
-  private static Method closeAsked;
+  private static boolean isCloseAsked;
+  private static boolean isLettingGo;
 
   private LanHide() {}
 
-  /** The one question asked at every frame is ready beforehand; the rest is looked up when it happens. */
   static void prepare(Object minecraft) throws Exception {
     glfw = Class.forName("org.lwjgl.glfw.GLFW", false, minecraft.getClass().getClassLoader());
     handle = (Long) GlubLanAgent.call(GlubLanAgent.field(minecraft, "f_90990_"), "m_85439_");
-    closeAsked = glfw.getMethod("glfwWindowShouldClose", long.class);
+    isLettingGo = false;
   }
 
   /** Who is told when the window goes and comes back. */
@@ -45,22 +41,38 @@ final class LanHide {
     wantsShow = true;
   }
 
-  /** On the game's thread, before it looks at whether its window was closed. */
-  static void beforeFrame(Object minecraft) throws Exception {
-    if (window == Window.SHOWN) {
-      if (!LanStay.isWatching() || !(Boolean) closeAsked.invoke(null, handle)) return;
-      setCloseAsked(false);
-      // Halfway back, neither side holds the world: closing now would end it for everyone.
-      if (LanStay.isReturning()) return;
-      boolean isGone = false;
-      try {
-        isGone = close(minecraft);
-      } finally {
-        // Whatever went wrong, the player still gets to close the game.
-        if (!isGone) setCloseAsked(true);
-      }
-      return;
+  /** Answers whether the game may close now, as it is about to. */
+  static boolean letsClose() throws Exception {
+    if (isLettingGo || !LanStay.hasWorldToKeep()) return true;
+    isCloseAsked = true;
+    return false;
+  }
+
+  /** On the game's thread, before it checks whether it goes on. */
+  static void afterFrame(Object minecraft) throws Exception {
+    if (!isCloseAsked) return;
+    isCloseAsked = false;
+    GlubLanAgent.setField(minecraft, "f_91019_", true);
+    setCloseAsked(false);
+    // Halfway back, neither side holds the world: closing now would end it for everyone.
+    if (window != Window.SHOWN || LanStay.isReturning()) return;
+    boolean isGone = false;
+    try {
+      isGone = close(minecraft);
+    } finally {
+      // Whatever went wrong, the player still gets to close the game.
+      if (!isGone) letGo(minecraft);
     }
+  }
+
+  private static void letGo(Object minecraft) throws Exception {
+    isLettingGo = true;
+    window = Window.SHOWN;
+    GlubLanAgent.call(minecraft, "m_91395_");
+  }
+
+  static void beforeFrame(Object minecraft) throws Exception {
+    if (window == Window.SHOWN) return;
     if (wantsShow) {
       bringBack(minecraft);
       LanStay.askReturn();
@@ -68,8 +80,7 @@ final class LanHide {
     }
     if (LanStay.heldServer() == null) {
       // The world is over: the game goes the way it was first asked to.
-      window = Window.SHOWN;
-      GlubLanAgent.call(minecraft, "m_91395_");
+      letGo(minecraft);
       return;
     }
     if (window == Window.LEAVING_FULLSCREEN && !isExclusive()) hide();
@@ -88,15 +99,6 @@ final class LanHide {
     if (!wasFullscreen) hide();
     app.accept("hidden");
     return true;
-  }
-
-  private static boolean closeOrReport(Object minecraft) {
-    try {
-      return close(minecraft);
-    } catch (Exception error) {
-      error.printStackTrace();
-      return false;
-    }
   }
 
   /** The same steps as the button that goes back to the title. */
@@ -125,26 +127,6 @@ final class LanHide {
     onWindow("glfwShowWindow");
     onWindow("glfwFocusWindow");
     app.accept("shown");
-  }
-
-  /** The button that quits the game, on whatever screen it is, hides it instead while there is a world to keep. */
-  static void watchQuitButtons(Object minecraft, List<?> widgets) throws Exception {
-    ClassLoader loader = minecraft.getClass().getClassLoader();
-    Class<?> button = Class.forName("net.minecraft.client.gui.components.Button", false, loader);
-    Object quit = GlubLanAgent.call(Class.forName("net.minecraft.network.chat.Component", false, loader), "m_237115_", QUIT_LABEL);
-    String label = (String) GlubLanAgent.call(quit, "getString");
-    for (Object widget : widgets) {
-      if (!button.isInstance(widget) || !label.equals(GlubLanAgent.call(GlubLanAgent.call(widget, "m_6035_"), "getString"))) continue;
-      Field press = GlubLanAgent.find(button, "f_93717_");
-      Object usual = press.get(widget);
-      if (Proxy.isProxyClass(usual.getClass())) continue;
-      press.set(widget, Proxy.newProxyInstance(press.getType().getClassLoader(), new Class<?>[] {press.getType()}, (proxy, method, args) -> {
-        if (method.getDeclaringClass() == Object.class) return method.invoke(usual, args);
-        if (LanStay.isWatching() && closeOrReport(minecraft)) return null;
-        method.setAccessible(true);
-        return method.invoke(usual, args);
-      }));
-    }
   }
 
   private static void setCloseAsked(boolean isAsked) throws Exception {

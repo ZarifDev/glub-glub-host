@@ -13,6 +13,7 @@ public class LanStayTest {
 
   public interface Recorder {
     void m_142759_();
+    void m_142758_();
     boolean m_142763_();
     int frames();
   }
@@ -106,6 +107,7 @@ public class LanStayTest {
     final Glass f_90990_ = new Glass();
     Recorder f_167846_ = new Recorder() {
       public void m_142759_() {}
+      public void m_142758_() {}
       public boolean m_142763_() { return false; }
       public int frames() { return 7; }
     };

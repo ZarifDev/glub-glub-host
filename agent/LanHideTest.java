@@ -1,7 +1,6 @@
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
 import net.minecraftforge.eventbus.EventBus;
 import org.lwjgl.glfw.GLFW;
@@ -10,6 +9,7 @@ import org.lwjgl.glfw.GLFW;
 public class LanHideTest {
   public interface Recorder {
     void m_142759_();
+    void m_142758_();
     boolean m_142763_();
   }
 
@@ -52,10 +52,12 @@ public class LanHideTest {
     Level f_91073_ = new Level(connection);
     boolean f_91079_;
     Object f_91074_ = "host";
+    boolean f_91019_ = true;
     boolean isRunning = true;
     boolean isBroken;
     Recorder f_167846_ = new Recorder() {
       public void m_142759_() {}
+      public void m_142758_() {}
       public boolean m_142763_() { return false; }
     };
 
@@ -63,7 +65,11 @@ public class LanHideTest {
     boolean m_18695_() { return true; }
     void m_18701_(java.util.function.BooleanSupplier isOver) { assert isOver.getAsBoolean(); }
     void m_91152_(Object screen) {}
-    void m_91395_() { isRunning = false; }
+    /** Every way of closing the game ends up here. */
+    void m_91395_() {
+      if (f_91019_) bus.post(new Closing());
+      f_91019_ = false;
+    }
 
     void m_91320_(GenericDirtMessageScreen screen) {
       if (isBroken) throw new IllegalStateException("Another mod");
@@ -77,7 +83,13 @@ public class LanHideTest {
     void frame() {
       f_167846_.m_142759_();
       if (GLFW.isCloseAsked) m_91395_();
+      endFrame();
+    }
+
+    void endFrame() {
       GLFW.isExclusive = f_90990_.isFullscreen;
+      f_167846_.m_142758_();
+      isRunning = f_91019_;
     }
   }
 
@@ -97,17 +109,24 @@ public class LanHideTest {
   }
 
   public static class Leaving {}
+  public static class Closing {}
+
+  private static final EventBus bus = new EventBus();
+  private static int timesDismantled;
 
   public static void main(String[] args) throws Exception {
     // Without Forge there is nobody to listen to.
     GlubLanAgent.find(LanStay.class, "isListening").set(null, true);
-    LanStay.mods = new ModListeners(new EventBus(), Leaving.class);
+    LanStay.mods = new ModListeners(bus, Leaving.class);
+    bus.listen(Closing.class, (event) -> LanStay.quit());
+    bus.listen(Closing.class, (event) -> timesDismantled++);
+    LanStay.mods.holdBack(Closing.class, LanHide::letsClose);
     hidesInsteadOfClosing();
     leavesFullscreenFirst();
     closesForRealWhenTheWorldEnds();
     closesAsAlwaysWhenNotHosting();
     closesWhenHidingFails();
-    hidesFromTheQuitButton();
+    hidesWhateverAskedToClose();
     ignoresClosingWhileComingBack();
   }
 
@@ -129,6 +148,7 @@ public class LanHideTest {
     GLFW.isCloseAsked = true;
     game.frame();
     assert game.isRunning && server.isRunning && !GLFW.isVisible && game.f_91073_ == null;
+    assert timesDismantled == 0 : "The mods are still needed";
     game.frame();
     assert game.f_91079_ && game.f_91043_.stops > 0 : "Hidden, it neither draws nor plays";
     LanHide.show();
@@ -141,6 +161,7 @@ public class LanHideTest {
   private static void leavesFullscreenFirst() throws Exception {
     Game game = play(new Server(), true);
     GLFW.isCloseAsked = true;
+    game.frame();
     game.frame();
     game.frame();
     assert !GLFW.isVisible && !game.f_90990_.isFullscreen;
@@ -188,26 +209,25 @@ public class LanHideTest {
     LanStay.quit();
   }
 
-  private static void hidesFromTheQuitButton() throws Exception {
-    Game game = play(new Server(), false);
-    Button quit = new Button("menu.quit", (button) -> game.m_91395_());
-    int[] options = new int[1];
-    Button other = new Button("menu.options", (button) -> options[0]++);
-    LanHide.watchQuitButtons(game, Arrays.asList(quit, other, "not a button"));
-    LanHide.watchQuitButtons(game, Arrays.asList(quit, other));
-    other.press();
-    assert options[0] == 1;
-    quit.press();
-    assert game.isRunning && !GLFW.isVisible;
+  private static void hidesWhateverAskedToClose() throws Exception {
+    Server server = new Server();
+    Game game = play(server, false);
+    // A button of a mod, or a key of its own, that never goes through the window.
+    game.m_91395_();
+    game.endFrame();
+    assert game.isRunning && server.isRunning && !GLFW.isVisible;
+    game.m_91395_();
+    game.endFrame();
+    assert game.isRunning && server.isRunning : "Asked again with the window already gone";
+    timesDismantled = 0;
     LanStay.quit();
     game.frame();
-    assert !game.isRunning;
+    assert !game.isRunning && timesDismantled == 1 : "The world is over, and the mods hear it as always";
 
     Game alone = play(new Server(), false);
-    Button usual = new Button("menu.quit", (button) -> alone.m_91395_());
-    LanHide.watchQuitButtons(alone, Arrays.asList(usual));
     LanStay.unwatch();
-    usual.press();
+    alone.m_91395_();
+    alone.endFrame();
     assert !alone.isRunning;
   }
 }
