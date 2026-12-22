@@ -30,9 +30,13 @@ export class GoogleError extends Error {
   }
 }
 
-export class GoogleConnectionError extends Error {}
+export class GoogleConnectionError extends Error {
+  constructor(cause: unknown) {
+    super(NO_CONNECTION_MESSAGE, { cause })
+  }
+}
 
-export const hasGoogleStatus = (error: unknown, ...statuses: number[]): boolean => error instanceof GoogleError && statuses.includes(error.status)
+export const hasGoogleStatus = (error: unknown, status: number): boolean => error instanceof GoogleError && error.status === status
 
 /** The request may or may not have been applied: no response, or a server error. */
 export const isAmbiguousGoogleFailure = (error: unknown): boolean =>
@@ -88,7 +92,7 @@ export class GoogleClient {
         failure = new GoogleError(response.status, await readReason(response))
       } catch (error) {
         if (signal?.aborted) throw error
-        failure = new GoogleConnectionError(NO_CONNECTION_MESSAGE, { cause: error })
+        failure = new GoogleConnectionError(error)
       }
       if (failure instanceof GoogleError) {
         if (failure.status === HttpStatus.unauthorized) {

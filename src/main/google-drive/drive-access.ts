@@ -4,11 +4,13 @@ import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/
 import type { DriveCredentials } from './drive-credentials'
 import { driveFileUrl, updateDriveItem } from './drive-files'
 import { GoogleClient, hasGoogleStatus } from './google-client'
-import { readFolder, toGroupName } from './group-folder'
+import { DriveStorage } from './drive-storage'
+import { listOwnFolders, readFolder, toGroupName } from './group-folder'
 
 const EMAIL = /^[^\s@]+@[^\s@]+$/
 const EMAIL_REQUIRED_MESSAGE = 'Digite o e-mail da conta Google'
 const NO_ACCOUNT_MESSAGE = 'Esse e-mail não tem conta Google'
+const NAME_TAKEN_MESSAGE = 'Já existe um grupo com esse nome'
 const NOT_A_MEMBER_MESSAGE = 'Membro não encontrado'
 const MEMBER_ROLES = new Set(['owner', 'organizer', 'fileOrganizer', 'writer'])
 
@@ -27,7 +29,7 @@ export class DriveAccess implements GroupAccess {
   constructor(
     private readonly repo: WorldRepo,
     private readonly folderId: string,
-    credentials: DriveCredentials
+    private readonly credentials: DriveCredentials
   ) {
     this.client = new GoogleClient(credentials)
   }
@@ -36,9 +38,7 @@ export class DriveAccess implements GroupAccess {
     const folder = await readFolder(this.client, this.folderId)
     const owner = folder?.owners?.[0]
     if (!folder || !owner) return undefined
-    const canPush = folder.capabilities?.canEdit === true
-    const isPrivate = canPush && !(await this.listPermissions()).some(({ type }) => type === 'anyone' || type === 'domain')
-    return { owner: owner.emailAddress, name: toGroupName(folder.name), isPrivate, isAdmin: owner.me === true, canPush }
+    return { owner: owner.emailAddress, name: toGroupName(folder.name), isAdmin: owner.me === true, canPush: folder.capabilities?.canEdit === true }
   }
 
   /** Being added to the folder is enough: Drive has no invitation to accept. */
@@ -49,6 +49,9 @@ export class DriveAccess implements GroupAccess {
 
   async rename(name: string): Promise<WorldRepo> {
     const safeName = toGroupName(name)
+    // Drive accepts two folders of one name, but on each PC they would share a folder.
+    const others = (await listOwnFolders(this.client)).filter(({ id }) => id !== this.folderId)
+    if (others.some((folder) => toGroupName(folder.name).toLowerCase() === safeName.toLowerCase())) throw new Error(NAME_TAKEN_MESSAGE)
     await updateDriveItem(this.client, this.folderId, { name: safeName })
     return { owner: this.repo.owner, name: safeName }
   }
@@ -72,6 +75,7 @@ export class DriveAccess implements GroupAccess {
   async removeMember(login: string): Promise<void> {
     const member = (await this.listPermissions()).find(({ emailAddress }) => emailAddress?.toLowerCase() === login.toLowerCase())
     if (!member) throw new Error(NOT_A_MEMBER_MESSAGE)
+    await new DriveStorage(this.folderId, this.credentials).adoptFilesOf(login, new AbortController().signal)
     await this.client.requestJson('DELETE', driveFileUrl(this.folderId, `/permissions/${encodeURIComponent(member.id)}`))
   }
 

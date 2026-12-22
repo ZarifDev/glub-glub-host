@@ -260,10 +260,36 @@ describe('who can reach a group in Google Drive', () => {
   it('shows it only to members, and stops when one is removed', async () => {
     const access = (login: string) => new DriveAccess({ owner: ANA, name: 'mundo' }, folderId, google.credentialsOf(login))
     expect(await access('estranho@x.com').claim()).toBeUndefined()
-    expect(await access(BIA).claim()).toMatchObject({ owner: ANA, name: 'mundo', isPrivate: true, isAdmin: false })
+    expect(await access(BIA).claim()).toMatchObject({ owner: ANA, name: 'mundo', isAdmin: false })
     expect(await access(BIA).listMembers()).toEqual([{ login: ANA, isOwner: true }, { login: BIA, isOwner: false }])
     await access(ANA).removeMember(BIA)
     expect(await access(BIA).claim()).toBeUndefined()
     await expect(access(ANA).addMember('sem-arroba')).rejects.toThrow('e-mail')
+  })
+
+  it('keeps what a removed member sent, even if they erase it afterwards', async () => {
+    const { bia } = await shareFirstWorld()
+    await bia.write('level.dat', 'da bia')
+    await bia.close()
+    await backUpWorldBranch(storageOf(BIA), 5, signal)
+    await publishPlayerProfile(storageOf(BIA), BIA, { nick: 'Bia' })
+    await new DriveAccess({ owner: ANA, name: 'mundo' }, folderId, google.credentialsOf(ANA)).removeMember(BIA)
+    for (const [id, { owner }] of google.files) if (owner === BIA) google.files.delete(id)
+    const storage = storageOf(ANA)
+    const backup = await storage.readHead((await storage.listBranches('backup-', signal))[0], signal)
+    for (const commit of [await storage.readHead('main', signal), backup]) {
+      const { blobs } = await storage.readSnapshot(commit!, signal)
+      const contents = await Promise.all([...blobs.values()].map((blob) => storage.downloadBlob(blob, signal)))
+      expect(contents.map(String).sort()).toEqual(['casa', 'da bia'])
+    }
+    expect(await readPlayerProfile(storage, BIA)).toMatchObject({ nick: 'Bia' })
+  })
+
+  it('refuses the name of another group of the same owner', async () => {
+    const owner = google.credentialsOf(ANA)
+    await resolveDriveGroup({ mode: 'new', name: 'outro' }, owner)
+    const access = new DriveAccess({ owner: ANA, name: 'mundo' }, folderId, owner)
+    await expect(access.rename('Outro')).rejects.toThrow('Já existe')
+    expect(await access.rename('novo')).toMatchObject({ name: 'novo' })
   })
 })

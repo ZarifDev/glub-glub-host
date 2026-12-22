@@ -1,6 +1,6 @@
 import { HttpStatus } from '../github/http-status'
 import { LOCK_BRANCH, PLAYERS_BRANCH, WORLD_BRANCH } from '../group/repo-layout'
-import { createDriveItem, DOCUMENT_MEDIA_TYPE, driveFileUrl, FOLDER_MEDIA_TYPE, listDriveFiles, updateDriveItem } from './drive-files'
+import { createDriveItem, DOCUMENT_MEDIA_TYPE, driveFileUrl, FOLDER_MEDIA_TYPE, listDriveFiles, ownedBy, updateDriveItem } from './drive-files'
 import { hasGoogleStatus, type GoogleClient } from './google-client'
 
 const FOLDER_FIELDS = 'id,name,trashed,properties,owners(emailAddress,me),capabilities(canEdit)'
@@ -36,7 +36,7 @@ export async function readFolder(client: GoogleClient, folderId: string, signal?
     const folder = await client.requestJson<FolderResponse>('GET', driveFileUrl(folderId, `?fields=${FOLDER_FIELDS}`), { signal })
     return folder.trashed ? undefined : folder
   } catch (error) {
-    if (hasGoogleStatus(error, HttpStatus.notFound, HttpStatus.forbidden)) return undefined
+    if (hasGoogleStatus(error, HttpStatus.notFound)) return undefined
     throw error
   }
 }
@@ -48,7 +48,7 @@ export function registerIdOf(folder: FolderResponse, branch: string): string {
 }
 
 export const listOwnFolders = (client: GoogleClient) =>
-  listDriveFiles(client, `mimeType = '${FOLDER_MEDIA_TYPE}' and 'me' in owners and trashed = false and properties has { key='kind' and value='${FOLDER_KIND}' }`, 'id,name')
+  listDriveFiles(client, `mimeType = '${FOLDER_MEDIA_TYPE}' and ${ownedBy('me')} and trashed = false and properties has { key='kind' and value='${FOLDER_KIND}' }`, 'id,name')
 
 /** The registers' ids go on the folder last: without them it is not a group, so a cut creation leaves nothing half usable. */
 export async function createGroupFolder(client: GoogleClient, name: string): Promise<string> {

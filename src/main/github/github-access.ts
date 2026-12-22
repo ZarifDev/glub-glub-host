@@ -10,8 +10,10 @@ export class GitHubAccess implements GroupAccess {
     private readonly credentials: GitHubCredentials
   ) {}
 
-  describe(): Promise<GroupSummary | undefined> {
-    return fetchRepoSummary(GitHubClient.forRepo(this.repo, this.credentials))
+  /** A public repository shows the network password to anyone, so it is never taken for a group. */
+  async describe(): Promise<GroupSummary | undefined> {
+    const summary = await fetchRepoSummary(GitHubClient.forRepo(this.repo, this.credentials))
+    return summary?.isPrivate ? summary : undefined
   }
 
   claim(): Promise<GroupSummary | undefined> {

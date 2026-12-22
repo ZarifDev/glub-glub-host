@@ -3,7 +3,6 @@ import type { GroupMember, PendingInvite, WorldRepo } from '../../shared/contrac
 export type MemberSummary = Omit<GroupMember, 'isOnline' | 'playerName' | 'isOperator'>
 
 export interface GroupSummary extends WorldRepo {
-  isPrivate: boolean
   isAdmin: boolean
   canPush: boolean
 }

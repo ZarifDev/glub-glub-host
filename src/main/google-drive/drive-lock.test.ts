@@ -1,6 +1,7 @@
 /** Friends racing for the same lock, over a Google that answers late, with old data, or not at all. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostLock } from '../../shared/contract'
+import { publishPlayerProfile, readPlayerProfile } from '../group/player-profiles'
 import { HostLease, LOCK_STALE_AFTER_MS, readLock, type ClaimResult } from '../session/host-lease'
 import { DriveAccess } from './drive-access'
 import { resolveDriveGroup } from './drive-groups'
@@ -127,6 +128,13 @@ describe('the lock of a group in Google Drive', () => {
     await ana.release()
     expect(google.textOf('lock')).toBe('')
     expect(await bia.claim(FIELDS)).toEqual({ kind: 'claimed' })
+  })
+
+  it('does not get in the way of a friend whose profile is the first of the group', async () => {
+    const { leaseOf, storageOf } = await openGroup()
+    await leaseOf(FRIENDS[0]).claim(FIELDS)
+    await publishPlayerProfile(storageOf(FRIENDS[1]), FRIENDS[1], { nick: 'Bia' })
+    expect(await readPlayerProfile(storageOf(FRIENDS[0]), FRIENDS[1])).toMatchObject({ nick: 'Bia' })
   })
 
   it('damaged by hand can still be taken', async () => {

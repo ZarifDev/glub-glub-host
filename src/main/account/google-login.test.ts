@@ -92,6 +92,10 @@ it('renews the access once for everyone waiting, and leaves the account when Goo
   await Promise.all([credentials.readAccessToken(), credentials.readAccessToken()])
   await credentials.readAccessToken()
   expect(requests).toHaveLength(1)
+  // Without internet the account stays.
+  answerToken = () => { throw new TypeError('fetch failed') }
+  await expect(credentials.readAccessToken({ isRefreshForced: true })).rejects.toThrow('Sem conexão')
+  expect(profile.driveAccount).toBeDefined()
   answerToken = () => json({ error: 'invalid_grant' }, 400)
   await expect(credentials.readAccessToken({ isRefreshForced: true })).rejects.toThrow('Faça login')
   await vi.waitFor(() => expect(profile.driveAccount).toBeUndefined())

@@ -20,7 +20,6 @@ export interface DriveFile {
   id: string
   name: string
   createdTime?: string
-  ownedByMe?: boolean
   properties?: Record<string, string>
 }
 
@@ -42,6 +41,8 @@ const quoted = (value: string): string => `'${value.replaceAll('\\', '\\\\').rep
 
 export const inFolder = (folderId: string): string => `${quoted(folderId)} in parents and trashed = false`
 export const named = (name: string): string => `name = ${quoted(name)}`
+/** An e-mail, or `me`. */
+export const ownedBy = (login: string): string => `${quoted(login)} in owners`
 export const nameContains = (text: string): string => `name contains ${quoted(text)}`
 
 export async function listDriveFiles(client: GoogleClient, query: string, fields: string, signal?: AbortSignal): Promise<DriveFile[]> {
@@ -59,6 +60,10 @@ export async function listDriveFiles(client: GoogleClient, query: string, fields
 /** A folder or an empty document. */
 export async function createDriveItem(client: GoogleClient, file: NewDriveFile, signal?: AbortSignal): Promise<string> {
   return (await client.requestJson<DriveFile>('POST', `${FILES_URL}?fields=id`, { json: file, signal })).id
+}
+
+export async function copyDriveFile(client: GoogleClient, id: string, copy: NewDriveFile, signal?: AbortSignal): Promise<string> {
+  return (await client.requestJson<DriveFile>('POST', driveFileUrl(id, '/copy?fields=id'), { json: copy, signal, isRetryable: true })).id
 }
 
 export async function updateDriveItem(client: GoogleClient, id: string, change: object, signal?: AbortSignal): Promise<void> {
@@ -99,6 +104,10 @@ export async function uploadDriveFile(client: GoogleClient, file: NewDriveFile, 
     content.length <= MAX_MULTIPART_BYTES
       ? await client.requestJson<StoredUpload>('POST', `${UPLOAD_URL}?uploadType=multipart&${UPLOAD_FIELDS}`, { ...request, isRetryable: true, bytes: multipartBody(file, content) })
       : await uploadResumable(client, file, content, request)
-  if (stored.md5Checksum !== createHash('md5').update(content).digest('hex')) throw new Error(STORED_DIFFERENTLY_MESSAGE)
+  if (stored.md5Checksum !== createHash('md5').update(content).digest('hex')) {
+    // A mod is looked up by name, so a broken one left there would pass for the good one.
+    await updateDriveItem(client, stored.id, { trashed: true })
+    throw new Error(STORED_DIFFERENTLY_MESSAGE)
+  }
   return stored.id
 }

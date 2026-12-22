@@ -57,9 +57,10 @@ export class FakeGoogle {
     return { kind: 'google-drive', login, sessionId: login, readAccessToken: async () => login, onUnauthorized: () => undefined }
   }
 
-  readonly fetch = async (address: string | URL, init: RequestInit = {}): Promise<Response> => {
-    const user = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '')
-    const call: Call = { user, method: init.method ?? 'GET', url: new URL(address), init }
+  readonly fetch = async (address: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+    const headers = address instanceof Request ? address.headers : new Headers(init.headers)
+    const user = String(headers.get('authorization')).replace('Bearer ', '')
+    const call: Call = { user, method: init.method ?? 'GET', url: new URL(address instanceof Request ? address.url : address), init }
     this.calls.push(call)
     await this.wait()
     init.signal?.throwIfAborted()
@@ -114,10 +115,11 @@ export class FakeGoogle {
   private answer({ user, method, url, init }: Call): Response {
     if (url.hostname === 'docs.googleapis.com') return this.answerDocs(user, method, url, init)
     if (url.pathname.startsWith('/upload/')) return this.answerUpload(user, method, url, init)
-    const [, id, action, permissionId] = /^\/drive\/v3\/files(?:\/([^/]+))?(?:\/(permissions)(?:\/(.+))?)?$/.exec(url.pathname) ?? []
+    const [, id, action, permissionId] = /^\/drive\/v3\/files(?:\/([^/]+))?(?:\/(permissions|copy)(?:\/(.+))?)?$/.exec(url.pathname) ?? []
     if (!id) return method === 'POST' ? this.json({ id: this.create(user, JSON.parse(String(init.body)), Buffer.alloc(0)).id }) : this.list(user, url)
     const file = this.files.get(id)
     if (!file || !this.canSee(user, file)) return this.json({ error: { errors: [{ reason: 'notFound' }] } }, 404)
+    if (action === 'copy') return this.json({ id: this.create(user, JSON.parse(String(init.body)), file.content).id })
     if (action) return this.answerPermissions(file, method, permissionId, init)
     if (method === 'GET' && url.searchParams.get('alt') === 'media') return new Response(new Uint8Array(file.content), { headers: { date: new Date(this.now).toUTCString() } })
     if (method === 'PATCH') {
@@ -202,6 +204,7 @@ export class FakeGoogle {
     const prefix = /name contains '([^']+)'/.exec(query)?.[1]
     const mimeType = /mimeType = '([^']+)'/.exec(query)?.[1]
     const kind = /value='([^']+)'/.exec(query)?.[1]
+    const owner = /'([^']+)' in owners/.exec(query)?.[1]
     const files = [...this.files.values()].filter(
       (file) =>
         !file.trashed &&
@@ -211,7 +214,7 @@ export class FakeGoogle {
         (!prefix || file.name.startsWith(prefix)) &&
         (!mimeType || file.mimeType === mimeType) &&
         (!kind || file.properties.kind === kind) &&
-        (!query.includes("'me' in owners") || file.owner === user)
+        (!owner || file.owner === (owner === 'me' ? user : owner))
     )
     return this.json({ files: files.map((file) => this.describe(user, file)) })
   }

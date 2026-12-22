@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { GoogleConnectionError } from './google-client'
 
 const AUTHORIZATION_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -49,12 +50,19 @@ const randomText = (): string => randomBytes(VERIFIER_BYTES).toString('base64url
 
 async function requestTokens(app: GoogleApp, fields: Record<string, string>, signal?: AbortSignal): Promise<GoogleTokens> {
   const timeout = AbortSignal.timeout(TOKEN_TIMEOUT_MS)
-  const response = await fetch(TOKEN_URL, {
-    method: 'POST',
-    body: new URLSearchParams({ client_id: app.clientId, ...(app.clientSecret && { client_secret: app.clientSecret }), ...fields }),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout
-  })
-  const answer = (await response.json()) as TokenResponse
+  let response: Response
+  let answer: TokenResponse
+  try {
+    response = await fetch(TOKEN_URL, {
+      method: 'POST',
+      body: new URLSearchParams({ client_id: app.clientId, ...(app.clientSecret && { client_secret: app.clientSecret }), ...fields }),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+    })
+    answer = (await response.json()) as TokenResponse
+  } catch (error) {
+    if (signal?.aborted) throw new Error(DENIED_MESSAGE, { cause: error })
+    throw new GoogleConnectionError(error)
+  }
   if (answer.error === 'invalid_grant') throw new SignInExpiredError()
   if (!response.ok || !answer.access_token || !answer.expires_in) throw new Error(`${FAILED_MESSAGE} (${answer.error ?? response.status})`)
   // The person can untick the access on Google's page and still finish the sign-in.

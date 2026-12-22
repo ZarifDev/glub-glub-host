@@ -21,7 +21,7 @@ import { RecentValues } from '../storage/recent-values'
 import { DocRegister, DriveConflictError, type RegisterState } from './doc-register'
 import type { DriveCredentials } from './drive-credentials'
 import { BLOB_NAME, findUnusedFiles, RETIRED_NAME, SNAPSHOT_NAME } from './drive-cleanup'
-import { createDriveItem, driveDownloadUrl, inFolder, listDriveFiles, nameContains, named, updateDriveItem, uploadDriveFile } from './drive-files'
+import { copyDriveFile, createDriveItem, driveDownloadUrl, inFolder, listDriveFiles, nameContains, named, ownedBy, updateDriveItem, uploadDriveFile } from './drive-files'
 import { decodeSnapshot, encodeSnapshot, type DriveSnapshot } from './drive-snapshot'
 import { GoogleClient, isAmbiguousGoogleFailure } from './google-client'
 import { readFolder, REGISTER_BRANCHES, registerIdOf } from './group-folder'
@@ -102,6 +102,8 @@ export class DriveStorage implements GroupStorage {
   }
 
   async readHead(branch: string, signal?: AbortSignal): Promise<string | undefined> {
+    // Its register holds the lock itself, never a version.
+    if (branch === LOCK_BRANCH) return undefined
     if (isRegisterBranch(branch)) return this.headIn(await (await this.registerOf(branch)).read(signal))
     return (await this.findCopies(named(branch), signal))[0]?.properties?.commit
   }
@@ -196,10 +198,51 @@ export class DriveStorage implements GroupStorage {
       await keep(head && (await this.loadSnapshot(head)).parent)
     }
     for (const copy of copies) await keep(copy.properties?.commit)
-    const files = await listDriveFiles(this.client, `${inFolder(this.folderId)} and 'me' in owners`, 'id,name,createdTime')
+    const files = await listDriveFiles(this.client, `${inFolder(this.folderId)} and ${ownedBy('me')}`, 'id,name,createdTime')
     // Someone sent a world meanwhile: what is in use has to be read again, which the next upload does.
     if (String(await readHeads()) !== String(heads)) return
     for (const { id } of findUnusedFiles(files, kept, this.serverNow())) await updateDriveItem(this.client, id, { trashed: true })
+  }
+
+  /**
+   * Whoever leaves the group still owns what they sent and could erase it, so the owner's app makes its own copy of
+   * whatever is in use. The copy is made inside Google, without passing through this PC.
+   */
+  async adoptFilesOf(login: string, signal: AbortSignal): Promise<void> {
+    const theirs = new Set((await listDriveFiles(this.client, `${inFolder(this.folderId)} and ${ownedBy(login)}`, 'id', signal)).map(({ id }) => id))
+    if (theirs.size === 0) return
+    const copies = new Map<string, Promise<string>>()
+    for (const branch of [WORLD_BRANCH, PLAYERS_BRANCH]) {
+      const head = await this.readHead(branch, signal)
+      if (!head) continue
+      const own = await this.adoptVersion(head, theirs, copies, signal)
+      if (own !== head) await this.moveHead(branch, head, own, signal)
+    }
+    for (const { id, name, properties } of await this.findCopies(nameContains(BACKUP_BRANCH_PREFIX), signal)) {
+      if (!properties?.commit) continue
+      const own = await this.adoptVersion(properties.commit, theirs, copies, signal)
+      if (own === properties.commit && !theirs.has(id)) continue
+      await this.createBranch(name, own, signal)
+      await updateDriveItem(this.client, id, { name: RETIRED_NAME }, signal)
+    }
+  }
+
+  /** The same version when nothing in it belongs to whoever is leaving. */
+  private async adoptVersion(commit: string, theirs: Set<string>, copies: Map<string, Promise<string>>, signal: AbortSignal): Promise<string> {
+    const { author, message, blobs: current } = await this.loadSnapshot(commit, signal)
+    const blobs = new Map(current)
+    const leaving = [...blobs].filter(([, { fileId }]) => theirs.has(fileId!))
+    if (leaving.length === 0 && !theirs.has(commit)) return commit
+    await runConcurrently(
+      leaving,
+      async ([path, blob], taskSignal) => {
+        const copying = copies.get(blob.fileId!) ?? copyDriveFile(this.client, blob.fileId!, { name: BLOB_NAME, parents: [this.folderId] }, taskSignal)
+        copies.set(blob.fileId!, copying)
+        blobs.set(path, { ...blob, fileId: await copying })
+      },
+      signal
+    )
+    return this.uploadSnapshot({ author, message, blobs }, signal)
   }
 
   private findCopies(query: string, signal?: AbortSignal) {
@@ -310,7 +353,10 @@ export class DriveStorage implements GroupStorage {
     const blobs = new Map(parent ? (await this.loadSnapshot(parent, signal)).blobs : [])
     for (const { path, blob } of changes) blob ? blobs.set(path, blob) : blobs.delete(path)
     const author = { name: this.credentials.login, date: this.serverNow().toISOString() }
-    const snapshot: DriveSnapshot = { author, message, parent, blobs }
+    return this.uploadSnapshot({ author, message, parent, blobs }, signal)
+  }
+
+  private async uploadSnapshot(snapshot: DriveSnapshot, signal?: AbortSignal): Promise<string> {
     const commit = await uploadDriveFile(this.client, { name: SNAPSHOT_NAME, parents: [this.folderId] }, encodeSnapshot(snapshot), { signal })
     this.snapshots.remember(commit, snapshot)
     return commit
