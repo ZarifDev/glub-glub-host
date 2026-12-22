@@ -29,11 +29,12 @@
   --stroke-window-icon: 1px;
   --size-icon-md: 18px;
   --size-icon-lg: 28px;
+  --size-icon-choice: 24px;
   --size-icon-xl: 36px;
   --size-icon-badge: 56px;
   --size-server-hero: 208px;
-  --size-server-hero-status: calc(var(--size-state-badge) + var(--space-lg));
-  --size-server-hero-icon: 96px;
+  --size-server-hero-status: calc(var(--size-server-hero) - 2 * var(--space-lg));
+  --size-server-hero-icon: 88px;
   --scale-server-asleep: calc(100 / 61);
   --size-host-select: 176px;
   --size-state-badge: 104px;
@@ -52,7 +53,10 @@
   --ratio-progress-indeterminate: 0.4;
   --size-content: 520px;
   --size-step-column: 384px;
-  --size-step-bottom: 144px;
+  --space-heading-top: max(var(--space-xl), calc(50vh - 320px));
+  --space-step-actions: calc(max(var(--space-xl), calc(50vh - 288px)) + 120px);
+  --size-step-lead: 96px;
+  --size-choice-tile: 304px;
   --size-sidebar: 35%;
   --size-server-item: 124px;
   --size-server-curve: var(--radius-window);
@@ -92,6 +96,7 @@
   --scale-pressed: 0.985;
   --motion-travel: var(--space-sm);
   --duration-fast: 120ms;
+  --duration-screen: 180ms;
   --duration-base: 240ms;
   --duration-icon-morph: 400ms;
   --duration-indeterminate: 1200ms;
@@ -196,6 +201,7 @@
   :root {
     --motion-travel: 0px;
     --duration-fast: 0ms;
+    --duration-screen: 0ms;
     --duration-base: 0ms;
     --duration-icon-morph: 0ms;
     --duration-indeterminate: 0ms;

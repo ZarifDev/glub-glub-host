@@ -24,7 +24,7 @@ interface ServerLaunchActionProps {
 }
 
 export function ServerLaunchAction({ canOpen, start, hiddenGame }: ServerLaunchActionProps) {
-  const { value: launchers, errorMessage: detectionError } = useLoadedValue(loadLaunchers, canOpen, true)
+  const { value: launchers, errorMessage: detectionError } = useLoadedValue(loadLaunchers, { isEnabled: canOpen, refreshOnFocus: true })
   const { isBusy, errorMessage, run } = useAsyncAction()
   const [chosenLauncher, setChosenLauncher] = useState<MinecraftLauncher>()
   const pickerId = useId()

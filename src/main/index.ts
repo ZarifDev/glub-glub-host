@@ -49,6 +49,7 @@ import { lanAgentCopyName, startLanAgent } from './session/lan/lan-agent'
 import { ensureRuntime } from './setup/server-jar'
 import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
+import { listLauncherModFolders } from './mods/local-mod-finder'
 import { readLastServerMods } from './mods/server-mods-cache'
 import { GAME_FOLDERS_RECORD, isAnyGameRunning } from './mods/running-games'
 import { PRISM_DATA_FOLDER, findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
@@ -72,6 +73,7 @@ const GROUP_SETTINGS_REFRESH_MS = 10 * MS_PER_MINUTE
 const PENDING_MODS_RETRY_MS = MS_PER_MINUTE / 2
 // Looked at often, done seldom: only a moment with nothing going on is used.
 const CLEANUP_CHECK_MS = 30 * MS_PER_MINUTE
+const GAME_NICK_RETRY_MS = 10_000
 const CLEANUP_INTERVAL_MS = 6 * 60 * MS_PER_MINUTE
 const CLEANUP_READ_TIMEOUT_MS = MS_PER_MINUTE
 // As in app-update.yml, which electron-builder names after the package.
@@ -160,7 +162,7 @@ function startApp(): void {
         repo: group,
         credentials,
         login: account.login,
-        playerName: profile.playerName,
+        playerName: profile.playerName || account.login,
         serverDir: getServerDir(group),
         resolveWorldDir: () => worldLocation.resolveWorldDir(group),
         carryPlayerData: async () => carryPlayerData(await worldLocation.resolveWorldDir(group), (await readMemberProfiles(group, credentials)).map(({ nick, previousNicks = [] }) => ({ nick, previousNicks }))),
@@ -175,7 +177,7 @@ function startApp(): void {
           lanAnnouncer.show(status.phase === 'hosting' ? group.name : undefined)
           restoreServerList = () => listGroupServer(group, IDLE_SESSION_STATUS)
           listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
-          if (status.host?.movedTo) groups.refreshGroupSettings().catch((error: unknown) => console.warn('Novo lugar do grupo não seguido', error))
+          if (status.host?.movedTo) groups.refreshGroupSettings().catch((error: unknown) => console.warn('Novo lugar do servidor não seguido', error))
         },
         loginAtAddress: (address) => beacon.loginAtAddress(group, address),
         readLoginsInGame: () => beacon.loginsInGame(group),
@@ -183,7 +185,7 @@ function startApp(): void {
         waitForRadminIp,
         joinRadminNetwork: async (signal) => {
           // The owner may have changed the network since the app opened.
-          await groups.refreshGroupSettings().catch((error: unknown) => console.warn('Rede do grupo não conferida', error))
+          await groups.refreshGroupSettings().catch((error: unknown) => console.warn('Rede do servidor não conferida', error))
           const current = findActiveGroup(await profiles.load()) ?? group
           await radminNetworks.join(current, isOwnedBy(group, account.login), signal)
         },
@@ -268,7 +270,7 @@ function startApp(): void {
     autoInstallMarkPath: getAutoInstallMarkPath()
   })
 
-  const isChangingGroup = (): boolean => groups.isJoining || groups.isPublishingMods || groups.isMoving
+  const isChangingGroup = (): boolean => groups.isJoining || groups.mods.isPublishing || groups.isMoving
 
   async function applyProfile(profile: LocalProfile): Promise<void> {
     isBackgroundSyncOn = profile.settings.isAutoSyncEnabled
@@ -305,7 +307,8 @@ function startApp(): void {
     sessions,
     autoUpdate,
     worldLocation,
-    hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo))
+    hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
+    adoptGameNick
   })
 
   /** The login launch stops first, so two syncs never touch the same world folder. */
@@ -340,6 +343,7 @@ function startApp(): void {
     await killOrphanServer().catch((error) => console.warn('Servidor antigo não encerrado', error))
     beacon.start()
     await adoptGameNick().catch((error) => console.warn('Nick do jogo não detectado', error))
+    watchForGameNick()
     const profile = await profiles.load()
     applyLoginItem(profile.settings.opensAtLogin)
     await applyProfile(profile)
@@ -351,13 +355,13 @@ function startApp(): void {
       return accountOf(profile, findActiveGroup(profile)) !== undefined
     }
     const refreshSettings = async (): Promise<void> => {
-      await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
+      await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do servidor não atualizada', error))
       if (!(await isGroupReachable())) return
-      await groups.separateSwallowedMods().catch((error) => console.warn('Mods adicionados não separados do pack', error))
+      await groups.mods.separateSwallowedMods().catch((error) => console.warn('Mods adicionados não separados do pack', error))
     }
     const sendPendingMods = async (): Promise<void> => {
       if (!(await isGroupReachable())) return
-      if (await groups.sendPendingMods()) sessions.wakeSync()
+      if (await groups.mods.sendPendingMods()) sessions.wakeSync()
     }
     setInterval(() => void sendPendingMods().catch((error: unknown) => console.warn('Mods pendentes não enviados', error)), PENDING_MODS_RETRY_MS)
     setInterval(() => void cleanWhenIdle(), CLEANUP_CHECK_MS)
@@ -411,11 +415,21 @@ function startApp(): void {
     }
   }
 
-  /** The name the game uses wins over a typed one, so the skin and the in-game marks match. */
+  /** Nobody is asked for the nick: on a PC that never ran the game it shows up with the first one. */
+  function watchForGameNick(): void {
+    const search = setInterval(() => {
+      profiles
+        .load()
+        .then(({ playerName }) => (playerName ? clearInterval(search) : adoptGameNick()))
+        .catch((error: unknown) => console.warn('Nick do jogo não detectado', error))
+    }, GAME_NICK_RETRY_MS)
+  }
+
+  /** The name the game uses wins over a saved one, so the skin and the in-game marks match. */
   async function adoptGameNick(): Promise<void> {
     const { playerName, settings } = await profiles.load()
-    // A launcher with its own folder is only known through the saves folder.
-    const extraGameDirs = settings.savesDir ? [dirname(settings.savesDir)] : []
+    const launcherDirs = (await listLauncherModFolders()).map((modsFolder) => dirname(modsFolder))
+    const extraGameDirs = [...(settings.savesDir ? [dirname(settings.savesDir)] : []), ...launcherDirs]
     const detected = await detectPlayerName(app.getPath('appData'), extraGameDirs)
     if (detected && detected !== playerName) await profiles.update((profile) => ({ ...profile, playerName: detected }))
   }

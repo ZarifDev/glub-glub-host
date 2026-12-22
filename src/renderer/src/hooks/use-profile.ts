@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import type { LocalProfile } from '../../../shared/contract'
 import { describeError, hostApi } from '../app/glub-glub-host'
 
@@ -6,14 +6,18 @@ export function useProfile() {
   const [profile, setProfile] = useState<LocalProfile>()
   const [errorMessage, setErrorMessage] = useState<string>()
 
+  // A new profile may open another screen.
+  const show = (current: LocalProfile) =>
+    startTransition(() => {
+      setProfile(current)
+      setErrorMessage(undefined)
+    })
   const revision = useRef(0)
   const reload = useCallback(() => {
     const requested = ++revision.current
     hostApi.getProfile().then(
       (loaded) => {
-        if (requested !== revision.current) return
-        setProfile(loaded)
-        setErrorMessage(undefined)
+        if (requested === revision.current) show(loaded)
       },
       (error) => {
         if (requested === revision.current) setErrorMessage(describeError(error))
@@ -24,8 +28,7 @@ export function useProfile() {
   useEffect(reload, [reload])
   useEffect(() => hostApi.onProfile((current) => {
     revision.current++
-    setProfile(current)
-    setErrorMessage(undefined)
+    show(current)
   }), [])
 
   return { profile, errorMessage, reload }

@@ -16,7 +16,7 @@ import { SETTINGS_FILE, WORLD_BRANCH } from './repo-layout'
 
 const COPY_COMMIT_MESSAGE = 'Mundo copiado'
 const COPIED_DIFFERENTLY_MESSAGE = 'A cópia do mundo saiu diferente'
-const EMPTY_GROUP_MESSAGE = 'Grupo sem configuração'
+const EMPTY_GROUP_MESSAGE = 'Servidor sem configuração'
 
 export interface GroupCopyRequest {
   from: ModAccess

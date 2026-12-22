@@ -1,0 +1,14 @@
+.profile-button {
+  --size-avatar: var(--size-sidebar-profile);
+  /* Above the window drag strip, which would otherwise take the hover and the click. */
+  position: relative;
+  z-index: 1;
+  display: flex;
+  padding: 0;
+  -webkit-app-region: no-drag;
+  border-radius: var(--radius-pill);
+}
+
+.profile-button:hover {
+  opacity: var(--opacity-hover);
+}

@@ -9,9 +9,9 @@ export function useGroupActivity({ owner, name }: WorldRepo, isEnabled: boolean,
     try {
       return await hostApi.getGroupActivity({ owner, name })
     } catch (error) {
-      console.warn('Atividade do grupo não lida', error)
+      console.warn('Atividade do servidor não lida', error)
       return 'unreachable'
     }
   }, [owner, name, refresh, observed])
-  return useLoadedValue(load, isEnabled).value
+  return useLoadedValue(load, { isEnabled }).value
 }

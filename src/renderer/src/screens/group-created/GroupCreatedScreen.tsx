@@ -1,10 +1,7 @@
 import { faCheck, faCopy } from '@fortawesome/free-solid-svg-icons'
-import { RadminLink } from '../../components/radmin-link/RadminLink'
 import { Button } from '../../components/button/Button'
-import { ErrorMessage } from '../../components/error-message/ErrorMessage'
-import { Screen } from '../../components/screen/Screen'
+import { StepScreen } from '../../components/step-screen/StepScreen'
 import { useCopy } from '../../hooks/use-copy'
-import './group-created-screen.css'
 
 interface GroupCreatedScreenProps {
   inviteCode: string
@@ -14,11 +11,11 @@ interface GroupCreatedScreenProps {
 export function GroupCreatedScreen({ inviteCode, onContinue }: GroupCreatedScreenProps) {
   const { isCopied, errorMessage, copy } = useCopy()
   return (
-    <Screen
-      title="Grupo criado"
-      footer={
+    <StepScreen
+      title="Servidor criado"
+      errorMessage={errorMessage}
+      actions={
         <>
-          <ErrorMessage message={errorMessage} />
           <Button
             label={isCopied ? 'Copiado' : 'Copiar código'}
             icon={isCopied ? faCheck : faCopy}
@@ -27,9 +24,6 @@ export function GroupCreatedScreen({ inviteCode, onContinue }: GroupCreatedScree
           <Button label="Continuar" variant="secondary" onClick={onContinue} />
         </>
       }
-    >
-      <p className="group-created-hint">Amigos na rede do <RadminLink /> veem o grupo sozinhos. Fora dela, mande o código.</p>
-      <p className="group-created-code">{inviteCode}</p>
-    </Screen>
+    />
   )
 }

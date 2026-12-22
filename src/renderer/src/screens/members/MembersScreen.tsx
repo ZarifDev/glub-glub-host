@@ -1,7 +1,6 @@
 import { faRightFromBracket, faUserGroup } from '@fortawesome/free-solid-svg-icons'
-import { useCallback, useState } from 'react'
+import { startTransition, useCallback, useState } from 'react'
 import type { GroupMember, StoredRepo } from '../../../../shared/contract'
-import { storageKindOf } from '../../../../shared/storage-account'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { Avatar } from '../../components/avatar/Avatar'
@@ -14,6 +13,7 @@ import { LoadedContent } from '../../components/loaded-content/LoadedContent'
 import { Screen } from '../../components/screen/Screen'
 import { StatePanel } from '../../components/state-panel/StatePanel'
 import { useAsyncAction } from '../../hooks/use-async-action'
+import { membersKey } from '../../hooks/cache-keys'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 import { useSubscription } from '../../hooks/use-subscription'
 import { MemberDetailScreen } from './MemberDetailScreen'
@@ -34,8 +34,9 @@ export function MembersScreen({ group, isOwner, isSessionActive, onLeftGroup, on
   const presence = useSubscription(hostApi.onPresence, '')
   // reloadCount and presence change the loader identity, which makes the hook load again.
   const loadMembers = useCallback(() => hostApi.listMembers(), [reloadCount, presence])
-  const { value, errorMessage } = useLoadedValue(loadMembers)
+  const { value, errorMessage } = useLoadedValue(loadMembers, { cacheKey: membersKey(group) })
   const [selectedLogin, setSelectedLogin] = useState<string>()
+  const showMember = (login: string | undefined) => startTransition(() => setSelectedLogin(login))
   const leaving = useAsyncAction()
 
   const selected = value?.find((member) => member.login === selectedLogin)
@@ -46,7 +47,7 @@ export function MembersScreen({ group, isOwner, isSessionActive, onLeftGroup, on
         member={selected}
         isRemoveBlocked={isSessionActive}
         onChanged={() => setReloadCount((count) => count + 1)}
-        onBack={() => setSelectedLogin(undefined)}
+        onBack={() => showMember(undefined)}
       />
     )
   }
@@ -71,7 +72,7 @@ export function MembersScreen({ group, isOwner, isSessionActive, onLeftGroup, on
                     leading={<Avatar login={member.login} nick={member.playerName} photo={member.photo} isGitHubPhoto={member.isGitHubPhoto} />}
                     label={member.playerName ?? member.login}
                     detail={memberStatus(member)}
-                    onClick={() => setSelectedLogin(member.login)}
+                    onClick={() => showMember(member.login)}
                   />
                 ) : (
                   <InfoRow
@@ -87,7 +88,7 @@ export function MembersScreen({ group, isOwner, isSessionActive, onLeftGroup, on
           )
         }
       </LoadedContent>
-      {isOwner && (value || errorMessage) && <InviteSection storage={storageKindOf(group)} />}
+      <LoadedContent value={isOwner && (value || errorMessage) ? group : undefined}>{(owned) => <InviteSection group={owned} />}</LoadedContent>
       {!isOwner && (
         <ListGroup>
           <ConfirmAction

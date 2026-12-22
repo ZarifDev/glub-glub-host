@@ -36,7 +36,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'CurseForge', 'storage.json'), JSON.stringify({ 'minecraft-settings': { minecraftRoot: join(root, 'curse') } }))
   const instances = join(root, 'PrismLauncher', 'instances')
   games = {
-    group: await game(join(instances, 'glub-glub-Grupo', 'minecraft'), '2026-01-02'),
+    group: await game(join(instances, 'glub-glub-Servidor', 'minecraft'), '2026-01-02'),
     own: await game(join(instances, 'Meu Pack', 'minecraft'), '2026-01-01'),
     curse: await game(join(root, 'curse', 'Instances', 'pack'), '2026-01-03'),
     official: await game(join(root, 'jogo'), '2026-01-04')
@@ -47,7 +47,7 @@ afterEach(() => rm(root, { recursive: true, force: true }))
 
 it('starts in Prism the copy played last there, once', async () => {
   expect(await startPack(prism, Object.values(games))).toBe(true)
-  expect(spawn).toHaveBeenCalledExactlyOnceWith('prismlauncher.exe', ['--launch', 'glub-glub-Grupo'], expect.anything())
+  expect(spawn).toHaveBeenCalledExactlyOnceWith('prismlauncher.exe', ['--launch', 'glub-glub-Servidor'], expect.anything())
   // Another click while the game is on its way.
   expect(await startPack(prism, Object.values(games))).toBe(false)
   expect(spawn).toHaveBeenCalledTimes(1)

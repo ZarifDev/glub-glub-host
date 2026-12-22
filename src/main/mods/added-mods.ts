@@ -16,7 +16,7 @@ import { isInVersionRange } from './version-range'
 
 const wrongVersionMessage = (name: string, minecraftVersion: string): string => `${name} não é para o Minecraft ${minecraftVersion}`
 const missingMessage = (name: string, ids: string[]): string => `Falta ${ids.join(', ')}: adicione junto de ${name}`
-const duplicateMessage = (name: string): string => `O grupo já tem o mod de ${name}`
+const duplicateMessage = (name: string): string => `O servidor já tem o mod de ${name}`
 const neededMessage = (name: string): string => `${name} precisa dele: tire primeiro`
 const NAME_PREFIX_LENGTH = 8
 

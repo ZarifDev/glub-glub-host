@@ -33,3 +33,18 @@ it('releases allocated resources when the shader program cannot link', () => {
   expect(gl.deleteProgram).toHaveBeenCalledWith(program)
   expect(gl.deleteBuffer).toHaveBeenCalledWith(buffer)
 })
+
+it('paints again at the new size without waiting for a frame', () => {
+  const calls: string[] = []
+  const gl = new Proxy({} as Record<string, unknown>, {
+    get: (_, name: string) => name === name.toUpperCase() ? name : (...args: unknown[]) => {
+      if (name === 'viewport' || name === 'drawArrays') calls.push(`${name} ${args.join()}`)
+      return {}
+    }
+  })
+  const canvas = { width: 320, height: 104, getContext: () => gl } as unknown as HTMLCanvasElement
+  const renderer = createServerGlowRenderer(canvas)!
+  canvas.width = 200
+  renderer.redraw()
+  expect(calls).toEqual(['viewport 0,0,200,104', 'drawArrays TRIANGLES,0,3'])
+})

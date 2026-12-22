@@ -32,8 +32,8 @@ const MAX_CACHED_SNAPSHOTS = 4
 const MAX_CACHED_FILE_BYTES = 256 * 1024
 const MAX_CACHED_FILES = 32
 const ASSET_PREFIX = 'mod-'
-const GROUP_GONE_MESSAGE = 'Grupo não encontrado no Google Drive'
-const UNREADABLE_REGISTER_MESSAGE = 'Registro do grupo ilegível'
+const GROUP_GONE_MESSAGE = 'Servidor não encontrado no Google Drive'
+const UNREADABLE_REGISTER_MESSAGE = 'Registro do servidor ilegível'
 const DAMAGED_FILE_MESSAGE = 'Arquivo do mundo estragado no Drive'
 const UNKNOWN_BRANCH_MESSAGE = 'Cópia não encontrada'
 

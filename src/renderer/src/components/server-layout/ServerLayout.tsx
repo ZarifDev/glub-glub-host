@@ -1,5 +1,5 @@
 import { faPlus, faRightToBracket } from '@fortawesome/free-solid-svg-icons'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, ViewTransition } from 'react'
 import type { ReactNode } from 'react'
 import type { Group, Picture, UpdateState, WorldRepo } from '../../../../shared/contract'
 import { describeServerActivity, isActivePhase } from '../../../../shared/session-phases'
@@ -11,8 +11,7 @@ import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSyncStatus } from '../../hooks/use-sync-status'
 import { canPreviewSession } from '../../screens/main/preview-states'
 import { AppUpdate } from '../app-update/AppUpdate'
-import { Avatar } from '../avatar/Avatar'
-import { skipMouseFocus } from '../button/skip-mouse-focus'
+import { ProfileButton } from '../profile-button/ProfileButton'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { Button } from '../button/Button'
 import { ServerList } from '../server-list/ServerList'
@@ -63,37 +62,37 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
   }
 
   return (
-    <div className="server-layout">
-      <aside className="server-sidebar">
-        <header className="server-sidebar-header">
-          <button className="server-profile" type="button" aria-label="Ajustes" title="Ajustes" onMouseDown={skipMouseFocus} onClick={onOpenSettings}>
-            <Avatar login={accountLogin} nick={playerName} {...picture} />
-          </button>
-          {import.meta.env.DEV && devMode && (
-            <div className="server-dev-mode">
-              <ToggleRow label="Modo dev" isOn={devMode.isOn && canPreview} isDisabled={!canPreview} onChange={devMode.onChange} />
-            </div>
-          )}
-          {update.phase !== 'none' && <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />}
-        </header>
-        <ServerList
-          accountLogin={accountLogin}
-          pictureKey={JSON.stringify(picture)}
-          servers={servers}
-          selectedServer={activeServer}
-          selectedActivity={describeServerActivity(status, sync.phase)}
-          isLocalSession={isActivePhase(status.phase)}
-          loginsInGame={status.loginsInGame}
-          isDisabled={isLocked}
-          onSelect={switchServer}
-        />
-        <footer className="server-sidebar-footer">
-          <ErrorMessage message={errorMessage} />
-          <Button label="Entrar" icon={faRightToBracket} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('groups')} />
-          <Button label="Criar" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('create')} />
-        </footer>
-      </aside>
-      <main className="server-stage" inert={Boolean(pendingServer)}>{children}</main>
-    </div>
+    <ViewTransition update="none">
+      <div className="server-layout">
+        <aside className="server-sidebar">
+          <header className="server-sidebar-header">
+            <ProfileButton login={accountLogin} nick={playerName} picture={picture} onClick={onOpenSettings} />
+            {import.meta.env.DEV && devMode && (
+              <div className="server-dev-mode">
+                <ToggleRow label="Modo dev" isOn={devMode.isOn && canPreview} isDisabled={!canPreview} onChange={devMode.onChange} />
+              </div>
+            )}
+            {update.phase !== 'none' && <AppUpdate update={update} isBlocked={isActivePhase(status.phase)} />}
+          </header>
+          <ServerList
+            accountLogin={accountLogin}
+            pictureKey={JSON.stringify(picture)}
+            servers={servers}
+            selectedServer={activeServer}
+            selectedActivity={describeServerActivity(status, sync.phase)}
+            isLocalSession={isActivePhase(status.phase)}
+            loginsInGame={status.loginsInGame}
+            isDisabled={isLocked}
+            onSelect={switchServer}
+          />
+          <footer className="server-sidebar-footer">
+            <ErrorMessage message={errorMessage} />
+            <Button label="Entrar" icon={faRightToBracket} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('code')} />
+            <Button label="Criar" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('create')} />
+          </footer>
+        </aside>
+        <main className="server-stage" inert={Boolean(pendingServer)}>{children}</main>
+      </div>
+    </ViewTransition>
   )
 }

@@ -9,6 +9,7 @@ const MANIFEST_TIMEOUT_MS = 10_000
 const RELEASE_TYPE = 'release'
 const LEGACY_JAVA_MAJOR_VERSION = 8
 const MOJANG_OFFLINE_MESSAGE = 'Sem conexão com a Mojang'
+const INVALID_VERSION_MESSAGE = 'Versão inválida no servidor'
 
 export interface VersionManifest {
   versions: { id: string; type: string; url: string }[]
@@ -23,6 +24,13 @@ export interface ServerRelease {
   serverUrl: string
   sha1: string
   javaMajorVersion: number
+}
+
+/** Versions come from the group's settings and end up in paths and in what Java is told to run. */
+export const isSafeVersion = (version: string): boolean => /^\d[\w.+-]*$/.test(version)
+
+export function assertSafeVersion(version: string): void {
+  if (!isSafeVersion(version)) throw new Error(INVALID_VERSION_MESSAGE)
 }
 
 export const listReleases = (manifest: VersionManifest): string[] =>

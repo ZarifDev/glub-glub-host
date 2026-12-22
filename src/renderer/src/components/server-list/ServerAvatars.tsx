@@ -19,7 +19,7 @@ export function ServerAvatars({ members, loginsInGame }: ServerAvatarsProps) {
   const visible = ordered.length > MAX_VISIBLE_AVATARS ? ordered.slice(0, MAX_VISIBLE_AVATARS - 1) : ordered
   const hiddenCount = members.length - visible.length
   return (
-    <span className="server-avatars">
+    <span className="server-avatars motion-reveal">
       {visible.map((member, index) => (
         <span key={member.login} className="server-avatar" style={{ zIndex: visible.length - index }} data-in-game={isInGame(member) || undefined}>
           <Avatar login={member.login} nick={member.playerName} photo={member.photo} isGitHubPhoto={member.isGitHubPhoto} size="compact" />

@@ -1,26 +1,32 @@
 import { useState } from 'react'
-import type { Group, LocalProfile, StorageKind } from '../../../../shared/contract'
+import type { Group, LocalProfile, StorageKind, TransferProgress } from '../../../../shared/contract'
 import { accountOfKind, storageKindOf } from '../../../../shared/storage-account'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
+import { Button } from '../button/Button'
 import { ConfirmDialog } from '../confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../error-message/ErrorMessage'
+import { ListGroup } from '../list-group/ListGroup'
 import { SelectRow } from '../select-row/SelectRow'
+import { TransferBar } from '../transfer-bar/TransferBar'
 import { STORAGE_LABELS, STORAGE_OPTIONS } from './storage-options'
 
-interface StorageSelectProps {
+interface StorageSectionProps {
   group: Group
   profile: LocalProfile
   isEditable: boolean
+  /** Present while the group is being moved. */
+  moveProgress?: TransferProgress
   onRequestLogin: (kind: StorageKind) => void
   onMoved: () => void
 }
 
 /** Moves the whole group, so it asks first and needs the account of the other place. */
-export function StorageSelect({ group, profile, isEditable, onRequestLogin, onMoved }: StorageSelectProps) {
+export function StorageSection({ group, profile, isEditable, moveProgress, onRequestLogin, onMoved }: StorageSectionProps) {
   const current = storageKindOf(group)
   const [chosen, setChosen] = useState<StorageKind>()
   const { isBusy, errorMessage, run } = useAsyncAction()
+  const cancel = useAsyncAction()
   const choose = (value: string) => {
     const kind = value as StorageKind
     if (accountOfKind(profile, kind)) setChosen(kind)
@@ -34,18 +40,26 @@ export function StorageSelect({ group, profile, isEditable, onRequestLogin, onMo
     })
   }
   return (
-    <div>
-      <SelectRow label="Guardar em" value={current} options={STORAGE_OPTIONS} isDisabled={!isEditable || isBusy} onChange={choose} />
-      <ErrorMessage message={errorMessage} />
+    <>
+      <ListGroup hasFields>
+        <SelectRow label="Guardar em" value={current} options={STORAGE_OPTIONS} isDisabled={!isEditable || isBusy || moveProgress !== undefined} onChange={choose} />
+      </ListGroup>
+      {moveProgress && (
+        <>
+          <TransferBar progress={moveProgress} />
+          <Button label="Cancelar mudança" variant="danger-secondary" isBusy={cancel.isBusy} onClick={() => void cancel.run(() => hostApi.cancelGroupMove())} />
+        </>
+      )}
+      <ErrorMessage message={errorMessage ?? cancel.errorMessage} />
       {chosen && (
         <ConfirmDialog
           title={`Mudar para o ${STORAGE_LABELS[chosen]}?`}
-          warning={`Cada membro precisa de uma conta de lá e do seu aceite. Escolha os operadores de novo. O ${STORAGE_LABELS[current]} guarda a cópia de hoje.`}
+          warning="Cada membro aceita de novo. Os operadores são zerados."
           confirmLabel="Mudar"
           onConfirm={() => move(chosen)}
           onCancel={() => setChosen(undefined)}
         />
       )}
-    </div>
+    </>
   )
 }

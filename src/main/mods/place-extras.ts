@@ -5,7 +5,7 @@ import { copyFileAtomic, isMissingFileError, writeFileAtomic } from '../storage/
 import { makeWorkFolder } from '../storage/work-folder'
 import { adaptToFolder } from './folder-marks'
 import { unzipInto } from './pack-archive'
-import { PLAYER_FOLDERS } from './pack-folders'
+import { isPackFolderFile, PLAYER_FOLDERS } from './pack-folders'
 import { backupSettings } from './settings-backups'
 
 /** What the pack last brought to a game folder, each file with its content's hash. */
@@ -57,7 +57,7 @@ export async function placeExtras(archive: string, gameDir: string, shipped: Shi
     const content = join(unpacked, 'extras')
     await unzipInto(archive, content)
     const next: ShippedExtras = {}
-    for (const file of await listFiles(content)) {
+    for (const file of (await listFiles(content)).filter(isPackFolderFile)) {
       signal.throwIfAborted()
       const source = join(content, file)
       next[file] = (await hashFile(source, 'sha1'))!

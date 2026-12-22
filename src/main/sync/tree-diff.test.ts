@@ -33,4 +33,8 @@ describe('isIgnoredPath', () => {
     expect(isIgnoredPath('world/players/data/affc3b7e-4bf8-404a-bcc5-123456789012.dat')).toBe(false)
     expect(isIgnoredPath('world/players/data/affc3b7e-4bf8-404a-bcc5-3c180e995833-829471.dat')).toBe(true)
   })
+
+  it('never lets a name written by another member leave the world', () => {
+    for (const path of ['world/..\\..\\mods\\run.jar', 'world/../../run.jar', 'world//x', 'world/a:b']) expect(isIgnoredPath(path)).toBe(true)
+  })
 })

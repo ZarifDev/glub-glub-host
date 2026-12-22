@@ -39,8 +39,8 @@ it.each(['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'])('u
     const path = join(root, file)
     const personal = { name: 'Meu perfil', lastVersionId: 'latest-release' }
     await writeFile(path, JSON.stringify({ profiles: { personal, group: { javaArgs: '-Xmx5G' } } }))
-    const gameDir = join(root, 'Meus jogos', 'Grupo')
-    await saveLauncherProfile(root, { key: 'group', name: 'Grupo', gameDir, lastVersionId: '1.20.1-forge-47.4.20', javaArgs: '' })
+    const gameDir = join(root, 'Meus jogos', 'Servidor')
+    await saveLauncherProfile(root, { key: 'group', name: 'Servidor', gameDir, lastVersionId: '1.20.1-forge-47.4.20', javaArgs: '' })
     const { profiles } = JSON.parse(await readFile(path, 'utf8'))
     expect(profiles.personal).toEqual(personal)
     expect(profiles.group).toMatchObject({ gameDir, lastVersionId: '1.20.1-forge-47.4.20', javaArgs: '-Xmx5G' })

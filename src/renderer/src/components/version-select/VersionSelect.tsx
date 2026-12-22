@@ -33,7 +33,7 @@ export function VersionSelect({ groupInfo: { info, update }, versions, isEditabl
         isDisabled={!isEditable || !versions || isBusy}
         onChange={(chosen) => void change(chosen)}
       />
-      {info && <span className="version-loader" title="Tipo de servidor">{loaderLabel}</span>}
+      {info && <span className="version-loader motion-reveal" title="Tipo de servidor">{loaderLabel}</span>}
       <ErrorMessage message={errorMessage} />
     </div>
   )

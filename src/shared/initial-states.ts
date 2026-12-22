@@ -26,7 +26,7 @@ export function withoutLegacyDistances(options: ServerOptions): ServerOptions {
 /** Groups saved by an older version say nothing, which means on. */
 export const isAutoSwitchOn = (options: Partial<ServerOptions> | undefined): boolean => options?.isAutoSwitchEnabled !== false
 export const DEFAULT_SETTINGS: LocalSettings = { backupLimit: MIN_BACKUP_LIMIT, isAutoSyncEnabled: false, opensAtLogin: true, syncIntervalMinutes: 2 }
-export const EMPTY_PROFILE: LocalProfile = { playerName: '', hasAcceptedEula: false, groups: [], settings: DEFAULT_SETTINGS }
+export const EMPTY_PROFILE: LocalProfile = { playerName: '', groups: [], settings: DEFAULT_SETTINGS }
 export const IDLE_SESSION_STATUS: SessionStatus = { phase: 'idle', players: [], loginsInGame: [] }
 export const LOOKING_SESSION_STATUS: SessionStatus = { ...IDLE_SESSION_STATUS, isLookingForHost: true }
 export const IDLE_JOIN_STATE: JoinState = { phase: 'idle' }

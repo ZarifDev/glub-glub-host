@@ -11,7 +11,7 @@ vi.mock('../screens/main/MainScreen', () => ({ MainScreen: () => 'Servidor selec
 
 function render(profile: LocalProfile) {
   return renderToStaticMarkup(createElement(ScreenRouter, {
-    profile: { ...profile, playerName: 'Ana', account: { login: 'ana', avatarUrl: '' }, hasAcceptedEula: true },
+    profile: { ...profile, playerName: 'Ana', account: { login: 'ana', avatarUrl: '' } },
     joinState: IDLE_JOIN_STATE,
     update: NO_UPDATE_STATE,
     checks: [{ id: 'minecraft', state: 'missing', recovery: 'choose-minecraft-folder' }],

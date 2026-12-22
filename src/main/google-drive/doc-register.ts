@@ -7,7 +7,7 @@ const READ_FIELDS = 'revisionId,body(content(endIndex,paragraph(elements(textRun
 const REGISTER_TIMEOUT_MS = 20_000
 const BODY_START = 1
 const CONFLICT_MESSAGE = 'Outra pessoa gravou antes'
-const NO_REVISION_MESSAGE = 'Sem permissão para gravar no grupo'
+const NO_REVISION_MESSAGE = 'Sem permissão para gravar no servidor'
 
 interface DocumentResponse {
   revisionId?: string

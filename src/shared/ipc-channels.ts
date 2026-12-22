@@ -4,7 +4,6 @@ export const IpcChannel = {
   choosePhoto: 'profile:choose-photo',
   chooseSkin: 'profile:choose-skin',
   removeSkin: 'profile:remove-skin',
-  saveProfile: 'profile:save',
   startLogin: 'account:start-login',
   finishLogin: 'account:finish-login',
   signInWithGoogle: 'account:sign-in-with-google',

@@ -7,8 +7,8 @@ import { readWorldVersion } from '../world/level-version'
 import { SETTINGS_FILE, WORLD_BRANCH } from './repo-layout'
 
 const SETTINGS_LOCATION = { path: SETTINGS_FILE, branch: WORLD_BRANCH }
-const SETTINGS_COMMIT_MESSAGE = 'Configuração do grupo'
-const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo não encontrada'
+const SETTINGS_COMMIT_MESSAGE = 'Configuração do servidor'
+const SETTINGS_MISSING_MESSAGE = 'Configuração do servidor não encontrada'
 // The storage can answer reads with the previous file for a moment after a write.
 const STALE_WRITE_ATTEMPTS = 4
 const STALE_WRITE_RETRY_DELAY_MS = 1_000

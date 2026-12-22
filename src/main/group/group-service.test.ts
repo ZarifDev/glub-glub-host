@@ -93,11 +93,11 @@ describe('group activity', () => {
     vi.mocked(createGroupLease).mockReturnValue(lease)
     vi.mocked(fetchOnlinePlayers).mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('timeout'))
 
-    await expect(Promise.all([service.getGroupActivity(other), service.getGroupActivity(other)])).resolves.toEqual(['open', 'open'])
+    await expect(Promise.all([service.overview.getGroupActivity(other), service.overview.getGroupActivity(other)])).resolves.toEqual(['open', 'open'])
     expect(findRemoteHost).toHaveBeenCalledOnce()
-    await expect(service.getGroupActivity(other)).resolves.toBe('unreachable')
-    await expect(service.getGroupActivity(other)).resolves.toBe('transferring')
-    await expect(service.getGroupActivity(other)).resolves.toBe('closed')
+    await expect(service.overview.getGroupActivity(other)).resolves.toBe('unreachable')
+    await expect(service.overview.getGroupActivity(other)).resolves.toBe('transferring')
+    await expect(service.overview.getGroupActivity(other)).resolves.toBe('closed')
     expect(createGroupLease).toHaveBeenLastCalledWith(storage, 'dono')
     expect(active()).toBe(selected)
   })
@@ -205,7 +205,7 @@ describe('listing members', () => {
 
   it('refuses a repo that is not saved', async () => {
     const { service } = setUp([group('mundo', 'rede')])
-    await expect(service.listMembers({ owner: 'dono', name: 'desconhecido' })).rejects.toThrow('Grupo')
+    await expect(service.listMembers({ owner: 'dono', name: 'desconhecido' })).rejects.toThrow('Servidor')
   })
 })
 
@@ -213,20 +213,20 @@ describe('manual mod uploads', () => {
   it('cancels only the current preparation and releases the group for another upload', async () => {
     const { service, publishModUpload } = setUp([group('amigos', 'rede')])
     const save = vi.fn()
-    const send = () => service.runModUpload(async (upload) => {
+    const send = () => service.mods.runModUpload(async (upload) => {
       await Promise.resolve()
       upload.commit()
       save()
     })
     const first = send()
     const [id] = publishModUpload.mock.calls[0]
-    expect(service.isPublishingMods).toBe(true)
-    service.cancelModUpload(id)
+    expect(service.mods.isPublishing).toBe(true)
+    service.mods.cancelModUpload(id)
     await first
     expect(save).not.toHaveBeenCalled()
-    expect(service.isPublishingMods).toBe(false)
+    expect(service.mods.isPublishing).toBe(false)
     const next = send()
-    service.cancelModUpload(id)
+    service.mods.cancelModUpload(id)
     await next
     expect(save).toHaveBeenCalledTimes(1)
     expect(publishModUpload).toHaveBeenLastCalledWith(undefined)
@@ -234,14 +234,14 @@ describe('manual mod uploads', () => {
 
   it('keeps a committed change and reports a real write failure', async () => {
     const { service, publishModUpload } = setUp([])
-    await expect(service.runModUpload(async (upload) => {
+    await expect(service.mods.runModUpload(async (upload) => {
       const [id] = publishModUpload.mock.calls[0]
       upload.commit()
-      service.cancelModUpload(id)
+      service.mods.cancelModUpload(id)
       expect(upload.signal.aborted).toBe(false)
       throw new Error('write failed')
     })).rejects.toThrow('write failed')
-    expect(service.isPublishingMods).toBe(false)
+    expect(service.mods.isPublishing).toBe(false)
   })
 })
 
@@ -259,8 +259,8 @@ describe('mods the app put in the folder of the pack', () => {
       await rename(join(folder, `${id}.zip`), path)
       return { name: `${id}.jar`, sha1: (await hashFile(path, 'sha1'))!, size: (await stat(path)).size, url: 'https://x', isClientOnly: false }
     }
-    const files = [await makeJar('do-pacote'), await makeJar('do-grupo', 'biblioteca'), await makeJar('biblioteca')]
-    await writeFile(join(folder, 'glub-glub-copied.json'), JSON.stringify(['do-grupo.jar', 'biblioteca.jar']))
+    const files = [await makeJar('do-pacote'), await makeJar('do-servidor', 'biblioteca'), await makeJar('biblioteca')]
+    await writeFile(join(folder, 'glub-glub-copied.json'), JSON.stringify(['do-servidor.jar', 'biblioteca.jar']))
     const target: Group = { ...group('modpack', 'rede'), modsSource: { kind: 'folder', folder, loader: 'forge', signature: 'jars:antiga' } }
     const { service, publishGroupInfoChanged } = setUp([target])
     const mods: ModPack = { loader: 'forge', loaderVersion: '47.4.20', files }
@@ -270,20 +270,20 @@ describe('mods the app put in the folder of the pack', () => {
       current = { ...current, ...change }
     })
 
-    vi.spyOn(service as unknown as { findAddedModsUpdate(): Promise<undefined> }, 'findAddedModsUpdate').mockResolvedValue(undefined)
-    expect(await service.checkModsUpdate()).toBeUndefined()
+    vi.spyOn(service.mods as unknown as { findAddedModsUpdate(): Promise<undefined> }, 'findAddedModsUpdate').mockResolvedValue(undefined)
+    expect(await service.mods.checkModsUpdate()).toBeUndefined()
     vi.mocked(isHostActive).mockResolvedValueOnce(true)
-    await service.separateSwallowedMods()
+    await service.mods.separateSwallowedMods()
     expect(current.mods.files.some(({ isAdded }) => isAdded)).toBe(false)
-    await service.separateSwallowedMods()
+    await service.mods.separateSwallowedMods()
     expect(current.mods.files.map(({ name, isAdded, isDependency, isGameOnly }) => ({ name, isAdded, isDependency, isGameOnly }))).toEqual([
       { name: 'do-pacote.jar' },
-      { name: 'do-grupo.jar', isAdded: true, isGameOnly: true },
+      { name: 'do-servidor.jar', isAdded: true, isGameOnly: true },
       { name: 'biblioteca.jar', isAdded: true, isDependency: true }
     ])
     // The screen is told, since nobody there asked for this change.
     expect(publishGroupInfoChanged).toHaveBeenCalledWith({ owner: 'dono', name: 'modpack' })
-    expect(await service.checkModsUpdate()).toBeUndefined()
+    expect(await service.mods.checkModsUpdate()).toBeUndefined()
 
     vi.mocked(requireGroupSettings).mockReset()
     await rm(folder, { recursive: true })

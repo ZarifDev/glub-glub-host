@@ -1,5 +1,4 @@
 import { faBoxArchive, faHardDrive } from '@fortawesome/free-solid-svg-icons'
-import { useState } from 'react'
 import type { BackupEntry, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
@@ -12,6 +11,8 @@ import { StatePanel } from '../../components/state-panel/StatePanel'
 import { formatMegabytes } from '../../format/format-bytes'
 import { formatMoment } from '../../format/format-moment'
 import { useAsyncAction } from '../../hooks/use-async-action'
+import { backupsKey } from '../../hooks/cache-keys'
+import { updateCached } from '../../hooks/loaded-cache'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 
 const loadBackups = () => hostApi.listBackups()
@@ -20,21 +21,20 @@ const backupLabel = (backup: BackupEntry): string => (backup.createdAt ? formatM
 const backupSize = (backup: BackupEntry): string => `${formatMegabytes(backup.bytes)} MB`
 
 export function BackupsScreen({ group, onBack }: { group: WorldRepo; onBack: () => void }) {
-  const { value, errorMessage } = useLoadedValue(loadBackups)
-  const [deletedNames, setDeletedNames] = useState<string[]>([])
+  const { value, errorMessage } = useLoadedValue(loadBackups, { cacheKey: backupsKey(group) })
   const deletion = useAsyncAction()
 
   const remove = (name: string) =>
     deletion.run(async () => {
       await hostApi.deleteLocalBackup(group, name)
-      setDeletedNames((deleted) => [...deleted, name])
+      updateCached<BackupEntry[]>(backupsKey(group), (backups) => backups.filter((backup) => backup.location !== 'local' || backup.name !== name))
     })
 
   return (
     <Screen title="Backups" onBack={onBack}>
       <LoadedContent value={value} errorMessage={errorMessage}>
         {(backups) => {
-          const local = backups.filter((backup) => backup.location === 'local' && !deletedNames.includes(backup.name))
+          const local = backups.filter((backup) => backup.location === 'local')
           const cloud = backups.filter((backup) => backup.location === 'cloud')
           if (local.length + cloud.length === 0) return <StatePanel icon={faBoxArchive} tone="muted" title="Nenhum backup" />
           return (

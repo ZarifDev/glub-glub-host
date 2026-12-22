@@ -1,12 +1,11 @@
 import { faTrashCan } from '@fortawesome/free-solid-svg-icons'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CheckItem, StorageAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile, RecoveryAction, StorageKind, UpdateState } from '../../../../shared/contract'
+import { useEffect, ViewTransition } from 'react'
+import type { CheckItem, StorageAccount, Group, JoinRequest, LocalProfile, RecoveryAction, StorageKind, UpdateState } from '../../../../shared/contract'
 import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { isDriveOffered } from '../../../../shared/google-oauth-app'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { BackupLimitSelect } from '../../components/backup-limit-select/BackupLimitSelect'
-import { Button } from '../../components/button/Button'
 import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { GroupTitle } from '../../components/group-title/GroupTitle'
@@ -19,18 +18,20 @@ import { ServerActions } from '../../components/server-actions/ServerActions'
 import { describeCheckProblem, ProblemList } from '../../components/problem-list/ProblemList'
 import { performRecovery } from '../../components/recovery-row/recovery-actions'
 import { Screen } from '../../components/screen/Screen'
+import { ScreenArea } from '../../components/screen-frame/ScreenFrame'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { ServerNotices } from '../../components/server-status/ServerNotices'
 import { ServerStatus } from '../../components/server-status/ServerStatus'
 import { describeServerHero, offeredRecovery } from '../../components/server-status/describe-server-hero'
 import { describeLocalTransfer } from '../../components/server-status/local-transfer'
 import { resolveServerGlow, resolveServerGlowTuning } from '../../components/server-status/server-glow-states'
-import { StorageSelect } from '../../components/storage-select/StorageSelect'
+import { StorageSection } from '../../components/storage-select/StorageSection'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
-import { TransferBar } from '../../components/transfer-bar/TransferBar'
 import { VersionSelect } from '../../components/version-select/VersionSelect'
 import { useChunkDiagnosis } from '../../hooks/use-chunk-diagnosis'
 import { useAsyncAction } from '../../hooks/use-async-action'
+import { backupsKey } from '../../hooks/cache-keys'
+import { prefetch } from '../../hooks/loaded-cache'
 import { useGroupInfo } from '../../hooks/use-group-info'
 import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSubscription } from '../../hooks/use-subscription'
@@ -45,6 +46,7 @@ import { GlowTuningPanel } from './GlowTuningPanel'
 import { GlowStateSelection } from './GlowStateSelection'
 import { canPreviewSession, PREVIEW_STATES } from './preview-states'
 import { useGlowProfiles } from './use-glow-profiles'
+import { useServerControls } from './use-server-controls'
 import { useServerPreview } from './use-server-preview'
 import './main-screen.css'
 
@@ -79,24 +81,24 @@ const GROUP_TABS = [
 export function MainScreen(props: MainScreenProps) {
   const activeTab = props.view === 'backups' ? 'world' : props.view
   const hasGroupNavigation = props.view !== 'settings'
-  const scrollArea = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (scrollArea.current) scrollArea.current.scrollTop = 0
-  }, [props.view, props.isDevMode])
 
   return (
     <div className="main-screen" data-home={props.view === 'home' || undefined}>
       {hasGroupNavigation && (
-        <nav className="group-navigation" aria-label="Seções do servidor">
-          {GROUP_TABS.map(({ view, label }) => (
-            <button key={view} type="button" aria-current={view === activeTab ? 'page' : undefined} onClick={() => props.onViewChange(view)}>
-              {label}
-            </button>
-          ))}
-        </nav>
+        <ViewTransition update="none">
+          <nav className="group-navigation" aria-label="Seções do servidor">
+            {GROUP_TABS.map(({ view, label }) => (
+              <button key={view} type="button" aria-current={view === activeTab ? 'page' : undefined} onClick={() => props.onViewChange(view)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        </ViewTransition>
       )}
-      <div className="main-screen-scroll" data-with-tabs={hasGroupNavigation || undefined} ref={scrollArea}>
-        <MainContent {...props} />
+      <div className="main-screen-content" data-with-tabs={hasGroupNavigation || undefined}>
+        <ScreenArea value={hasGroupNavigation ? 'group-screen' : 'settings-screen'}>
+          <MainContent key={`${props.group.owner}/${props.group.name}`} {...props} />
+        </ScreenArea>
       </div>
     </div>
   )
@@ -109,8 +111,8 @@ function MainContent(props: MainScreenProps) {
   const diagnosis = useChunkDiagnosis(status.phase === 'hosting' ? group : undefined)
   const sync = useSyncStatus(group)
   const groupInfo = useGroupInfo(group, account.login)
-  const { isBusy, errorMessage, run, clearError } = useAsyncAction()
-
+  // Listing backups reaches the cloud, so it is read before the screen is opened.
+  useEffect(() => prefetch(backupsKey(group), () => hostApi.listBackups()), [group.owner, group.name])
   useEffect(onRefreshChecks, [status.phase, onRefreshChecks])
 
   const isOwner = isOwnedBy(group, account.login)
@@ -119,8 +121,12 @@ function MainContent(props: MainScreenProps) {
   const isHostPending = isHostStatusPending(status)
   const moveProgress = useSubscription(hostApi.onGroupMoveProgress, undefined)
   const isMoving = moveProgress !== undefined
-  const isRemovalBlocked = isBusy || isMoving || isSessionActive || status.phase === 'remote-host' ||
+  const isGroupBusy = isMoving || isSessionActive || status.phase === 'remote-host' ||
     (isHostPending && status.lastKnownAvailability !== 'closed')
+  const {
+    isBusy, isRemovalBlocked, actionError, play, stop, cancelTransfer, isStopBusy, isCancelBusy,
+    joinNetwork, rename, isDeleting, setIsDeleting, removeLocalGroup, closingHost, setClosingHost, closeRemoteServer
+  } = useServerControls({ group, status, isGroupBusy, onProfileChanged })
   const canPreview = import.meta.env.DEV && Boolean(props.isDevMode) && view === 'home' && !isBusy && canPreviewSession(status, sync)
   const demo = usePreview(profile.playerName, canPreview)
   const snapshot = demo?.snapshot
@@ -130,23 +136,6 @@ function MainContent(props: MainScreenProps) {
   const glowTuning = glowAppearance && demoState ? resolveServerGlowTuning(demoState, glowProfiles, stateProfiles) : undefined
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
-  const moveCancel = useAsyncAction()
-  const stopAction = useAsyncAction()
-  const cancelAction = useAsyncAction()
-  // Each of these shows in the same place, so an old failure must not outlive the next try.
-  const clearActionErrors = () => [clearError, stopAction.clearError, cancelAction.clearError].forEach((clear) => clear())
-  const play = (mode?: HostingMode) => {
-    clearActionErrors()
-    return run(() => hostApi.play(group, mode))
-  }
-  const stop = () => {
-    clearActionErrors()
-    return stopAction.run(() => hostApi.stop(group))
-  }
-  const cancelTransfer = () => {
-    clearActionErrors()
-    return cancelAction.run(() => hostApi.cancelTransfer())
-  }
   const recoveryAction = useAsyncAction()
   const missingChecks = checks.filter((check) => check.state === 'missing')
   const heroCheck = status.phase === 'idle' && !isHostPending && !describeLocalTransfer(status, sync)
@@ -157,54 +146,30 @@ function MainContent(props: MainScreenProps) {
     await performRecovery(action, heroCheck ? onRefreshChecks : () => play())
     if (action !== 'retry') onRefreshChecks()
   })
+  // The hero is the one place that reports the Minecraft folder.
   const remainingChecks = missingChecks.filter((check) =>
-    check !== heroCheck && !(recovery && recovery !== 'retry' && check.recovery === recovery)
+    check !== heroCheck && check.id !== 'minecraft' && !(recovery && recovery !== 'retry' && check.recovery === recovery)
   )
-  const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage
   const heroMessage = recoveryAction.errorMessage ?? (heroCheck ? describeCheckProblem(heroCheck) : recovery ? status.message : actionError)
   const demoRecovery = demo && offeredRecovery(demo.snapshot.status)
   const heroRecovery = demo
     ? demoRecovery && { action: demoRecovery, onClick: () => demo.choose('idle') }
     : recovery && { action: recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(recovery) }
-  // Hosting joins the network by itself; someone joining a friend's server needs it too.
-  const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
   const goHome = () => setView('home')
   // Looked up before the Mods screen is asked for, since opening every jar takes a while.
   useEffect(() => {
     if (isManager) hostApi.listPcMods().catch((error: unknown) => console.warn('Mods do PC não lidos', error))
   }, [isManager])
-  const [isDeleting, setIsDeleting] = useState(false)
-  const [closingHost, setClosingHost] = useState<HostLock>()
-  // Otherwise the dialog, hidden while removal is blocked, would come back on its own.
-  useEffect(() => {
-    if (isRemovalBlocked) setIsDeleting(false)
-  }, [isRemovalBlocked])
-  useEffect(() => {
-    if (closingHost && (status.host?.login !== closingHost.login || status.host.startedAt !== closingHost.startedAt)) setClosingHost(undefined)
-  }, [closingHost, status.host])
-  const closeRemoteServer = () => {
-    if (!closingHost) return
-    setClosingHost(undefined)
-    void run(() => hostApi.closeRemoteServer(group, closingHost))
-  }
-  const rename = (name: string) =>
-    run(async () => {
-      await hostApi.renameGroup(group, name)
-      onProfileChanged()
-    })
-  const removeLocalGroup = () => {
-    setIsDeleting(false)
-    void run(async () => {
-      await hostApi.leaveGroup({ owner: group.owner, name: group.name })
-      onProfileChanged()
-    })
-  }
 
   switch (view) {
     case 'mods':
       return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
-    case 'world':
-      return <WorldScreen group={group} canEdit={isManager} isSessionActive={isRemovalBlocked} onOpenBackups={() => setView('backups')} onBack={goHome} />
+    case 'world': {
+      const storageSection = (isDriveOffered || group.driveFolderId) && (
+        <StorageSection group={group} profile={profile} isEditable={isOwner && !isRemovalBlocked && !isHostPending} moveProgress={moveProgress} onRequestLogin={props.onRequestLogin} onMoved={onProfileChanged} />
+      )
+      return <WorldScreen group={group} canEdit={isManager} isSessionActive={isRemovalBlocked} storageSection={storageSection} onOpenBackups={() => setView('backups')} onBack={goHome} />
+    }
     case 'backups':
       return <BackupsScreen group={group} onBack={() => setView('world')} />
     case 'members':
@@ -215,7 +180,7 @@ function MainContent(props: MainScreenProps) {
       break
   }
   return (
-    <Screen>
+    <Screen key={props.isDevMode ? 'simulated' : 'real'}>
       {!demo && isDeleting && !isRemovalBlocked && (
         <ConfirmDialog
           title="Remover deste PC?"
@@ -258,8 +223,8 @@ function MainContent(props: MainScreenProps) {
         sync={snapshot?.sync ?? sync}
         isPlayBlocked={!demo && (isRadminMissing || isMoving)}
         isPlayBusy={!demo && isBusy}
-        isStopBusy={!demo && stopAction.isBusy}
-        isCancelBusy={!demo && cancelAction.isBusy}
+        isStopBusy={!demo && isStopBusy}
+        isCancelBusy={!demo && isCancelBusy}
         isSimulating={Boolean(demo)}
         onPlay={demo ? demo.play : (mode) => void play(mode)}
         onStop={demo ? demo.stop : () => void stop()}
@@ -290,17 +255,8 @@ function MainContent(props: MainScreenProps) {
             <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isRemovalBlocked && !isHostPending} />
             <BackupLimitSelect limit={settings.backupLimit} />
             <SyncSelect settings={settings} />
-            {(isDriveOffered || group.driveFolderId) && (
-              <StorageSelect group={group} profile={profile} isEditable={isOwner && !isRemovalBlocked && !isHostPending} onRequestLogin={props.onRequestLogin} onMoved={onProfileChanged} />
-            )}
           </ListGroup>
         </div>
-        {isMoving && (
-          <>
-            <TransferBar progress={moveProgress} />
-            <Button label="Cancelar mudança" variant="danger-secondary" isBusy={moveCancel.isBusy} onClick={() => void moveCancel.run(() => hostApi.cancelGroupMove())} />
-          </>
-        )}
         <details className="server-options">
           <summary>Desempenho</summary>
           <div className="server-options-content">

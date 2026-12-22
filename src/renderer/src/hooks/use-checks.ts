@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { startTransition, useCallback, useEffect, useState } from 'react'
 import type { CheckItem } from '../../../shared/contract'
 import { hostApi } from '../app/glub-glub-host'
 
@@ -8,7 +8,7 @@ export function useChecks() {
   const [checks, setChecks] = useState<CheckItem[]>([])
 
   const refresh = useCallback(() => {
-    hostApi.runChecks().then(setChecks, (error: unknown) => console.warn('Verificações não feitas', error))
+    hostApi.runChecks().then((found) => startTransition(() => setChecks(found)), (error: unknown) => console.warn('Verificações não feitas', error))
   }, [])
 
   useEffect(() => {

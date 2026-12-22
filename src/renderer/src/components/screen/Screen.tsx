@@ -1,7 +1,8 @@
-import { faChevronLeft } from '@fortawesome/free-solid-svg-icons'
-import type { FormEvent, ReactNode } from 'react'
-import { IconButton } from '../icon-button/IconButton'
+import type { ReactNode } from 'react'
+import { BackButton } from '../back-button/BackButton'
+import { ScreenFrame } from '../screen-frame/ScreenFrame'
 import './screen.css'
+import { submitWith } from './submit-with'
 
 interface ScreenProps {
   title?: ReactNode
@@ -12,26 +13,24 @@ interface ScreenProps {
 }
 
 export function Screen({ title, onBack, onSubmit, footer, children }: ScreenProps) {
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    onSubmit?.()
-  }
   return (
-    <form className="screen screen-enter" noValidate onSubmit={submit}>
-      {title != null && (
-        <header className="screen-header">
-          {onBack && (
-            <div className="screen-back">
-              <IconButton icon={faChevronLeft} label="Voltar" onClick={onBack} />
+    <ScreenFrame>
+      <form className="screen" noValidate onSubmit={submitWith(onSubmit)}>
+        {title != null && (
+          <header className="screen-header">
+            {onBack && (
+              <div className="screen-back">
+                <BackButton onBack={onBack} />
+              </div>
+            )}
+            <div className="screen-heading">
+              <h1 className="screen-title">{title}</h1>
             </div>
-          )}
-          <div className="screen-heading">
-            <h1 className="screen-title">{title}</h1>
-          </div>
-        </header>
-      )}
-      <div className="screen-body">{children}</div>
-      {footer && <footer className="screen-footer">{footer}</footer>}
-    </form>
+          </header>
+        )}
+        <div className="screen-body">{children}</div>
+        {footer && <footer className="screen-footer">{footer}</footer>}
+      </form>
+    </ScreenFrame>
   )
 }

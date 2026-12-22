@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { startTransition, useEffect, useRef, useState } from 'react'
 import type { DeviceLogin } from '../../../../shared/contract'
 import { describeError, hostApi } from '../../app/glub-glub-host'
 
@@ -25,15 +25,20 @@ export function useDeviceLogin(onLoggedIn: () => void) {
     try {
       const started = await hostApi.startLogin()
       if (!isMounted.current) return
-      setDeviceLogin(started)
-      setPhase('waiting')
+      startTransition(() => {
+        setDeviceLogin(started)
+        setPhase('waiting')
+      })
+      openVerificationPage(started)
       await hostApi.finishLogin()
       if (isMounted.current) onLoggedIn()
     } catch (error) {
       if (!isMounted.current) return
-      setDeviceLogin(undefined)
-      setPhase('idle')
-      if (!isCancelled.current) setErrorMessage(describeError(error))
+      startTransition(() => {
+        setDeviceLogin(undefined)
+        setPhase('idle')
+        if (!isCancelled.current) setErrorMessage(describeError(error))
+      })
     }
   }
 
@@ -46,8 +51,10 @@ export function useDeviceLogin(onLoggedIn: () => void) {
 
   async function cancel(): Promise<void> {
     isCancelled.current = true
-    setDeviceLogin(undefined)
-    setPhase('idle')
+    startTransition(() => {
+      setDeviceLogin(undefined)
+      setPhase('idle')
+    })
     try {
       await hostApi.cancelLogin()
     } catch (error) {

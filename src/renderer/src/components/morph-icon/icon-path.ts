@@ -7,6 +7,7 @@ export const COLLAPSED_ICON_PATH = `M${ICON_CENTER} ${ICON_CENTER}C${ICON_CENTER
 const CUTOUT_SCALE = 0.5
 const CUTOUT_VERTICAL_OFFSET = ICON_VIEWBOX_SIZE / 16
 const MAX_CACHED_MORPHS = 128
+const CURVE_SAMPLES = 32
 const outlines = new WeakMap<IconDefinition, string>()
 const maskedOutlines = new WeakMap<IconDefinition, WeakMap<IconDefinition, string>>()
 const morphPairs = new Map<string, string[]>()
@@ -67,14 +68,31 @@ export function getIconPath(icon: IconDefinition, cutout?: IconDefinition): stri
   return masked
 }
 
+/** Points along the drawn line: a curve's control points reach past it, which would shrink the icon. */
+export function getDrawnPoints(path: string): [number, number][] {
+  return MorphSVGPlugin.stringToRawPath(path).flatMap((segment) => {
+    const points: [number, number][] = [[segment[0], segment[1]]]
+    for (let start = 0; start + 7 < segment.length; start += 6) {
+      for (let step = 1; step <= CURVE_SAMPLES; step++) {
+        const t = step / CURVE_SAMPLES
+        const u = 1 - t
+        const at = (axis: number): number =>
+          u * u * u * segment[start + axis] + 3 * u * u * t * segment[start + axis + 2] + 3 * u * t * t * segment[start + axis + 4] + t * t * t * segment[start + axis + 6]
+        points.push([at(0), at(1)])
+      }
+    }
+    return points
+  })
+}
+
 /** The icon as large as the drawing area allows: Font Awesome leaves a different margin around each one. */
 export function getFullSizeIconPath(icon: IconDefinition, cutout?: IconDefinition): string {
   const path = getIconPath(icon, cutout)
   const known = fullSizePaths.get(path)
   if (known) return known
-  const points = MorphSVGPlugin.stringToRawPath(path).flat()
-  const across = points.filter((_, index) => index % 2 === 0)
-  const down = points.filter((_, index) => index % 2 === 1)
+  const points = getDrawnPoints(path)
+  const across = points.map(([horizontal]) => horizontal)
+  const down = points.map(([, vertical]) => vertical)
   const [x, y] = [Math.min(...across), Math.min(...down)]
   const fullSize = centerIconPath(path, { x, y, width: Math.max(...across) - x, height: Math.max(...down) - y })
   fullSizePaths.set(path, fullSize)

@@ -5,7 +5,7 @@ import type { DriveCredentials } from './drive-credentials'
 import { GoogleClient } from './google-client'
 import { createGroupFolder, listOwnFolders, toGroupName } from './group-folder'
 
-const NOT_FOUND_MESSAGE = 'Grupo não encontrado no Google Drive'
+const NOT_FOUND_MESSAGE = 'Servidor não encontrado no Google Drive'
 
 export async function listDriveGroups(credentials: DriveCredentials): Promise<StoredRepo[]> {
   const folders = await listOwnFolders(new GoogleClient(credentials))

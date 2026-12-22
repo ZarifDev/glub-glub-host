@@ -1,14 +1,12 @@
 import { totalmem } from 'node:os'
-import { isIP } from 'node:net'
-import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { join } from 'node:path'
 import type { GroupSettings, HostingMode, HostLock, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import { canManage, isSameRepo } from '../../shared/world-repo'
 import { isAutoSwitchOn } from '../../shared/initial-states'
-import { openGuestBridge, openHostBridge, type Bridge } from '../bridge/bridge'
-import { openPublicTunnel } from '../bridge/public-tunnel'
+import { openGuestBridge, type Bridge } from '../bridge/bridge'
 import { peerAddressOf } from '../bridge/peer-address'
 import { untilAborted } from '../storage/until-aborted'
 import type { GroupStorage } from '../group-storage/group-storage'
@@ -17,7 +15,7 @@ import { readGroupSettings } from '../group/group-settings'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
 import { readJsonIfExists } from '../storage/stored-file'
-import { isUnsendableWorld, WorldMissingError, WorldSync, WorldStillOpenError } from '../sync/world-sync'
+import { WorldSync } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
 import { AutoSync } from './auto-sync'
 import { createGroupLease, type HostLease } from './host-lease'
@@ -26,28 +24,27 @@ import { LanWorld } from './lan/lan-world'
 import type { HostedServer } from './minecraft/hosted-server'
 import { freeMemoryMb, serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
-import { MINECRAFT_PORT, prepareServerFiles } from './minecraft/server-files'
+import { prepareServerFiles } from './minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
 import { isOwnAddress } from './own-address'
 import { timed } from './step-timing'
+import { openSessionBridge } from './host-bridge'
+import { screenPlayer } from './player-screening'
+import { deliverWorld, SAVING_MESSAGE, UNSENT_KEPT_MESSAGE, type SendRun } from './world-delivery'
 import { RemoteHostWatch, type RemoteHostView } from './remote-host-watch'
-import { retryDelay } from '../sync/retry-backoff'
 
 const SERVER_STOP_TIMEOUT_MS = 60_000
 // Letting go of the lock usually takes a second. Past this it goes on alone, and the player gets the screen back.
 const RELEASE_WAIT_MS = 3_000
-const SEND_RETRY_VISIBLE_AFTER_MS = 3 * 60_000
 
-const SAVING_MESSAGE = 'Enviando o mundo'
 const CANCELING_MESSAGE = 'Cancelando'
 const MODS_MESSAGE = 'Baixando os mods'
 const PULLING_MESSAGE = 'Baixando o mundo'
 const CHECKING_WORLD_MESSAGE = 'Comparando com a nuvem'
 const JOINING_NETWORK_MESSAGE = 'Configurando o Radmin'
 const WAITING_FOR_STORAGE_MESSAGE = 'Aguardando a nuvem'
-const SETTINGS_MISSING_MESSAGE = 'Configuração do grupo ausente'
+const SETTINGS_MISSING_MESSAGE = 'Configuração do servidor ausente'
 const LEASE_LOST_MESSAGE = 'Outro jogador assumiu o servidor'
-const UNSENT_KEPT_MESSAGE = 'Mundo guardado, envio pendente'
 const CRASH_MESSAGE = 'O servidor fechou sozinho'
 const WORLD_OPEN_MESSAGE = 'Feche o mundo no Minecraft antes'
 const FAILURE_MESSAGES: Record<ServerFailure, string> = {
@@ -58,7 +55,7 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const OPENING_PHASES: SessionPhase[] = ['checking', 'downloading', 'starting']
 const STOP_REQUESTED = new Error('Parado')
 
-const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do grupo'
+const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do servidor'
 const openWorldMessage = (levelName: string): string => `Abra Um jogador › ${levelName}`
 // The only game the LAN agent knows the insides of.
 const LAN_MINECRAFT_VERSION = '1.20.1'
@@ -117,15 +114,6 @@ interface PreparingRun {
   done: Promise<void>
 }
 
-const STRANGER_MESSAGE = 'Nick fora do grupo. Entre pelo Radmin ou abra o Glub Glub Host com este nick.'
-const MODS_NAMED_IN_KICK = 4
-const missingModsMessage = (mods: string[]): string => {
-  const rest = mods.length - MODS_NAMED_IN_KICK
-  const names = mods.slice(0, MODS_NAMED_IN_KICK).join(', ') + (rest > 0 ? ` e mais ${rest}` : '')
-  return `Faltam mods: ${names}. Abra o Glub Glub Host, espere baixar e reabra o jogo.`
-}
-const TUNNEL_FAREWELL_MS = 2_000
-
 interface HostingRun {
   server: HostedServer
   bridge: Promise<Bridge | undefined>
@@ -138,16 +126,6 @@ interface HostingRun {
   finished?: Promise<void>
   isStopRequested: boolean
   isLeaseLost: boolean
-}
-
-type SendOutcome = { kind: 'sent' } | { kind: 'retry'; message?: string } | { kind: 'ended'; error: unknown }
-
-interface SendRun {
-  abort: AbortController
-  wake: AbortController
-  attempt: Promise<SendOutcome>
-  isStopRequested: boolean
-  isWorldUntouched: boolean
 }
 
 /** One group's play loop: claim the lock, sync the world, run the server and send the world back. */
@@ -480,7 +458,7 @@ export class PlaySession {
       startedAt: Date.now(),
       ...launched,
       // A spare: without it friends still join straight over Radmin.
-      bridge: this.isAutoSwitching ? this.openBridge() : Promise.resolve(undefined),
+      bridge: this.isAutoSwitching ? openSessionBridge(this.lease) : Promise.resolve(undefined),
       isStopRequested: false,
       isLeaseLost: false
     }
@@ -489,32 +467,6 @@ export class PlaySession {
       this.fail(error)
     })
     this.hosting = run
-  }
-
-  /** Friends reach it straight over Radmin and through the public tunnel; without either they still join directly. */
-  private async openBridge(): Promise<Bridge | undefined> {
-    try {
-      const bridge = await openHostBridge({ host: '127.0.0.1', port: MINECRAFT_PORT })
-      this.lease.announce({ hasBridge: true }).catch((error: unknown) => console.warn('Ponte não publicada', error))
-      const tunnel = openPublicTunnel({
-        localPort: bridge.sealedPort,
-        onAddress: (address) => {
-          this.lease.announce({ tunnel: { ...address, key: bridge.key } }).catch((error: unknown) => console.warn('Túnel não publicado', error))
-        }
-      })
-      return {
-        port: bridge.port,
-        samplePressure: bridge.samplePressure,
-        close: () => {
-          bridge.close()
-          // The goodbye still has to cross the tunnel, or a friend on it alone is left waiting.
-          setTimeout(tunnel.close, TUNNEL_FAREWELL_MS).unref()
-        }
-      }
-    } catch (error) {
-      console.warn('Ponte não aberta', error)
-      return undefined
-    }
   }
 
   private onServerEvent(logged: ServerLogEvent, runDir: string): void {
@@ -533,41 +485,17 @@ export class PlaySession {
     if (event.kind === 'ready' && this.hosting) {
       console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de começar`)
     }
-    if (event.kind === 'connected') void this.screenPlayer(event.playerName, event.address, runDir)
+    if (event.kind === 'connected') {
+      void screenPlayer(event.playerName, event.address, runDir, {
+        hostName: this.deps.playerName,
+        findMissingMods: this.deps.findMissingMods,
+        readMemberNicks: this.deps.readMemberNicks,
+        kick: (playerName, reason) => this.hosting?.server.sendCommand(`kick ${playerName} ${reason}`)
+      })
+    }
     if (event.kind === 'relayed' && this.isAutoSwitching) this.lease.announce({ relayAddress: event.address }).catch((error: unknown) => console.warn('Endereço reserva não publicado', error))
     const isShown = this.phase === 'starting' || this.phase === 'hosting'
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
-  }
-
-  private async screenPlayer(playerName: string, address: string, runDir: string): Promise<void> {
-    // Only the relay has no IP, and anyone who learns its public address can reach it.
-    if (isIP(address) === 0 && (await this.isStranger(playerName))) {
-      this.hosting?.server.sendCommand(`kick ${playerName} ${STRANGER_MESSAGE}`)
-      return
-    }
-    await this.turnAwayWithoutMods(playerName, runDir)
-  }
-
-  /** The host never comes through the relay, so their nick there is someone else's. */
-  private async isStranger(playerName: string): Promise<boolean> {
-    if (playerName === this.deps.playerName) return true
-    try {
-      const nicks = await this.deps.readMemberNicks()
-      return !nicks.includes(playerName)
-    } catch (error) {
-      console.warn('Nicks do grupo não lidos', error)
-      return false
-    }
-  }
-
-  /** Some mods only fail in the middle of the game, so whoever lacks one is sent back at the door. */
-  private async turnAwayWithoutMods(playerName: string, runDir: string): Promise<void> {
-    try {
-      const missing = await this.deps.findMissingMods(playerName, runDir)
-      if (missing.length > 0) this.hosting?.server.sendCommand(`kick ${playerName} ${missingModsMessage(missing)}`)
-    } catch (error) {
-      console.warn('Mods de quem entrou não conferidos', error)
-    }
   }
 
   private hostedLogins(): string[] {
@@ -644,69 +572,14 @@ export class PlaySession {
       isWorldUntouched
     }
     this.sending = run
-    void this.keepSending(run, afterwards)
-  }
-
-  private async keepSending(run: SendRun, afterwards: unknown): Promise<void> {
-    const startedAt = Date.now()
-    let isLockMarked = false
-    for (let attempt = 1; ; attempt++) {
-      run.attempt = this.sendOnce(run, attempt > 1)
-      const outcome = await run.attempt
-      if (outcome.kind === 'sent') return this.endSending(run, afterwards)
-      // A server that ended before creating the world has nothing to send: only its crash, if any, is news.
-      if (outcome.kind === 'ended') {
-        const isNeverCreated = outcome.error instanceof WorldMissingError && (afterwards !== undefined || run.isWorldUntouched)
-        return this.endSending(run, isNeverCreated ? afterwards : outcome.error)
-      }
-      isLockMarked ||= await this.markUnsentWorld()
-      if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
-      const recovery = Date.now() - startedAt > SEND_RETRY_VISIBLE_AFTER_MS ? 'retry' : undefined
-      this.publish('saving', { message: outcome.message ?? SAVING_MESSAGE, recovery })
-      await this.waitForRetry(run, retryDelay(attempt))
-      if (run.isStopRequested) return this.endSending(run, new RecoverableError(UNSENT_KEPT_MESSAGE, 'retry'))
-    }
-  }
-
-  private async sendOnce(run: SendRun, isRetry: boolean): Promise<SendOutcome> {
-    try {
-      // After a failure this PC may have been away long enough for someone else to take over.
-      if (isRetry && !(await this.lease.renew())) this.onLeaseLost()
-      run.abort.signal.throwIfAborted()
-      await timed('enviar o mundo', () => this.worldSync.pushFinal(run.abort.signal))
-      await this.lease.release()
-      return { kind: 'sent' }
-    } catch (error) {
-      if (run.abort.signal.aborted) return { kind: 'ended', error: run.abort.signal.reason }
-      if (isUnsendableWorld(error)) {
-        await this.releaseLease()
-        return { kind: 'ended', error }
-      }
-      console.warn('Mundo não enviado, nova tentativa', error)
-      if (error instanceof WorldStillOpenError) return { kind: 'retry', message: error.message }
-      return { kind: 'retry' }
-    }
-  }
-
-  /** While the world is owed, others must not take the lock however old its heartbeat gets. */
-  private async markUnsentWorld(): Promise<boolean> {
-    try {
-      if (!(await this.lease.markUnsentWorld())) this.onLeaseLost()
-      return true
-    } catch (error) {
-      console.warn('Trava não marcada, nova tentativa', error)
-      return false
-    }
-  }
-
-  private async waitForRetry(run: SendRun, delayMs: number): Promise<void> {
-    const interrupt = AbortSignal.any([run.wake.signal, run.abort.signal])
-    try {
-      await delay(delayMs, undefined, { signal: interrupt })
-    } catch (error) {
-      if (!interrupt.aborted) throw error
-    }
-    run.wake = new AbortController()
+    void deliverWorld(run, afterwards, {
+      lease: this.lease,
+      worldSync: this.worldSync,
+      publishSaving: (message, recovery) => this.publish('saving', { message, recovery }),
+      onLeaseLost: () => this.onLeaseLost(),
+      releaseLease: () => this.releaseLease(),
+      end: (ended, error) => this.endSending(ended, error)
+    })
   }
 
   private endSending(run: SendRun, error: unknown): void {

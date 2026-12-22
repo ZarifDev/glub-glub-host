@@ -8,7 +8,7 @@ import type { PlaySession } from './play-session'
 import type { RemoteHostView } from './remote-host-watch'
 import type { ServerAvailabilityStore } from './server-availability'
 
-const NO_GROUP_MESSAGE = 'Entre em um grupo antes de jogar'
+const NO_GROUP_MESSAGE = 'Entre em um servidor antes de jogar'
 export const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
 
 export interface Membership {

@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { SETTINGS_FILE, WORLD_FOLDER } from '../group/repo-layout'
+import { isSafeRelativePath } from '../storage/safe-path'
 import { PARTIAL_FILE_SUFFIX } from '../storage/stored-file'
 import { SESSION_LOCK_FILE } from '../world/world-files'
 
@@ -29,7 +30,7 @@ export interface SyncPaths {
 export function isIgnoredPath(repoPath: string): boolean {
   const segments = repoPath.split('/')
   const fileName = segments[segments.length - 1]
-  return !SHARED_ROOT_ENTRIES.has(segments[0]) || IGNORED_FILE_NAMES.has(fileName) || fileName.endsWith(PARTIAL_FILE_SUFFIX) || TEMPORARY_FILE_PATTERN.test(fileName)
+  return !isSafeRelativePath(repoPath) || !SHARED_ROOT_ENTRIES.has(segments[0]) || IGNORED_FILE_NAMES.has(fileName) || fileName.endsWith(PARTIAL_FILE_SUFFIX) || TEMPORARY_FILE_PATTERN.test(fileName)
 }
 
 export function syncPathsFor(serverDir: string): SyncPaths {

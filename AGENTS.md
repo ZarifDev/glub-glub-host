@@ -45,6 +45,8 @@ Estas regras valem para todo o projeto: código, arquivos, UI, testes e document
 Linguagem visual da Apple (HIG): títulos grandes, listas agrupadas, cantos arredondados e materiais translúcidos. Use Montserrat em todo texto da interface, incluindo campos e códigos. A separação vem de cor de fundo, espaço e hierarquia, não de linhas.
 
 - **Sem card à toa:** carregando, vazio e erro ficam direto na página, sem fundo, sombra nem caixa em volta. Card dentro de card é proibido.
+- **Nada se move:** o que surge depois (erro, aviso, lista, progresso) ocupa um espaço que já existia e nunca empurra outro elemento.
+- **Lugar fixo:** em telas do mesmo tipo, título e botões ficam sempre no mesmo lugar e com o mesmo tamanho.
 - **Confirmação é pop-up:** nada que o usuário abre para confirmar empurra o conteúdo da tela.
 - **Sem bordas** por padrão. Borda só em botão secundário ou elemento equivalente. Borda em tudo é o visual típico de IA e está proibido.
 - **Ícones:** Font Awesome, estilo preenchido (solid), um único conjunto. Não misturar estilos nem bibliotecas. Única exceção: logo de marca vem do conjunto de marcas do Font Awesome.

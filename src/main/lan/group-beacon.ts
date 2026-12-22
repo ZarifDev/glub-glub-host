@@ -129,7 +129,7 @@ export class GroupBeacon {
   private openSocket(): void {
     const socket = createSocket({ type: 'udp4', reuseAddr: true })
     socket.on('error', (error) => {
-      console.warn('Grupos por perto indisponíveis', error)
+      console.warn('Servidores por perto indisponíveis', error)
       if (this.socket === socket) this.closeSocket()
     })
     socket.on('message', (packet, sender) => this.receive(packet, sender))

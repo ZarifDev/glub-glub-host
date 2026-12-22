@@ -9,7 +9,7 @@ import { downloadVerified, hashFile, type ProgressListener } from './download-fi
 import { ensureJava } from './java-runtime'
 import { addRelayMod } from './relay-mod'
 import { isAutoSwitchOn } from '../../shared/initial-states'
-import { fetchServerRelease, type ServerRelease } from './version-manifest'
+import { assertSafeVersion, fetchServerRelease, type ServerRelease } from './version-manifest'
 
 const DOWNLOADING_SERVER_MESSAGE = 'Baixando o servidor'
 const DOWNLOADING_JAVA_MESSAGE = 'Baixando o Java'
@@ -57,6 +57,7 @@ export async function ensureRuntime(
   onProgress: RuntimeProgressListener,
   signal: AbortSignal
 ): Promise<RuntimePaths> {
+  assertSafeVersion(minecraftVersion)
   const onJava: ProgressListener = (progress) => onProgress(progress, DOWNLOADING_JAVA_MESSAGE)
   const onServer: ProgressListener = (progress) => onProgress(progress, DOWNLOADING_SERVER_MESSAGE)
   if (!mods) {

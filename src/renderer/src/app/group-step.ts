@@ -1,1 +1,1 @@
-export type GroupStep = 'groups' | 'code' | 'create'
+export type GroupStep = 'code' | 'create'

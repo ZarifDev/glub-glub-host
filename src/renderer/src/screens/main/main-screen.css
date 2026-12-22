@@ -4,22 +4,22 @@
   height: 100%;
 }
 
-.main-screen-scroll {
+.main-screen-content {
   flex: 1;
   min-height: 0;
 }
 
-.main-screen-scroll[data-with-tabs] {
+.main-screen-content[data-with-tabs] > .screen-frame {
   overflow-y: auto;
   scrollbar-width: none;
 }
 
-.main-screen-scroll[data-with-tabs] > .screen {
+.main-screen-content[data-with-tabs] .screen {
   height: auto;
   min-height: 100%;
 }
 
-.main-screen-scroll[data-with-tabs] .screen-body {
+.main-screen-content[data-with-tabs] .screen-body {
   overflow: visible;
 }
 
@@ -67,7 +67,7 @@
   padding-block-end: var(--screen-footer-bottom);
 }
 
-.main-screen[data-home]:has(.server-invite) .main-screen-scroll {
+.main-screen[data-home]:has(.server-invite) .screen-frame {
   scroll-padding-block-end: calc(var(--screen-footer-bottom) + var(--size-action-min) + var(--space-md));
 }
 

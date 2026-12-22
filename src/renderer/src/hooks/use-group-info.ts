@@ -28,7 +28,7 @@ export class CachedGroupInfo {
     this.loading = hostApi.getGroupInfo(this.repo).then((info) => {
       if (previous === this.info) this.publish(info)
     }).catch((error: unknown) => {
-      console.warn('Configuração do grupo não lida', error)
+      console.warn('Configuração do servidor não lida', error)
       this.errorMessage = describeError(error)
       this.notify()
     }).finally(() => {
@@ -72,6 +72,7 @@ function watchChanges(): void {
 }
 
 export interface GroupInfoState {
+  repo: WorldRepo
   /** Undefined only until the first read. */
   info?: GroupInfo
   errorMessage?: string
@@ -94,5 +95,5 @@ export function useGroupInfo({ owner, name }: WorldRepo, accountLogin: string, r
   const info = useSyncExternalStore(group.subscribe, group.read)
   const errorMessage = useSyncExternalStore(group.subscribe, group.readError)
   useEffect(() => group.refresh(), [group, refreshVersion])
-  return { info, errorMessage, refresh: group.refresh, update: group.update }
+  return { repo: group.repo, info, errorMessage, refresh: group.refresh, update: group.update }
 }

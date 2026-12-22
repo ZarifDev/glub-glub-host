@@ -20,9 +20,9 @@ const CLAIM_ATTEMPTS = 2
 const LOCK_LOCATION = { path: LOCK_FILE, branch: LOCK_BRANCH }
 const CLAIM_RACE_MESSAGE = 'Outro jogador está abrindo o servidor'
 const RELEASE_MESSAGE = 'Servidor livre'
-const MOVED_MESSAGE = 'Grupo mudou de lugar'
+const MOVED_MESSAGE = 'Servidor mudou de lugar'
 const CLOSE_NOT_SENT_MESSAGE = 'Pedido não enviado'
-const LOST_LOCK_MESSAGE = 'O grupo foi usado em outro PC'
+const LOST_LOCK_MESSAGE = 'O servidor foi usado em outro PC'
 const HOST_ACTIVE_MESSAGE = 'Alguém está jogando nesse mundo'
 
 /** `lock` is undefined when host.json exists but is unreadable; its sha still allows replacing it. */

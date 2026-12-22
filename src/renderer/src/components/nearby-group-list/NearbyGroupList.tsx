@@ -14,7 +14,7 @@ const groupTone = (group: NearbyGroup) => (group.isOwnerOnline ? 'success' : 'mu
 
 export function NearbyGroupList({ groups, isBusy, onJoin }: NearbyGroupListProps) {
   return (
-    <ListGroup title="Grupos na rede">
+    <ListGroup title="Servidores na rede">
       {groups.map((group) => (
         <ActionRow
           key={`${group.repo.owner}/${group.repo.name}`}

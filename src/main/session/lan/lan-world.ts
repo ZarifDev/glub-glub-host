@@ -243,7 +243,7 @@ export class LanWorld implements HostedServer {
       this.hostingGame = game
       this.isOpened = true
       const { viewDistance, simulationDistance } = chunkDistances(this.options)
-      console.log('LAN: ajustes do grupo', { viewDistance, simulationDistance, adaptive: this.options?.isLanSimulationAdaptive === true, prefetch: this.options?.isLanTerrainPrefetchEnabled === true })
+      console.log('LAN: ajustes do servidor', { viewDistance, simulationDistance, adaptive: this.options?.isLanSimulationAdaptive === true, prefetch: this.options?.isLanTerrainPrefetchEnabled === true })
       this.sendCommand(`distances ${viewDistance} ${simulationDistance}`)
       if (this.options?.isLanSimulationAdaptive === true && simulationDistance > MIN_CHUNK_DISTANCE) {
         this.sendCommand(`adaptive-simulation ${MIN_CHUNK_DISTANCE} ${simulationDistance}`)

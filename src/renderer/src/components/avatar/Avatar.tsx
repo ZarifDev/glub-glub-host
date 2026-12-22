@@ -29,6 +29,8 @@ export function Avatar({ login, nick, photo, isGitHubPhoto, size }: AvatarProps)
       data-size={size}
       src={photo ?? skin ?? fallback}
       alt=""
+      // Otherwise React holds a screen change until the picture is downloaded.
+      loading="lazy"
       onError={() => setIsSkinUnavailable(true)}
     />
   )

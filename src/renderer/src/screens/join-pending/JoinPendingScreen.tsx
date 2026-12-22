@@ -1,14 +1,11 @@
-import { faCircleXmark, faSpinner } from '@fortawesome/free-solid-svg-icons'
 import type { ReactNode } from 'react'
 import type { JoinState, JoinWaitReason } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
 import { CopyRow } from '../../components/copy-row/CopyRow'
 import { ListGroup } from '../../components/list-group/ListGroup'
-import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { RadminLink } from '../../components/radmin-link/RadminLink'
-import { Screen } from '../../components/screen/Screen'
-import { StatePanel } from '../../components/state-panel/StatePanel'
+import { StepScreen } from '../../components/step-screen/StepScreen'
 import { useAsyncAction } from '../../hooks/use-async-action'
 
 const waitReasonText = (reason: JoinWaitReason, owner: string): ReactNode => {
@@ -43,35 +40,28 @@ export function JoinPendingScreen({ state, login }: { state: JoinState; login: s
   const isUnheard = waitReason === 'radmin-not-joined' || waitReason === 'owner-offline'
 
   return (
-    <Screen
+    <StepScreen
       title={repo?.name ?? 'Pedido'}
-      footer={
+      description={isDeclined ? 'Pedido recusado' : `Aguardando ${owner}`}
+      errorMessage={errorMessage}
+      actions={
         <>
-          <ErrorMessage message={errorMessage} />
           {isDeclined && repo && <Button label="Pedir de novo" isBusy={isBusy} onClick={askAgain} />}
           <Button label="Cancelar" variant="danger-secondary" isDisabled={isBusy} onClick={cancel} />
         </>
       }
+      bottom={
+        !isDeclined && isUnheard && (
+          <ListGroup title="Sem resposta?">
+            {network && <CopyRow label="Rede do Radmin" value={network.name} />}
+            {network?.password && <CopyRow label="Senha da rede" value={network.password} shownValue="••••••" />}
+            {/* Added by login, the player gets in without the request ever arriving. */}
+            <CopyRow label="Peça para adicionar" value={login} />
+          </ListGroup>
+        )
+      }
     >
-      {isDeclined ? (
-        <StatePanel icon={faCircleXmark} tone="danger" title="Pedido recusado" />
-      ) : (
-        <StatePanel
-          icon={faSpinner}
-          isSpinning
-          tone="accent"
-          title={`Aguardando ${owner}`}
-          detail={waitReason && waitReasonText(waitReason, owner)}
-        />
-      )}
-      {!isDeclined && isUnheard && (
-        <ListGroup title="Sem resposta?">
-          {network && <CopyRow label="Rede do Radmin" value={network.name} />}
-          {network?.password && <CopyRow label="Senha da rede" value={network.password} shownValue="••••••" />}
-          {/* Added by login, the player gets in without the request ever arriving. */}
-          <CopyRow label="Peça para adicionar" value={login} />
-        </ListGroup>
-      )}
-    </Screen>
+      {!isDeclined && waitReason && <p className="step-screen-description">{waitReasonText(waitReason, owner)}</p>}
+    </StepScreen>
   )
 }

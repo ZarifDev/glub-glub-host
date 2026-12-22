@@ -285,6 +285,19 @@ describe('who can reach a group in Google Drive', () => {
     expect(await readPlayerProfile(storage, BIA)).toMatchObject({ nick: 'Bia' })
   })
 
+  it('keeps the mods a removed member sent', async () => {
+    await shareFirstWorld()
+    const url = await (await storageOf(BIA).openAssetStore()).put('abc.jar', async () => Buffer.from('mod'))
+    const settings = { minecraftVersion: '1.20.1', mods: { loader: 'forge' as const, loaderVersion: '47', files: [{ name: 'abc.jar', sha1: 'abc', size: 3, url }] } }
+    await writeGroupSettings(storageOf(BIA), Buffer.from(JSON.stringify(settings)))
+    await new DriveAccess({ owner: ANA, name: 'mundo' }, folderId, google.credentialsOf(ANA)).removeMember(BIA)
+    for (const [id, { owner }] of google.files) if (owner === BIA) google.files.delete(id)
+    const kept = (await readGroupSettings(storageOf(ANA)))!.mods!.files[0]
+    expect(kept.url).not.toBe(url)
+    const response = await fetch(kept.url, { headers: { Authorization: `Bearer ${await google.credentialsOf(ANA).readAccessToken()}` } })
+    expect(await response.text()).toBe('mod')
+  })
+
   it('refuses the name of another group of the same owner', async () => {
     const owner = google.credentialsOf(ANA)
     await resolveDriveGroup({ mode: 'new', name: 'outro' }, owner)

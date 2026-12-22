@@ -8,6 +8,7 @@
 }
 
 .screen-header {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -16,9 +17,10 @@
   padding: var(--screen-top, 0) var(--screen-gutter, var(--space-md)) 0;
 }
 
+/* Beside the column, so a screen with a way back keeps its title where the others have it. */
 .screen-back {
-  flex: none;
-  margin-left: calc(-1 * var(--space-sm));
+  position: absolute;
+  right: calc(100% - var(--screen-gutter, var(--space-md)));
 }
 
 .screen-heading {
@@ -49,4 +51,14 @@
   flex-direction: column;
   gap: var(--space-sm);
   padding: var(--space-sm) var(--screen-gutter, var(--space-md)) var(--screen-footer-bottom, var(--space-md));
+}
+
+/* Off the stage, a form keeps its title and the width of its actions where the short screens have them. */
+.app:not(:has(.server-layout)) .screen:has(> .screen-footer) {
+  max-width: var(--size-step-column);
+}
+
+.app:not(:has(.server-layout)) .screen:has(> .screen-footer) .screen-header {
+  padding-top: var(--space-heading-top);
+  text-align: center;
 }

@@ -21,7 +21,8 @@ const loadAppVersion = () => hostApi.getAppVersion()
 
 interface SettingsScreenProps {
   account: StorageAccount
-  diagnosis: ReturnType<typeof useChunkDiagnosis>
+  /** Only a group has something to diagnose. */
+  diagnosis?: ReturnType<typeof useChunkDiagnosis>
   profile: LocalProfile
   update: UpdateState
   isSessionActive: boolean
@@ -68,7 +69,7 @@ export function SettingsScreen({ diagnosis, account, profile, update, isSessionA
         <ToggleRow label="Abrir com o Windows" isOn={settings.opensAtLogin} onChange={(isOn) => void run(() => hostApi.setOpensAtLogin(isOn))} />
         <InfoRow label="Versão" value={appVersion} />
         <AppUpdate update={update} isBlocked={isSessionActive} />
-        {(diagnosis.record || diagnosis.isBusy) && (
+        {diagnosis && (diagnosis.record || diagnosis.isBusy) && (
           <ActionRow
             label={diagnosis.isBusy ? 'Diagnóstico em curso' : 'Diagnosticar chunks'}
             detail="JFR · 60 s"
@@ -77,13 +78,13 @@ export function SettingsScreen({ diagnosis, account, profile, update, isSessionA
             onClick={() => void diagnosis.record?.()}
           />
         )}
-        {diagnosis.mark && (
+        {diagnosis?.mark && (
           <ActionRow label="Marcar travada" detail={String(diagnosis.marks)} icon={faFlag} onClick={diagnosis.mark} />
         )}
-        {diagnosis.report && <InfoRow label="Salvo nos registros" value={diagnosis.report} />}
+        {diagnosis?.report && <InfoRow label="Salvo nos registros" value={diagnosis.report} />}
         <ActionRow label="Abrir registros" icon={faFileLines} trailingIcon={faFolderOpen} onClick={() => void run(() => hostApi.openLogsFolder())} />
       </ListGroup>
-      <ErrorMessage message={diagnosis.errorMessage ?? errorMessage} />
+      <ErrorMessage message={diagnosis?.errorMessage ?? errorMessage} />
     </Screen>
   )
 }

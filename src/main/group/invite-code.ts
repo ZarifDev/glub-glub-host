@@ -1,8 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import type { Group } from '../../shared/contract'
-import { DRIVE_INVITE_PREFIX } from '../../shared/storage-account'
+import { DRIVE_INVITE_PREFIX, INVITE_PREFIX } from '../../shared/storage-account'
 
-const INVITE_PREFIX = 'ggh2.'
 const DRIVE_FOLDER_ID = /^[\w-]+$/
 const CIPHER = 'aes-256-gcm'
 const NONCE_BYTES = 12

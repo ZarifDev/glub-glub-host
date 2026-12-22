@@ -1,7 +1,7 @@
 import { faCheck, faCircleCheck, faCloudArrowDown, faFolder, faServer, faSpinner, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { MorphSVGPlugin } from 'gsap/MorphSVGPlugin'
 import { expect, it, vi } from 'vitest'
-import { COLLAPSED_ICON_PATH, getFullSizeIconPath, getIconPath, ICON_VIEWBOX_SIZE, prepareIconMorph } from './icon-path'
+import { COLLAPSED_ICON_PATH, getDrawnPoints, getFullSizeIconPath, getIconPath, ICON_VIEWBOX_SIZE, prepareIconMorph } from './icon-path'
 
 it('centers Font Awesome outlines of different proportions in the same viewBox', () => {
   for (const icon of [faCircleCheck, faCloudArrowDown, faFolder, faSpinner]) {
@@ -16,8 +16,8 @@ it('centers Font Awesome outlines of different proportions in the same viewBox',
 
 it('draws icons of different margins at the same size', () => {
   for (const icon of [faServer, faSpinner, faFolder, faCloudArrowDown]) {
-    const points = MorphSVGPlugin.stringToRawPath(getFullSizeIconPath(icon)).flat()
-    const [across, down] = [0, 1].map((axis) => points.filter((_, index) => index % 2 === axis))
+    const points = getDrawnPoints(getFullSizeIconPath(icon))
+    const [across, down] = [0, 1].map((axis) => points.map((point) => point[axis]))
     const [width, height] = [across, down].map((values) => Math.max(...values) - Math.min(...values))
     expect(Math.max(width, height)).toBeCloseTo(ICON_VIEWBOX_SIZE)
   }

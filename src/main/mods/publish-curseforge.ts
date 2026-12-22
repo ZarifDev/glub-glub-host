@@ -12,7 +12,7 @@ import { unzipInto } from './pack-archive'
 import { zipExtras } from './publish-mods'
 
 const MOD_DOWNLOAD_ATTEMPTS = 3
-const mismatchMessage = (packVersion: string, groupVersion: string): string => `O pack é do Minecraft ${packVersion} e o grupo usa ${groupVersion}`
+const mismatchMessage = (packVersion: string, groupVersion: string): string => `O pack é do Minecraft ${packVersion} e o servidor usa ${groupVersion}`
 
 export interface ArchiveRequest {
   repo: StoredRepo

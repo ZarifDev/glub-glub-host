@@ -1,22 +1,24 @@
-import { useEffect, useState } from 'react'
+import { startTransition, useEffect, useState } from 'react'
 import type { CheckItem, JoinRequest, JoinState, LocalProfile, StorageKind, UpdateState } from '../../../shared/contract'
 import { pictureOf } from '../../../shared/picture'
 import { accountOf, accountOfKind, storageKindOf } from '../../../shared/storage-account'
 import { findActiveGroup } from '../../../shared/world-repo'
 import { hostApi } from './glub-glub-host'
+import { AppUpdate } from '../components/app-update/AppUpdate'
+import { ProfileButton } from '../components/profile-button/ProfileButton'
 import { ServerLayout } from '../components/server-layout/ServerLayout'
 import { CreateGroupScreen } from '../screens/create-group/CreateGroupScreen'
 import { GroupCreatedScreen } from '../screens/group-created/GroupCreatedScreen'
-import { GroupsScreen } from '../screens/groups/GroupsScreen'
+import { HomeScreen } from '../screens/home/HomeScreen'
 import { JoinPendingScreen } from '../screens/join-pending/JoinPendingScreen'
 import { JoinWithCodeScreen } from '../screens/join-with-code/JoinWithCodeScreen'
 import { LoginScreen } from '../screens/login/LoginScreen'
 import { MainScreen, type MainView } from '../screens/main/MainScreen'
 import { MinecraftSetupScreen } from '../screens/minecraft-setup/MinecraftSetupScreen'
-import { NicknameScreen } from '../screens/nickname/NicknameScreen'
 import { RadminSetupScreen } from '../screens/radmin-setup/RadminSetupScreen'
-import { WelcomeScreen } from '../screens/welcome/WelcomeScreen'
+import { SettingsScreen } from '../screens/settings/SettingsScreen'
 import type { GroupStep } from './group-step'
+import { MINECRAFT_VERSIONS_KEY } from '../hooks/cache-keys'
 import { useLoadedValue } from '../hooks/use-loaded-value'
 
 const loadVersions = () => hostApi.listMinecraftVersions()
@@ -32,47 +34,51 @@ interface ScreenRouterProps {
 }
 
 export function ScreenRouter({ profile, joinState, joinRequests, update, checks, onRefreshChecks, onProfileChanged }: ScreenRouterProps) {
-  const [groupStep, setGroupStep] = useState<GroupStep>()
+  const [openedStep, setOpenedStep] = useState<{ groupKey?: string; step?: GroupStep }>({})
   const [isRadminSetupSkipped, setIsRadminSetupSkipped] = useState(false)
   const [isMinecraftSetupSkipped, setIsMinecraftSetupSkipped] = useState(false)
   const [createdInviteCode, setCreatedInviteCode] = useState<string>()
   const [requestedLogin, setRequestedLogin] = useState<StorageKind>()
   const group = findActiveGroup(profile)
   const account = accountOf(profile, group)
-  const { value: minecraftVersions } = useLoadedValue(loadVersions, Boolean(account && group))
+  const { value: minecraftVersions } = useLoadedValue(loadVersions, { isEnabled: Boolean(account && group), cacheKey: MINECRAFT_VERSIONS_KEY })
   const groupKey = group && `${group.owner}/${group.name}`
-  // The view belongs to the group it was opened in, so switching servers goes back home.
+  // The step and the view belong to the group they were opened in, so switching servers goes back home.
+  const groupStep = openedStep.groupKey === groupKey ? openedStep.step : undefined
   const [openedView, setOpenedView] = useState<{ groupKey?: string; view: MainView }>({ view: 'home' })
   const [devGroupKey, setDevGroupKey] = useState<string>()
   const view = openedView.groupKey === groupKey ? openedView.view : 'home'
-  const setView = (next: MainView) => {
-    setOpenedView({ groupKey, view: next })
-    if (import.meta.env.DEV && next !== 'home') setDevGroupKey(undefined)
-  }
+  const showLogin = (kind: StorageKind | undefined) => startTransition(() => setRequestedLogin(kind))
+  const showGroupStep = (step: GroupStep | undefined) => startTransition(() => setOpenedStep({ groupKey, step }))
+  const showView = (next: MainView) =>
+    startTransition(() => {
+      setOpenedView({ groupKey, view: next })
+      if (import.meta.env.DEV && next !== 'home') setDevGroupKey(undefined)
+    })
   const isDevMode = import.meta.env.DEV && Boolean(groupKey && devGroupKey === groupKey)
 
-  useEffect(() => setGroupStep(undefined), [groupKey])
+  // Coming back to a group later must not open the step it was left on.
+  useEffect(() => setOpenedStep({}), [groupKey])
   // Closing only hides the window, so opening the app again would otherwise show the screen it was left on.
   useEffect(
     () =>
       hostApi.onWindowHidden(() => {
-        setGroupStep(undefined)
+        setOpenedStep({})
         setOpenedView({ view: 'home' })
         if (import.meta.env.DEV) setDevGroupKey(undefined)
       }),
     []
   )
 
-  if (!profile.hasAcceptedEula) return <WelcomeScreen playerName={profile.playerName} onAccepted={onProfileChanged} />
   if (!account) {
     const reachableGroup = profile.groups.find((known) => accountOf(profile, known))
     const openReachableGroup = () => {
-      hostApi.switchGroup(reachableGroup!).then(onProfileChanged, (error: unknown) => console.warn('Grupo não trocado', error))
+      hostApi.switchGroup(reachableGroup!).then(onProfileChanged, (error: unknown) => console.warn('Servidor não trocado', error))
     }
     return <LoginScreen kind={group && storageKindOf(group)} onLoggedIn={onProfileChanged} onBack={reachableGroup && openReachableGroup} />
   }
   if (requestedLogin) {
-    const closeLogin = () => setRequestedLogin(undefined)
+    const closeLogin = () => showLogin(undefined)
     const finishLogin = () => {
       closeLogin()
       onProfileChanged()
@@ -82,23 +88,24 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   /** Asks for the sign-in the group needs first; false while it is missing. */
   const hasAccountFor = (kind: StorageKind): boolean => {
     if (accountOfKind(profile, kind)) return true
-    setRequestedLogin(kind)
+    showLogin(kind)
     return false
   }
-  if (!profile.playerName) return <NicknameScreen onSaved={onProfileChanged} />
   const isRadminNotInstalled = checks.some((check) => check.id === 'radmin' && check.recovery === 'install-radmin')
   const isMinecraftNotFound = checks.some((check) => check.id === 'minecraft' && check.state === 'missing')
   const needsInitialSetup = !group && !groupStep
   if (needsInitialSetup && isRadminNotInstalled && !isRadminSetupSkipped) {
-    return <RadminSetupScreen onRecheck={onRefreshChecks} onSkip={() => setIsRadminSetupSkipped(true)} />
+    return <RadminSetupScreen onRecheck={onRefreshChecks} onSkip={() => startTransition(() => setIsRadminSetupSkipped(true))} />
   }
   if (needsInitialSetup && isMinecraftNotFound && !isMinecraftSetupSkipped) {
-    return <MinecraftSetupScreen onChosen={onRefreshChecks} onSkip={() => setIsMinecraftSetupSkipped(true)} />
+    return <MinecraftSetupScreen onChosen={onRefreshChecks} onSkip={() => startTransition(() => setIsMinecraftSetupSkipped(true))} />
   }
   if (createdInviteCode) {
-    return <GroupCreatedScreen inviteCode={createdInviteCode} onContinue={() => setCreatedInviteCode(undefined)} />
+    return <GroupCreatedScreen inviteCode={createdInviteCode} onContinue={() => startTransition(() => setCreatedInviteCode(undefined))} />
   }
-  if (joinState.phase === 'waiting' || joinState.phase === 'declined') return <JoinPendingScreen state={joinState} login={account.login} />
+  if (joinState.phase === 'waiting' || joinState.phase === 'declined') {
+    return <JoinPendingScreen key={`${joinState.phase}/${joinState.waitReason}`} state={joinState} login={account.login} />
+  }
   if (group && !groupStep) {
     return (
       <ServerLayout
@@ -106,60 +113,79 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
         accountLogin={account.login}
         playerName={profile.playerName}
         picture={pictureOf(profile)}
-        onOpenSettings={() => setView('settings')}
+        onOpenSettings={() => showView('settings')}
         servers={profile.groups}
         activeServer={group}
-        onChooseGroupStep={setGroupStep}
+        onChooseGroupStep={showGroupStep}
         onProfileChanged={onProfileChanged}
         devMode={import.meta.env.DEV ? {
           isOn: isDevMode,
           onChange: (enabled) => {
-            setDevGroupKey(enabled ? groupKey : undefined)
-            if (enabled) setView('home')
+            startTransition(() => setDevGroupKey(enabled ? groupKey : undefined))
+            if (enabled) showView('home')
           }
         } : undefined}
       >
         <MainScreen
-          key={groupKey}
           group={group}
           account={account}
           profile={profile}
           update={update}
           minecraftVersions={minecraftVersions}
           view={view}
-          onViewChange={setView}
+          onViewChange={showView}
           isDevMode={isDevMode}
           joinRequests={joinRequests}
           checks={checks}
           onRefreshChecks={onRefreshChecks}
           onProfileChanged={onProfileChanged}
-          onRequestLogin={setRequestedLogin}
+          onRequestLogin={showLogin}
         />
       </ServerLayout>
     )
   }
-  const backToGroups = () => setGroupStep(group ? undefined : 'groups')
-  if (groupStep === 'code') return <JoinWithCodeScreen hasAccountFor={hasAccountFor} onBack={() => setGroupStep('groups')} />
+  const closeStep = () => showGroupStep(undefined)
+  if (groupStep === 'code') return <JoinWithCodeScreen hasAccountFor={hasAccountFor} onBack={closeStep} />
   if (groupStep === 'create') {
     return (
       <CreateGroupScreen
         initialStorage={profile.account ? 'github' : 'google-drive'}
         hasAccountFor={hasAccountFor}
-        onBack={backToGroups}
+        onBack={closeStep}
         onCreated={(inviteCode) => {
-          setGroupStep(undefined)
-          setCreatedInviteCode(inviteCode)
+          startTransition(() => {
+            setOpenedStep({})
+            setCreatedInviteCode(inviteCode)
+          })
           onProfileChanged()
         }}
       />
     )
   }
+  if (view === 'settings') {
+    return (
+      <SettingsScreen
+        update={update}
+        account={account}
+        profile={profile}
+        isSessionActive={false}
+        onAccountSwitched={onProfileChanged}
+        onRequestLogin={showLogin}
+        onBack={() => showView('home')}
+      />
+    )
+  }
   return (
-    <GroupsScreen
+    <HomeScreen
+      header={
+        <>
+          <ProfileButton login={account.login} nick={profile.playerName} picture={pictureOf(profile)} onClick={() => showView('settings')} />
+          {update.phase !== 'none' && <AppUpdate update={update} isBlocked={false} />}
+        </>
+      }
       hasAccountFor={hasAccountFor}
-      onBack={group ? backToGroups : undefined}
-      onChooseCode={() => setGroupStep('code')}
-      onChooseCreate={() => setGroupStep('create')}
+      onChooseCode={() => showGroupStep('code')}
+      onChooseCreate={() => showGroupStep('create')}
     />
   )
 }

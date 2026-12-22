@@ -8,7 +8,7 @@ import { serverMemoryMb } from '../session/minecraft/memory-budget'
 import { protectEntityTicks } from '../session/minecraft/entity-ticks'
 import type { ProgressListener } from '../setup/download-file'
 import { ensureJava } from '../setup/java-runtime'
-import { fetchServerRelease } from '../setup/version-manifest'
+import { assertSafeVersion, fetchServerRelease } from '../setup/version-manifest'
 import { pathExists } from '../storage/stored-file'
 import { syncPathsFor } from '../sync/sync-paths'
 import { LAUNCHER_PROFILE_FILES } from '../launcher/official-profiles'
@@ -220,6 +220,7 @@ export class GroupMods {
     const { repo, credentials, serverDir, minecraftDir, prismDir, curseForgeDir, worldLocation } = this.deps
     const settings = await readGroupSettings(openGroupStorage(repo, credentials), signal)
     const pack = settings?.mods
+    if (settings) assertSafeVersion(settings.minecraftVersion)
     await worldLocation.setModded(repo, Boolean(pack))
     this.preparedPack = pack
     if (!settings || !pack) {

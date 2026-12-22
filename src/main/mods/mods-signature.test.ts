@@ -31,8 +31,8 @@ describe('readModsSignature', () => {
 
   it('does not take what the app put there for news from the pack', async () => {
     const before = await readModsSignature(game)
-    await writeFile(join(game, 'mods', 'do-grupo.jar'), 'b')
-    await writeFile(join(game, 'glub-glub-copied.json'), JSON.stringify(['do-grupo.jar']))
+    await writeFile(join(game, 'mods', 'do-servidor.jar'), 'b')
+    await writeFile(join(game, 'glub-glub-copied.json'), JSON.stringify(['do-servidor.jar']))
     expect(await readModsSignature(game)).toBe(before)
   })
 

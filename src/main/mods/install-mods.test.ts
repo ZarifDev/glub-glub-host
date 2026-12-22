@@ -169,6 +169,24 @@ describe('installMods', () => {
     expect((await readdir(join(root, 'game', 'config'))).sort()).toEqual(['kept.toml', 'player.toml'])
   })
 
+  it('takes no jar out of the archive of settings', async () => {
+    const content = join(root, 'content')
+    for (const file of ['kubejs/a.js', 'mods/hidden.jar']) {
+      await mkdir(dirname(join(content, file)), { recursive: true })
+      await writeFile(join(content, file), file)
+    }
+    await zipFolders(content, ['kubejs', 'mods'], join(root, 'extras.zip'))
+    const bytes = await readFile(join(root, 'extras.zip'))
+    vi.stubGlobal('fetch', async () => new Response(bytes))
+    await install({ ...packOf(), extras: { sha1: createHash('sha1').update(bytes).digest('hex'), size: bytes.length, url: 'https://cdn.example.com/extras.zip' } })
+    expect(await readFile(join(root, 'game', 'kubejs', 'a.js'), 'utf8')).toBe('kubejs/a.js')
+    expect(await listMods('game')).toEqual([])
+  })
+
+  it('refuses a loader version that points at a file', () => {
+    expect(() => assertSafePack({ ...packOf(own), loaderVersion: '1/../../../world/run' })).toThrow()
+  })
+
   it('refuses a name that leaves the mods folder or an address that is not https', () => {
     expect(() => assertSafePack(packOf({ ...own, name: '..\\..\\run.jar' }))).toThrow()
     expect(() => assertSafePack(packOf({ ...own, url: 'file:///c:/run.jar' }))).toThrow()

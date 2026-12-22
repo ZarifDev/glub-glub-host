@@ -23,6 +23,14 @@ describe('detectPlayerName', () => {
     expect(await detectPlayerName(appData)).toBe('Novo')
   })
 
+  it('usa a conta do launcher quando nunca se jogou', async () => {
+    appData = await mkdtemp(join(tmpdir(), 'nick-'))
+    await mkdir(join(appData, '.minecraft'), { recursive: true })
+    const accounts = { activeAccountLocalId: 'b', accounts: { a: { minecraftProfile: { name: 'Outra' } }, b: { minecraftProfile: { name: 'Ativa' } } } }
+    await writeFile(join(appData, '.minecraft', 'launcher_accounts.json'), JSON.stringify(accounts))
+    expect(await detectPlayerName(appData)).toBe('Ativa')
+  })
+
   it('não acha nada sem jogo nenhum', async () => {
     appData = await mkdtemp(join(tmpdir(), 'nick-'))
     expect(await detectPlayerName(appData)).toBeUndefined()

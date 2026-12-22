@@ -9,7 +9,7 @@ import { copyGroup } from './copy-group'
 import { encodeInvite } from './invite-code'
 import { WORLD_BRANCH } from './repo-layout'
 
-const GROUP_IN_USE_MESSAGE = 'Grupo em uso'
+const GROUP_IN_USE_MESSAGE = 'Servidor em uso'
 const LEASE_LOST_MESSAGE = 'Outro jogador assumiu a trava'
 
 export interface GroupMoveRequest {

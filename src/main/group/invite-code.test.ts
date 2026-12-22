@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { decodeInvite, encodeInvite } from './invite-code'
+import { isInviteCode } from '../../shared/storage-account'
 
 const group = { owner: 'amigos', name: 'mundo', radminNetwork: 'rede-mine', radminPassword: '' }
 
 describe('invite code', () => {
   it('round-trips a group', () => {
     const code = encodeInvite(group)
+    expect(isInviteCode(` ${code}`)).toBe(true)
+    expect(isInviteCode('dono/servidor')).toBe(false)
     expect(code.startsWith('ggh2.')).toBe(true)
     expect(decodeInvite(`  ${code}\n`)).toEqual(group)
   })

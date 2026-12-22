@@ -8,6 +8,11 @@
   background: var(--surface-window);
 }
 
+/* The way in is painted like the stage of the main screen, so its fields stand out. */
+.app:not(:has(.server-layout)) {
+  background: var(--surface-stage);
+}
+
 .app[data-maximized] {
   border-radius: 0;
 }
@@ -16,6 +21,7 @@
   flex: 1;
   min-height: 0;
   padding-top: var(--size-titlebar);
+  border-radius: inherit;
 }
 
 .app-content:has(> .server-layout) {

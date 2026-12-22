@@ -37,3 +37,19 @@
 .login-code-icon[data-copied] {
   color: var(--success);
 }
+
+.login-consent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  color: var(--text-muted);
+  font-size: var(--font-size-label);
+  white-space: nowrap;
+}
+
+.login-consent-link {
+  padding: var(--space-xs);
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}

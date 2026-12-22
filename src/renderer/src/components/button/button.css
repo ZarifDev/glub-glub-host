@@ -39,7 +39,6 @@
 }
 
 .button-icon-image {
-  --motion-travel: 0px;
   display: block;
   inline-size: var(--size-icon-md);
   block-size: var(--size-icon-md);

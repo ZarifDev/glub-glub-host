@@ -9,16 +9,15 @@ import { skipMouseFocus } from '../../components/button/skip-mouse-focus'
 import { CopyFeedback } from '../../components/copy-feedback/CopyFeedback'
 import { MorphIcon } from '../../components/morph-icon/MorphIcon'
 import { StepScreen } from '../../components/step-screen/StepScreen'
-import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { useCopy } from '../../hooks/use-copy'
 import './login-screen.css'
 import { useDeviceLogin } from './use-device-login'
 import { useGoogleLogin } from './use-google-login'
 
+const MINECRAFT_EULA_URL = 'https://aka.ms/MinecraftEULA'
 const GITHUB_SIGNUP_URL = 'https://github.com/signup'
 const OFFERED_KINDS: StorageKind[] = isDriveOffered ? ['github', 'google-drive'] : ['github']
-const DESCRIPTIONS: Record<StorageKind, string> = { github: 'Entre com uma conta do GitHub', 'google-drive': 'Entre com uma conta do Google' }
-const CHOICE_DESCRIPTION = 'Onde o mundo vai ficar?'
+const CHOICE_DESCRIPTION = 'Onde vamos salvar o seu mundo?'
 
 interface LoginScreenProps {
   /** Only this account will do; without it the person chooses. */
@@ -42,8 +41,8 @@ export function LoginScreen({ kind, onLoggedIn, onBack }: LoginScreenProps) {
   if (google.isWaiting) {
     return (
       <StepScreen
-        title="Continue no navegador"
-        description="Permita o acesso ao seu Drive. Se aparecer um aviso, toque em Avançado."
+        key="browser"
+        title="Veja o navegador"
         actions={<Button label="Cancelar" variant="danger-secondary" onClick={() => void google.cancel()} />}
       />
     )
@@ -51,19 +50,28 @@ export function LoginScreen({ kind, onLoggedIn, onBack }: LoginScreenProps) {
   if (!deviceLogin) {
     return (
       <StepScreen
+        key="account"
         title={kind ? 'Entrar' : 'Bem-vindo'}
-        description={isChoice ? CHOICE_DESCRIPTION : DESCRIPTIONS[kinds[0]]}
+        description={isChoice ? CHOICE_DESCRIPTION : undefined}
+        onBack={phase === 'starting' ? undefined : onBack}
+        errorMessage={errorMessage ?? google.errorMessage}
+        note={
+          <p className="login-consent">
+            Ao entrar, você aceita o EULA do Minecraft
+            <button className="login-consent-link" type="button" onMouseDown={skipMouseFocus} onClick={() => void hostApi.openExternal(MINECRAFT_EULA_URL)}>
+              Ler
+            </button>
+          </p>
+        }
         actions={
           <>
-            <ErrorMessage message={errorMessage ?? google.errorMessage} />
             {kinds.includes('github') && (
               <>
-                <Button label={isChoice ? 'GitHub' : errorMessage ? 'Tentar de novo' : 'Entrar'} icon={isChoice ? faGithub : undefined} isBusy={phase === 'starting'} onClick={() => void start()} />
+                <Button label={isChoice ? 'GitHub' : errorMessage ? 'Tentar de novo' : 'Entrar com GitHub'} icon={isChoice ? faGithub : undefined} isBusy={phase === 'starting'} onClick={() => void start()} />
                 {!isChoice && <Button label="Criar conta" variant="secondary" isDisabled={phase === 'starting'} onClick={() => void hostApi.openExternal(GITHUB_SIGNUP_URL)} />}
               </>
             )}
             {kinds.includes('google-drive') && <Button label="Google Drive" icon={faGoogleDrive} isDisabled={phase === 'starting'} onClick={() => void google.start()} />}
-            {onBack && <Button label="Voltar" variant="secondary" isDisabled={phase === 'starting'} onClick={onBack} />}
           </>
         }
       />
@@ -71,10 +79,12 @@ export function LoginScreen({ kind, onLoggedIn, onBack }: LoginScreenProps) {
   }
   return (
     <StepScreen
+      key="code"
       title="Cole o código"
+      description="Na janela que abrir"
+      errorMessage={copyErrorMessage}
       actions={
         <>
-          <ErrorMessage message={copyErrorMessage} />
           <Button label="Abrir GitHub" icon={faArrowUpRightFromSquare} onClick={openGitHub} />
           <Button label="Cancelar" variant="danger-secondary" onClick={() => void cancel()} />
         </>

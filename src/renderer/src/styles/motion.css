@@ -4,7 +4,7 @@
   transition-timing-function: var(--ease-standard);
 }
 
-.screen-enter,
+/* For what arrives on a screen that is already open. One screen giving way to another is a ScreenFrame. */
 .motion-reveal {
   animation: motion-reveal var(--duration-base) var(--ease-standard) both;
 }
@@ -12,8 +12,27 @@
 @keyframes motion-reveal {
   from {
     opacity: 0;
-    translate: 0 var(--motion-travel);
   }
+}
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--duration-screen);
+  animation-timing-function: var(--ease-standard);
+}
+
+/* Only the screens fade: the sidebar and the title bar stay live and clickable. */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

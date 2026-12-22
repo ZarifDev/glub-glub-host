@@ -39,7 +39,7 @@ export function ProfileSection({ profile, login }: ProfileSectionProps) {
             <FontAwesomeIcon icon={faCamera} />
           </span>
         </button>
-        <span className="profile-nick">{profile.playerName}</span>
+        <span className="profile-nick">{profile.playerName || login}</span>
       </div>
       <ListGroup hasFields>
         <SelectRow

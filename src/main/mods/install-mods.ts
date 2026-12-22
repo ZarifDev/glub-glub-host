@@ -3,13 +3,14 @@ import { join } from 'node:path'
 import type { ModDownload, ModFile, ModPack, StoredRepo } from '../../shared/contract'
 import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
 import { downloadVerified, hashFile, type ProgressListener } from '../setup/download-file'
+import { isSafeVersion } from '../setup/version-manifest'
 import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { copyChangedFiles } from '../storage/copy-changed'
 import type { FindLocalMod } from './local-mod-finder'
 import { listArchiveFiles } from './pack-archive'
 import { placeExtras, removeExtra, type ShippedExtras } from './place-extras'
-import { EXTRA_FOLDERS, MODS_CHANGED_FILE, MODS_FOLDER, PLAYER_FOLDERS } from './pack-folders'
+import { EXTRA_FOLDERS, isPackFolderFile, MODS_CHANGED_FILE, MODS_FOLDER } from './pack-folders'
 import { readRejectedMods } from './server-crash'
 import { jarEntryReader } from './server-mods'
 import { pickServerModsCached } from './server-mods-cache'
@@ -36,9 +37,10 @@ export interface ModAccess {
 }
 
 /** The list is written by whoever can push to the group, so nothing in it picks a path or an unsafe address. */
-export function assertSafePack({ files, extras }: ModPack): void {
+export function assertSafePack({ files, extras, loaderVersion }: ModPack): void {
   const downloads: ModDownload[] = extras ? [...files, extras] : files
   const isSafe =
+    isSafeVersion(loaderVersion) &&
     files.every((file) => JAR_NAME_PATTERN.test(file.name)) &&
     downloads.every((download) => SHA1_PATTERN.test(download.sha1) && download.url.startsWith('https://'))
   if (!isSafe) throw new Error(INVALID_PACK_MESSAGE)
@@ -60,13 +62,10 @@ export async function requestFor(url: string, access: ModAccess): Promise<string
   return new Request(url, { headers: { Authorization: `Bearer ${credentials.token}`, Accept: 'application/octet-stream' } })
 }
 
-const PACK_FOLDERS = [...EXTRA_FOLDERS, ...PLAYER_FOLDERS]
-
 /** Only files inside the pack's own folders are touched, whatever the record says. */
 async function removeDroppedExtras(gameDir: string, previous: string[], current: string[]): Promise<void> {
   const kept = new Set(current)
-  const isInPackFolder = (file: string): boolean => !/[\\:]/.test(file) && !file.split('/').some((part) => !part || /^[. ]+$/.test(part)) && PACK_FOLDERS.some((folder) => file.startsWith(`${folder}/`))
-  for (const file of previous.filter((old) => !kept.has(old) && isInPackFolder(old))) await removeExtra(gameDir, file)
+  for (const file of previous.filter((old) => !kept.has(old) && isPackFolderFile(old))) await removeExtra(gameDir, file)
 }
 
 /**

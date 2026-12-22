@@ -161,8 +161,11 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
       const scale = Math.min(1, MAX_RENDER_WIDTH / Math.max(1, width))
       const renderWidth = Math.max(1, Math.round(width * scale))
       const renderHeight = Math.max(1, Math.round(height * scale))
-      if (canvas.width !== renderWidth) canvas.width = renderWidth
-      if (canvas.height !== renderHeight) canvas.height = renderHeight
+      if (canvas.width === renderWidth && canvas.height === renderHeight) return
+      canvas.width = renderWidth
+      canvas.height = renderHeight
+      // Resizing wipes the canvas and this runs after the frame's drawing: left for the next one, it is painted black.
+      if (canvas.dataset.ready) renderer?.redraw()
     })
     const visibility = new IntersectionObserver(([entry]) => {
       isVisible = entry.isIntersecting

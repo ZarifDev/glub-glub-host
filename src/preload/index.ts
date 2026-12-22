@@ -26,7 +26,6 @@ const api: GlubGlubHostApi = {
   choosePhoto: () => invoke(IpcChannel.choosePhoto),
   chooseSkin: () => invoke(IpcChannel.chooseSkin),
   removeSkin: () => invoke(IpcChannel.removeSkin),
-  saveProfile: (profile) => invoke(IpcChannel.saveProfile, profile),
   startLogin: () => invoke(IpcChannel.startLogin),
   finishLogin: () => invoke(IpcChannel.finishLogin),
   signInWithGoogle: () => invoke(IpcChannel.signInWithGoogle),

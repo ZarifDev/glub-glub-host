@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { GroupInfo, InstalledPack, PcMod, PendingMod, TransferProgress } from '../../../shared/contract'
 import { hostApi, describeError } from '../app/glub-glub-host'
+import { INSTALLED_PACKS_KEY, pcModsKey } from './cache-keys'
 import { useAsyncAction } from './use-async-action'
 import type { GroupInfoState } from './use-group-info'
 import { useLoadedValue } from './use-loaded-value'
@@ -20,16 +21,16 @@ const fileName = (path: string): string => path.split(/[\\/]/).pop()!.replace(/\
 const keysOf = (mods: ModsSummary): string[] => [...(mods?.name ? [mods.name] : []), ...(mods?.added.map((mod) => mod.sha1) ?? [])]
 
 /** What the group plays with, what this PC could add to it, and the changes on their way. */
-export function useGroupMods({ info, errorMessage: infoError, refresh, update }: GroupInfoState, canEdit: boolean) {
+export function useGroupMods({ repo, info, errorMessage: infoError, refresh, update }: GroupInfoState, canEdit: boolean) {
   const isLoaded = info !== undefined
   const mods = info?.mods
   const revision = keysOf(mods).join()
   // Others change the mods too, so opening the screen reads them again.
   useEffect(refresh, [refresh])
-  const { value: packs } = useLoadedValue(loadInstalledPacks, canEdit)
+  const { value: packs } = useLoadedValue(loadInstalledPacks, { isEnabled: canEdit, cacheKey: INSTALLED_PACKS_KEY })
   // What the group already has is left out, so a change there makes another list.
   const loadPcMods = useCallback(() => hostApi.listPcMods(), [revision])
-  const { value: pcMods, errorMessage: pcModsError } = useLoadedValue(loadPcMods, canEdit && isLoaded)
+  const { value: pcMods, errorMessage: pcModsError } = useLoadedValue(loadPcMods, { isEnabled: canEdit && isLoaded, cacheKey: pcModsKey(repo) })
   const { isBusy, errorMessage, run } = useAsyncAction()
   const [removing, setRemoving] = useState<string>()
   const [markError, setMarkError] = useState<string>()
@@ -109,14 +110,12 @@ export function useGroupMods({ info, errorMessage: infoError, refresh, update }:
     cancelUpload: uploadId ? () => hostApi.cancelModUpload(uploadId).catch((error) => setMarkError(describeError(error))) : undefined,
     sending,
     errorMessage: errorMessage ?? markError ?? pcModsError ?? infoError,
-    isLoading: !isLoaded && infoError === undefined,
     isLocked: !isLoaded || isBusy || !!uploadId || progress !== undefined,
     /** True while the file dialog is open, before anything has a name to be listed by. */
     isPicking: isBusy && removing === undefined && sending.length === 0,
     hasPack: mods !== undefined && mods.count > 0 && removing !== PACK_ITEM,
     added: mods?.added.filter((mod) => mod.sha1 !== removing) ?? [],
     outside: pcMods?.filter(isOutside) ?? [],
-    isSearching: canEdit && pcMods === undefined && (pcModsError ?? infoError) === undefined,
     packs: packs ?? [],
     wasSent: (key: string | undefined) => key !== undefined && sent.includes(key),
     pickFiles: () =>

@@ -85,12 +85,12 @@ describe('data kept by server address', () => {
     const taken = 'glub-glub-backup/unified-1'
     const dir = await game({
       [bookmarks('localhost')]: '[]',
-      [waypoints('localhost')]: 'waypoint:Grupo:G:1\n',
+      [waypoints('localhost')]: 'waypoint:Servidor:G:1\n',
       [waypoints(other)]: 'waypoint:Novo:N:2\n',
       [region(other)]: 'novo',
       [`${taken}/${region(other)}`]: 'muito mais explorado',
       [`${taken}/${waypoints(other)}`]: 'waypoint:Antigo:A:3\n',
-      [`${taken}/${region('26.1.2.3')}`]: 'do grupo'
+      [`${taken}/${region('26.1.2.3')}`]: 'do servidor'
     })
 
     await unifyServerData([dir], SERVER)
@@ -98,7 +98,7 @@ describe('data kept by server address', () => {
 
     expect(await read(dir, region(other))).toBe('muito mais explorado')
     expect(await read(dir, waypoints(other))).toBe('waypoint:Novo:N:2\nwaypoint:Antigo:A:3\n')
-    expect(await read(dir, waypoints('localhost'))).toBe('waypoint:Grupo:G:1\n')
+    expect(await read(dir, waypoints('localhost'))).toBe('waypoint:Servidor:G:1\n')
     expect(await readdir(join(dir, 'xaero/world-map'))).toEqual([`Multiplayer_${other}`])
     expect(await read(dir, `${taken}/returned/${region(other)}`)).toBe('muito mais explorado')
 

@@ -324,7 +324,6 @@ export interface LocalProfile {
   photoSource?: PhotoSource
   /** The game skin chosen in the app, shared with the group. */
   skin?: string
-  hasAcceptedEula: boolean
   /** The GitHub one. */
   account?: StorageAccount
   driveAccount?: StorageAccount
@@ -405,7 +404,6 @@ export interface WindowState {
 
 export interface GlubGlubHostApi {
   getProfile(): Promise<LocalProfile>
-  saveProfile(profile: Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>): Promise<void>
   choosePhoto(): Promise<void>
   chooseSkin(): Promise<void>
   removeSkin(): Promise<void>

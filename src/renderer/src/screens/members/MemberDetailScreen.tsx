@@ -45,9 +45,9 @@ export function MemberDetailScreen({ group, member, isRemoveBlocked, onChanged, 
       <ListGroup>
         <ActionRow label={isOperator ? 'Tirar operador' : 'Tornar operador'} icon={faUserShield} tone={isOperator ? 'danger' : 'accent'} isBusy={isBusy} onClick={() => void toggleOperator()} />
         <ConfirmAction
-          label="Remover do grupo"
+          label="Remover do servidor"
           icon={faUserMinus}
-          warning={`${member.login} perde o acesso ao grupo. Remova também no Radmin.`}
+          warning={`${member.login} perde o acesso ao servidor. Remova também no Radmin.`}
           confirmLabel="Remover"
           isDisabled={isRemoveBlocked || isBusy}
           onConfirm={() => void remove()}

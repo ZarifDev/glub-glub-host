@@ -8,7 +8,7 @@ import { fetchRepoSummary, type RepoSummary } from '../github/repo-summary'
 const MEMBER_PERMISSION = 'push'
 const INVITATIONS_PER_PAGE = 100
 const COLLABORATORS_PER_PAGE = 100
-const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode aceitar'
+const OWNER_ONLY_MESSAGE = 'Só o dono do servidor pode aceitar'
 const NO_INVITE_MESSAGE = 'Convite não encontrado'
 
 interface RepositoryInvitation {

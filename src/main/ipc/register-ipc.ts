@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, LocalProfile, MinecraftLauncher, PhotoSource, ServerOptions, StorageKind, StoredRepo, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, MinecraftLauncher, PhotoSource, ServerOptions, StorageKind, StoredRepo, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { Accounts } from '../account/accounts'
@@ -28,9 +28,7 @@ import { savesDirOf } from '../world/saves-dir'
 import type { WorldLocation } from '../world/world-location'
 
 const HTTPS_ONLY_MESSAGE = 'Só links https'
-const NO_GROUP_MESSAGE = 'Entre em um grupo primeiro'
-
-type ProfileSettings = Pick<LocalProfile, 'playerName' | 'hasAcceptedEula'>
+const NO_GROUP_MESSAGE = 'Entre em um servidor primeiro'
 
 export interface IpcDeps {
   getWindow(): BrowserWindow | undefined
@@ -44,6 +42,7 @@ export interface IpcDeps {
   autoUpdate: AutoUpdate
   worldLocation: WorldLocation
   hasUnsentWorld(repo: WorldRepo): Promise<boolean>
+  adoptGameNick: () => Promise<void>
 }
 
 async function openExternal(url: string): Promise<void> {
@@ -101,12 +100,11 @@ export function registerIpc(deps: IpcDeps): () => boolean {
       }
     })
   const { getWindow, profiles, loginFlow, googleLogin, accounts, groups, sessions, autoUpdate } = deps
-  handle(IpcChannel.getProfile, () => profiles.load())
-  handle(IpcChannel.saveProfile, async (_event, settings: ProfileSettings) => {
-    const { playerName, hasAcceptedEula } = settings
-    await profiles.update((profile) => ({ ...profile, playerName, hasAcceptedEula }))
+  // The window can ask before the start-up detection ends, and the nick must not be asked for in vain.
+  handle(IpcChannel.getProfile, async () => {
+    if (!(await profiles.load()).playerName) await deps.adoptGameNick().catch((error) => console.warn('Nick do jogo não detectado', error))
+    return profiles.load()
   })
-
   handle(IpcChannel.setPhotoSource, async (_event, photoSource: PhotoSource) => {
     await profiles.update((profile) => ({ ...profile, photoSource }))
   })
@@ -160,40 +158,40 @@ export function registerIpc(deps: IpcDeps): () => boolean {
     sessions.wakeSync()
   })
   handle(IpcChannel.deleteWorld, (_event, repo: WorldRepo) => groups.deleteWorld(repo))
-  handle(IpcChannel.cancelModUpload, (_event, id: string) => groups.cancelModUpload(id))
+  handle(IpcChannel.cancelModUpload, (_event, id: string) => groups.mods.cancelModUpload(id))
   handle(IpcChannel.publishMods, async (_event, folder: string) => {
-    await groups.runModUpload((upload) => groups.publishMods(folder, undefined, upload))
+    await groups.mods.runModUpload((upload) => groups.mods.publishMods(folder, undefined, upload))
     sessions.wakeSync()
   })
-  handle(IpcChannel.checkModsUpdate, () => groups.checkModsUpdate())
+  handle(IpcChannel.checkModsUpdate, () => groups.mods.checkModsUpdate())
   handle(IpcChannel.updateMods, async () => {
-    await groups.updateMods()
+    await groups.mods.updateMods()
     sessions.wakeSync()
   })
   handle(IpcChannel.pickModFiles, () => pickModFiles(getWindow()))
   handle(IpcChannel.addMods, async (_event, paths: string[]) => {
-    await groups.runModUpload((upload) => groups.addMods(paths, upload))
+    await groups.mods.runModUpload((upload) => groups.mods.addMods(paths, upload))
     sessions.wakeSync()
   })
-  handle(IpcChannel.listPendingMods, () => groups.listPendingMods())
-  handle(IpcChannel.removePendingMod, (_event, path: string) => groups.removePendingMod(path))
+  handle(IpcChannel.listPendingMods, () => groups.mods.listPendingMods())
+  handle(IpcChannel.removePendingMod, (_event, path: string) => groups.mods.removePendingMod(path))
   handle(IpcChannel.setModGameOnly, async (_event, sha1: string, isGameOnly: boolean) => {
-    await groups.setModGameOnly(sha1, isGameOnly)
+    await groups.mods.setModGameOnly(sha1, isGameOnly)
   })
 
   handle(IpcChannel.removeAddedMod, async (_event, sha1: string) => {
-    await groups.removeAddedMod(sha1)
+    await groups.mods.removeAddedMod(sha1)
     sessions.wakeSync()
   })
   handle(IpcChannel.removePack, async () => {
-    await groups.removePack()
+    await groups.mods.removePack()
     sessions.wakeSync()
   })
   handle(IpcChannel.listInstalledPacks, () => listInstalledPacks())
-  handle(IpcChannel.listPcMods, () => groups.listPcMods())
+  handle(IpcChannel.listPcMods, () => groups.mods.listPcMods())
   handle(IpcChannel.listMembers, (_event, repo?: WorldRepo) => groups.listMembers(repo))
-  handle(IpcChannel.getGroupInfo, (_event, repo?: WorldRepo) => groups.getGroupInfo(repo))
-  handle(IpcChannel.getGroupActivity, (_event, repo: WorldRepo) => groups.getGroupActivity(repo))
+  handle(IpcChannel.getGroupInfo, (_event, repo?: WorldRepo) => groups.overview.getGroupInfo(repo))
+  handle(IpcChannel.getGroupActivity, (_event, repo: WorldRepo) => groups.overview.getGroupActivity(repo))
   handle(IpcChannel.joinRadmin, () => groups.joinRadmin())
   handle(IpcChannel.updateRadmin, (_event, repo: WorldRepo, network: string, password: string) =>
     groups.updateRadmin(repo, network, password)

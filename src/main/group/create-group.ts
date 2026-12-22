@@ -8,7 +8,7 @@ import { encodeGroupSettings, readGroupSettings, withWorldVersion, writeGroupSet
 import { importWorld } from './import-world'
 import { WORLD_BRANCH, WORLD_FOLDER } from './repo-layout'
 
-const WORLD_EXISTS_MESSAGE = 'Esse grupo já tem um mundo'
+const WORLD_EXISTS_MESSAGE = 'Esse servidor já tem um mundo'
 
 async function assertNoWorld(storage: GroupStorage, signal: AbortSignal): Promise<void> {
   const head = await storage.readHead(WORLD_BRANCH, signal)

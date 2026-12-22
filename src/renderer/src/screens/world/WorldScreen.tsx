@@ -1,5 +1,6 @@
 import { faGithub, faGoogleDrive } from '@fortawesome/free-brands-svg-icons'
 import { faClockRotateLeft, faFolderOpen, faSeedling, faUpRightFromSquare } from '@fortawesome/free-solid-svg-icons'
+import type { ReactNode } from 'react'
 import type { Group } from '../../../../shared/contract'
 import { repoUrl } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
@@ -17,9 +18,11 @@ interface WorldScreenProps {
   isSessionActive: boolean
   onOpenBackups: () => void
   onBack: () => void
+  /** Where the group is kept, and the way to change it. */
+  storageSection?: ReactNode
 }
 
-export function WorldScreen({ group, canEdit, isSessionActive, onOpenBackups, onBack }: WorldScreenProps) {
+export function WorldScreen({ group, canEdit, isSessionActive, onOpenBackups, onBack, storageSection }: WorldScreenProps) {
   const { isBusy, errorMessage, run } = useAsyncAction()
   const isDisabled = isSessionActive || isBusy
   return (
@@ -29,13 +32,14 @@ export function WorldScreen({ group, canEdit, isSessionActive, onOpenBackups, on
         <ActionRow label="Backups" icon={faClockRotateLeft} onClick={onOpenBackups} />
         <ActionRow label={group.driveFolderId ? 'Ver no Google Drive' : 'Ver no GitHub'} icon={group.driveFolderId ? faGoogleDrive : faGithub} trailingIcon={faUpRightFromSquare} onClick={() => void run(() => hostApi.openExternal(repoUrl(group)))} />
       </ListGroup>
+      {storageSection}
       {canEdit && (
         <ListGroup title="Alterar mundo">
           <ReplaceWorldRow isDisabled={isDisabled} onReplace={(folder) => void run(() => hostApi.replaceWorld(group, folder))} />
           <ConfirmAction
             label="Gerar mundo novo"
             icon={faSeedling}
-            warning="O atual some para o grupo e fica nos backups. O novo nasce ao abrir o servidor."
+            warning="O mundo atual vai para os backups."
             confirmLabel="Gerar mundo novo"
             isDisabled={isDisabled}
             onConfirm={() => void run(() => hostApi.deleteWorld(group))}

@@ -210,9 +210,15 @@ export function createServerGlowRenderer(canvas: HTMLCanvasElement) {
   const organicMixUniform = gl.getUniformLocation(program, 'organicMix')
   const aspectRatioUniform = gl.getUniformLocation(program, 'aspectRatio')
 
+  // The program keeps the last frame's values, so this alone paints the same picture at the current size.
+  const redraw = (): void => {
+    gl.viewport(0, 0, canvas.width, canvas.height)
+    gl.uniform1f(aspectRatioUniform, canvas.width / Math.max(1, canvas.height))
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
   return {
     draw({ palette, morphPhase, loopTravelPhase, warp, pointer, effects, travel, travelAxis, organicMix }: GlowFrame) {
-      gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniform3fv(paletteUniform, palette)
       gl.uniform1f(morphPhaseUniform, morphPhase)
       gl.uniform1f(loopTravelPhaseUniform, loopTravelPhase)
@@ -222,9 +228,9 @@ export function createServerGlowRenderer(canvas: HTMLCanvasElement) {
       gl.uniform2f(travelUniform, ...travel)
       gl.uniform2f(travelAxisUniform, ...travelAxis)
       gl.uniform1f(organicMixUniform, organicMix)
-      gl.uniform1f(aspectRatioUniform, canvas.width / Math.max(1, canvas.height))
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      redraw()
     },
+    redraw,
     dispose
   }
 }

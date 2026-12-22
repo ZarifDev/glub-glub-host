@@ -12,7 +12,7 @@ import type { GroupStorage } from './group-storage'
 
 export type StorageCredentials = GitHubCredentials | DriveCredentials
 
-const WRONG_ACCOUNT_MESSAGE = 'Essa conta não é a do grupo'
+const WRONG_ACCOUNT_MESSAGE = 'Essa conta não é a do servidor'
 
 export const isDriveCredentials = (credentials: StorageCredentials): credentials is DriveCredentials => 'kind' in credentials
 

@@ -1,8 +1,9 @@
-import type { PendingInvite, WorldRepo } from '../../shared/contract'
+import type { ModDownload, PendingInvite, WorldRepo } from '../../shared/contract'
 import { HttpStatus } from '../github/http-status'
 import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/group-access'
+import { encodeGroupSettings, readGroupSettings, writeGroupSettings } from '../group/group-settings'
 import type { DriveCredentials } from './drive-credentials'
-import { driveFileUrl, updateDriveItem } from './drive-files'
+import { copyDriveFile, driveDownloadUrl, driveFileUrl, inFolder, listDriveFiles, ownedBy, updateDriveItem } from './drive-files'
 import { GoogleClient, hasGoogleStatus } from './google-client'
 import { DriveStorage } from './drive-storage'
 import { listOwnFolders, readFolder, toGroupName } from './group-folder'
@@ -10,7 +11,7 @@ import { listOwnFolders, readFolder, toGroupName } from './group-folder'
 const EMAIL = /^[^\s@]+@[^\s@]+$/
 const EMAIL_REQUIRED_MESSAGE = 'Digite o e-mail da conta Google'
 const NO_ACCOUNT_MESSAGE = 'Esse e-mail não tem conta Google'
-const NAME_TAKEN_MESSAGE = 'Já existe um grupo com esse nome'
+const NAME_TAKEN_MESSAGE = 'Já existe um servidor com esse nome'
 const NOT_A_MEMBER_MESSAGE = 'Membro não encontrado'
 const MEMBER_ROLES = new Set(['owner', 'organizer', 'fileOrganizer', 'writer'])
 
@@ -75,7 +76,9 @@ export class DriveAccess implements GroupAccess {
   async removeMember(login: string): Promise<void> {
     const member = (await this.listPermissions()).find(({ emailAddress }) => emailAddress?.toLowerCase() === login.toLowerCase())
     if (!member) throw new Error(NOT_A_MEMBER_MESSAGE)
-    await new DriveStorage(this.folderId, this.credentials).adoptFilesOf(login, new AbortController().signal)
+    const storage = new DriveStorage(this.folderId, this.credentials)
+    await storage.adoptFilesOf(login, new AbortController().signal)
+    await this.adoptModsOf(login, storage)
     await this.client.requestJson('DELETE', driveFileUrl(this.folderId, `/permissions/${encodeURIComponent(member.id)}`))
   }
 
@@ -85,6 +88,26 @@ export class DriveAccess implements GroupAccess {
 
   reinvite(login: string): Promise<void> {
     return this.addMember(login)
+  }
+
+  /** Mods are outside the versions, named by address in the settings, so theirs are copied and the list follows. */
+  private async adoptModsOf(login: string, storage: DriveStorage): Promise<void> {
+    const settings = await readGroupSettings(storage)
+    const mods = settings?.mods
+    if (!mods) return
+    const theirs = await listDriveFiles(this.client, `${inFolder(this.folderId)} and ${ownedBy(login)}`, 'id,name')
+    const byUrl = new Map(theirs.map((file) => [driveDownloadUrl(file.id), file]))
+    let isChanged = false
+    const adopt = async <Download extends ModDownload>(asset: Download): Promise<Download> => {
+      const file = byUrl.get(asset.url)
+      if (!file) return asset
+      isChanged = true
+      return { ...asset, url: driveDownloadUrl(await copyDriveFile(this.client, file.id, { name: file.name, parents: [this.folderId] })) }
+    }
+    const files = []
+    for (const file of mods.files) files.push(await adopt(file))
+    const extras = mods.extras && (await adopt(mods.extras))
+    if (isChanged) await writeGroupSettings(storage, encodeGroupSettings({ ...settings, mods: { ...mods, files, extras } }))
   }
 
   private async listPermissions(): Promise<Permission[]> {

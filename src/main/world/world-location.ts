@@ -12,7 +12,7 @@ import { SAVES_FOLDER } from './saves-dir'
 import { pickWorldFolderName } from './world-folder-name'
 
 const NO_MINECRAFT_FOLDER_MESSAGE = 'Pasta do Minecraft não encontrada'
-const UNKNOWN_GROUP_MESSAGE = 'Grupo não encontrado'
+const UNKNOWN_GROUP_MESSAGE = 'Servidor não encontrado'
 
 export interface WorldLocationDeps {
   profiles: ProfileStore

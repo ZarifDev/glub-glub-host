@@ -5,7 +5,7 @@ import { hasGoogleStatus, type GoogleClient } from './google-client'
 
 const FOLDER_FIELDS = 'id,name,trashed,properties,owners(emailAddress,me),capabilities(canEdit)'
 const FOLDER_KIND = 'glub-glub-host'
-const NOT_A_GROUP_MESSAGE = 'Essa pasta não é um grupo'
+const NOT_A_GROUP_MESSAGE = 'Essa pasta não é um servidor'
 // Windows refuses these in the folder each PC names after the group.
 const UNSAFE_NAME_CHARACTERS = /[\\/:*?"<>|\x00-\x1f]/g
 const EDGE_DOTS_AND_SPACES = /^[. ]+|[. ]+$/g
