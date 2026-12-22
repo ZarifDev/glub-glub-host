@@ -256,8 +256,7 @@ export class WorldSync {
     await this.assertWorldClosed()
     await this.repairDamaged(signal)
     const state = await this.readState()
-    const head = await readBranchHead(client, WORLD_BRANCH, signal)
-    const local = await listLayoutFiles(await this.layout())
+    const [head, local] = await Promise.all([readBranchHead(client, WORLD_BRANCH, signal), listLayoutFiles(await this.layout())])
     const hasLocalWorld = local.has(LEVEL_PATH)
     const isRemoteMoved = head !== state.baseCommit
     const remote = isRemoteMoved || !hasLocalWorld ? await readWorldAt(client, head, signal) : undefined

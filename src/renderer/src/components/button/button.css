@@ -46,6 +46,15 @@
   object-fit: contain;
 }
 
+/* Follows the picture's own shape, which may be as dark as the button or of its colour. */
+.button[data-variant='primary'] .button-icon-image {
+  filter:
+    drop-shadow(var(--size-icon-outline) 0 var(--text-on-accent))
+    drop-shadow(calc(-1 * var(--size-icon-outline)) 0 var(--text-on-accent))
+    drop-shadow(0 var(--size-icon-outline) var(--text-on-accent))
+    drop-shadow(0 calc(-1 * var(--size-icon-outline)) var(--text-on-accent));
+}
+
 .button-label {
   overflow: hidden;
   white-space: nowrap;

@@ -16,9 +16,9 @@ export const diskFile = (path: string, size: number, mtimeMs: number): LocalFile
 
 export const inMemoryFile = (content: Buffer): LocalFile => ({ size: content.length, mtimeMs: 0, read: async () => content })
 
-async function listFilePaths(rootDir: string): Promise<string[]> {
+async function listFilePaths(rootDir: string, isRecursive: boolean): Promise<string[]> {
   try {
-    const entries = await readdir(rootDir, { recursive: true, withFileTypes: true })
+    const entries = await readdir(rootDir, { recursive: isRecursive, withFileTypes: true })
     return entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
   } catch (error) {
     if (isMissingFileError(error)) return []
@@ -26,13 +26,19 @@ async function listFilePaths(rootDir: string): Promise<string[]> {
   }
 }
 
-export async function listLocalFiles(rootDir: string, repoPrefix = ''): Promise<LocalFiles> {
-  const files: LocalFiles = new Map()
-  for (const absolutePath of await listFilePaths(rootDir)) {
-    const repoPath = repoPrefix + relative(rootDir, absolutePath).split(sep).join('/')
-    if (isIgnoredPath(repoPath)) continue
-    const { size, mtimeMs } = await stat(absolutePath)
-    files.set(repoPath, diskFile(absolutePath, size, mtimeMs))
-  }
-  return files
+interface ListOptions {
+  repoPrefix?: string
+  /** False when only what is right inside the folder may travel. */
+  isRecursive?: boolean
+}
+
+export async function listLocalFiles(rootDir: string, { repoPrefix = '', isRecursive = true }: ListOptions = {}): Promise<LocalFiles> {
+  const paths = (await listFilePaths(rootDir, isRecursive)).map((path) => ({ path, repoPath: repoPrefix + relative(rootDir, path).split(sep).join('/') }))
+  const files = await Promise.all(
+    paths.filter(({ repoPath }) => !isIgnoredPath(repoPath)).map(async ({ path, repoPath }) => {
+      const { size, mtimeMs } = await stat(path)
+      return [repoPath, diskFile(path, size, mtimeMs)] as const
+    })
+  )
+  return new Map(files)
 }

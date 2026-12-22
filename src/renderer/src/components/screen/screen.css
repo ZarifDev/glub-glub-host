@@ -40,8 +40,7 @@
   min-height: 0;
   padding: var(--screen-body-top, var(--space-sm)) var(--screen-gutter, var(--space-md)) var(--space-md);
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .screen-footer {

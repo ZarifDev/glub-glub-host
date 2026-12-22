@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile, readdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -70,6 +70,29 @@ describe('what the player collects', () => {
 
     expect(await optionsOf(old)).toBe('my keys')
     expect(await readFile(join(old, 'xaero', 'points.txt'), 'utf8')).toBe('muitos')
+    await rm(root, { recursive: true })
+  })
+})
+
+describe('files that only differ in date', () => {
+  it('are dated alike, so the next pass does not read them, but a map never looks older', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'settings-'))
+    const played = await gameFolder(root, 'played', 'my keys', new Date('2026-02-01'))
+    const other = await gameFolder(root, 'other', 'my keys', new Date('2026-01-01'))
+    const [setting, map] = [join('config', 'a.toml'), join('xaero', 'map.zip')]
+    for (const [folder, at] of [[played, new Date('2026-01-05')], [other, new Date('2026-01-20')]] as const) {
+      for (const file of [setting, map]) {
+        await mkdir(join(folder, file, '..'), { recursive: true })
+        await writeFile(join(folder, file), 'same')
+        await utimes(join(folder, file), at, at)
+      }
+    }
+
+    await sharePlayerSettings([played, other])
+
+    expect((await stat(join(other, setting))).mtime).toEqual(new Date('2026-01-05'))
+    expect((await stat(join(other, map))).mtime).toEqual(new Date('2026-01-20'))
+    expect(await readdir(other)).not.toContain('glub-glub-backup')
     await rm(root, { recursive: true })
   })
 })

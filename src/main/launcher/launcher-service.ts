@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import type { LauncherShortcut, MinecraftLauncher } from '../../shared/contract'
 import { pickLauncher, readLauncherHistory } from './launcher-history'
+import { startPack } from './start-pack'
 import { installedLauncherIcon, listInstalledLaunchers, openInstalledLauncher, type InstalledLauncher } from './windows-launchers'
 
 // Looking takes a PowerShell, asked at each return to the app in the middle of a match; one that fails to open is looked for again.
@@ -41,11 +42,12 @@ export async function listLauncherShortcuts(): Promise<LauncherShortcut[]> {
   return Promise.all(ordered.map(shortcutFor))
 }
 
-export async function openLauncher(launcher: MinecraftLauncher): Promise<void> {
+/** `gameDirs` are the copies of the group's pack ready to play; the launcher starts its own, when it can. */
+export async function openLauncher(launcher: MinecraftLauncher, gameDirs: string[]): Promise<void> {
   const installation = (await installedLaunchers()).find((item) => item.launcher === launcher)
   try {
     if (!installation) throw new Error('Launcher não encontrado neste PC.')
-    await openInstalledLauncher(installation)
+    if (!(await startPack(installation, gameDirs))) await openInstalledLauncher(installation)
   } catch (error) {
     installationCache = undefined
     throw error

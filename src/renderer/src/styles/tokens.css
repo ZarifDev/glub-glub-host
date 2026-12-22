@@ -33,7 +33,7 @@
   --size-icon-badge: 56px;
   --size-server-hero: 208px;
   --size-server-hero-status: calc(var(--size-state-badge) + var(--space-lg));
-  --size-server-hero-icon: 64px;
+  --size-server-hero-icon: 96px;
   --scale-server-asleep: calc(100 / 61);
   --size-host-select: 176px;
   --size-state-badge: 104px;
@@ -43,6 +43,7 @@
   --size-switch-height: 28px;
   --size-switch-knob: 24px;
   --size-outline: 2px;
+  --size-icon-outline: 1px;
   --size-avatar: 32px;
   --size-avatar-compact: 24px;
   --size-avatar-large: 88px;

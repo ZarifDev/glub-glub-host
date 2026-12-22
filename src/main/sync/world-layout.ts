@@ -18,7 +18,11 @@ export function localPathOf({ serverDir, worldDir }: WorldLayout, repoPath: stri
 }
 
 export async function listLayoutFiles({ serverDir, worldDir }: WorldLayout): Promise<LocalFiles> {
-  // A world left in the server folder by an older version must never be pushed over the real one.
-  const serverFiles = [...(await listLocalFiles(serverDir))].filter(([repoPath]) => !isWorldPath(repoPath))
-  return new Map([...serverFiles, ...(await listLocalFiles(worldDir, WORLD_PREFIX))])
+  // Only files right in the server folder travel: a world left there by an older version must never be pushed over
+  // the real one, and the mods, the game and the backups are tens of thousands of files to walk for nothing.
+  const [serverFiles, worldFiles] = await Promise.all([
+    listLocalFiles(serverDir, { isRecursive: false }),
+    listLocalFiles(worldDir, { repoPrefix: WORLD_PREFIX })
+  ])
+  return new Map([...serverFiles, ...worldFiles])
 }

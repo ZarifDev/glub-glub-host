@@ -10,6 +10,7 @@ const MAX_CACHED_MORPHS = 128
 const outlines = new WeakMap<IconDefinition, string>()
 const maskedOutlines = new WeakMap<IconDefinition, WeakMap<IconDefinition, string>>()
 const morphPairs = new Map<string, string[]>()
+const fullSizePaths = new Map<string, string>()
 
 interface IconBounds {
   width: number
@@ -64,6 +65,20 @@ export function getIconPath(icon: IconDefinition, cutout?: IconDefinition): stri
     masks.set(cutout, masked)
   }
   return masked
+}
+
+/** The icon as large as the drawing area allows: Font Awesome leaves a different margin around each one. */
+export function getFullSizeIconPath(icon: IconDefinition, cutout?: IconDefinition): string {
+  const path = getIconPath(icon, cutout)
+  const known = fullSizePaths.get(path)
+  if (known) return known
+  const points = MorphSVGPlugin.stringToRawPath(path).flat()
+  const across = points.filter((_, index) => index % 2 === 0)
+  const down = points.filter((_, index) => index % 2 === 1)
+  const [x, y] = [Math.min(...across), Math.min(...down)]
+  const fullSize = centerIconPath(path, { x, y, width: Math.max(...across) - x, height: Math.max(...down) - y })
+  fullSizePaths.set(path, fullSize)
+  return fullSize
 }
 
 export function prepareIconMorph(settledPath: string | undefined, target: string): string[] | undefined {

@@ -2,6 +2,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { useState } from 'react'
 import type { Tone } from '../icon-badge/IconBadge'
 import '../icon-badge/icon-badge.css'
+import { getFullSizeIconPath } from '../morph-icon/icon-path'
 import { MorphIcon } from '../morph-icon/MorphIcon'
 import { ServerAsleepFace } from './ServerAsleepFace'
 import { getServerAsleepPath } from './server-asleep-path'
@@ -23,9 +24,7 @@ export function ServerHeroIcon({ icon, cutout, tone, isAsleep, isSpinning }: Ser
   return (
     <div className="icon-badge server-hero-icon" data-size="state" data-tone={tone} data-asleep={isAsleep || undefined}>
       <MorphIcon
-        icon={icon}
-        cutout={cutout}
-        outline={isAsleep ? getServerAsleepPath() : undefined}
+        outline={isAsleep ? getServerAsleepPath() : getFullSizeIconPath(icon, cutout)}
         isSpinning={isSpinning}
         onSettle={() => setIsFaceDrawn(isAsleep)}
       />

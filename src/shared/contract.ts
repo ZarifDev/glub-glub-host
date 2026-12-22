@@ -445,6 +445,7 @@ export interface GlubGlubHostApi {
   openLogsFolder(): Promise<void>
   runChecks(): Promise<CheckItem[]>
   listLauncherShortcuts(): Promise<LauncherShortcut[]>
+  /** Starts the group's pack too, in a launcher that takes such a request. */
   openLauncher(launcher: MinecraftLauncher): Promise<void>
   play(repo: WorldRepo, mode?: HostingMode): Promise<void>
   markStall(id: string): Promise<number>

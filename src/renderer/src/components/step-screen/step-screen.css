@@ -33,5 +33,6 @@
   left: var(--space-md);
   max-height: var(--size-step-bottom);
   overflow-y: auto;
+  scrollbar-width: none;
   text-align: left;
 }

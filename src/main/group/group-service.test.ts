@@ -66,7 +66,9 @@ function setUp(groups: Group[]) {
     publishModUpload,
     publishJoinState: vi.fn()
   } as unknown as GroupServiceDeps)
-  return { service, publishGroupInfoChanged, publishModUpload, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name) }
+  return { service, publishGroupInfoChanged, publishModUpload, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name),
+    networks: () => profile.groups.map((known) => known.radminNetwork),
+    saveGroupsAgain: () => { profile = { ...profile, groups: profile.groups.map((known) => ({ ...known, hasMods: true })) } } }
 }
 
 describe('group activity', () => {
@@ -162,6 +164,16 @@ describe('leaving a group', () => {
     })
     await service.refreshGroupSettings()
     expect(active()?.name).toBe(other.name)
+  })
+
+  it('takes the new network even when the group is saved by something else meanwhile', async () => {
+    const { service, networks, saveGroupsAgain } = setUp([other])
+    vi.mocked(readGroupSettings).mockImplementationOnce(async () => {
+      saveGroupsAgain()
+      return { ...other, minecraftVersion: '1.20.1', radminNetwork: 'nova' }
+    })
+    await service.refreshGroupSettings()
+    expect(networks()).toEqual(['nova'])
   })
 
   it('restores an existing private group from its settings without leaving a network', async () => {

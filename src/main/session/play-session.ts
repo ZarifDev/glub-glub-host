@@ -275,6 +275,10 @@ export class PlaySession {
     if (!this.isWorking) this.autoSync.resume()
   }
 
+  get gameDirs(): string[] {
+    return this.deps.readGameDirs()
+  }
+
   get diagnosticSources() {
     const run = this.hosting
     return { bridge: run?.bridge, server: run?.server }
@@ -343,12 +347,8 @@ export class PlaySession {
   private async prepareAndHost(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     await timed('parar servidor antigo', () => this.deps.killOrphanServer())
-    const onModsProgress = (progress: TransferProgress) => this.publish('downloading', { progress, message: MODS_MESSAGE })
-    await timed('preparar mods', () => this.deps.prepareMods({ isRequested: true, onProgress: onModsProgress, signal }))
+    const radminIp = await this.prepareModsAndNetwork(signal)
     if (await isWorldOpen(await this.deps.resolveWorldDir())) throw new Error(WORLD_OPEN_MESSAGE)
-    const radminIp = await timed('achar o Radmin', () => this.deps.waitForRadminIp(signal))
-    this.publish('checking', { message: JOINING_NETWORK_MESSAGE })
-    await timed('entrar na rede', () => this.deps.joinRadminNetwork(signal))
     const hasUnsentWorld = await this.worldSync.hasUnsentChanges()
     signal.throwIfAborted()
     const claim = await timed('pegar a trava', () => this.lease.claim({ playerName: this.deps.playerName, radminIp, hasUnsentWorld, acceptsClose: true }))
@@ -377,6 +377,30 @@ export class PlaySession {
     await timed('regras do firewall', () => untilAborted(signal, this.deps.ensureFirewallRules()))
     signal.throwIfAborted()
     await this.startServer(runtime)
+  }
+
+  /** Neither needs the other, so they share the wait. When one fails, the other stops too and is over before this is. */
+  private async prepareModsAndNetwork(signal: AbortSignal): Promise<string> {
+    const failure = new AbortController()
+    const either = AbortSignal.any([signal, failure.signal])
+    const onProgress = (progress: TransferProgress) => this.publish('downloading', { progress, message: MODS_MESSAGE })
+    const prepareMods = async (): Promise<void> => {
+      await timed('preparar mods', () => this.deps.prepareMods({ isRequested: true, onProgress, signal: either }))
+      if (!either.aborted) this.publish('checking', { message: JOINING_NETWORK_MESSAGE })
+    }
+    const joinNetwork = async (): Promise<string> => {
+      const radminIp = await timed('achar o Radmin', () => this.deps.waitForRadminIp(either))
+      await timed('entrar na rede', () => this.deps.joinRadminNetwork(either))
+      return radminIp
+    }
+    const [mods, network] = [prepareMods(), joinNetwork()]
+    try {
+      return (await Promise.all([network, mods]))[0]
+    } catch (error) {
+      failure.abort(error)
+      await Promise.allSettled([mods, network])
+      throw error
+    }
   }
 
   private async startLanWorld(settings: GroupSettings, signal: AbortSignal): Promise<void> {

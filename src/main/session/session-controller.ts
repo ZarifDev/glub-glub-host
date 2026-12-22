@@ -79,6 +79,11 @@ export class SessionController {
     return this.status.phase === 'remote-host' && Boolean(this.status.hostAddress?.startsWith(THROUGH_APP_PREFIX))
   }
 
+  /** Copies of the group's pack ready to play on this PC. */
+  get gameDirs(): string[] {
+    return this.session?.gameDirs ?? []
+  }
+
   get isCarryingGame(): boolean {
     return this.session?.isCarryingGame ?? false
   }

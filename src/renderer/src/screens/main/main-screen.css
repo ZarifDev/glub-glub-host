@@ -11,8 +11,7 @@
 
 .main-screen-scroll[data-with-tabs] {
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .main-screen-scroll[data-with-tabs] > .screen {

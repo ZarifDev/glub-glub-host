@@ -28,6 +28,8 @@ const world = vi.hoisted(() => ({
   bridges: { opened: 0, closed: 0, tunnels: 0 },
   /** The server's Java never finishes downloading. */
   isRuntimeStuck: false,
+  modsStep: async (_signal: AbortSignal): Promise<void> => undefined,
+  networkStep: async (_signal: AbortSignal): Promise<void> => undefined,
   /** Ends the wait of a step that cannot be interrupted, when one is held. */
   crashCheck: undefined as Promise<boolean> | undefined
 }))
@@ -318,8 +320,8 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
     readLoginsInGame: () => [],
     shareLoginsInGame: () => undefined,
     waitForRadminIp: async () => HOST_ADDRESS,
-    joinRadminNetwork: async () => undefined,
-    prepareMods: async () => undefined,
+    joinRadminNetwork: (signal) => world.networkStep(signal),
+    prepareMods: ({ signal }) => world.modsStep(signal),
     findMissingMods: async () => [],
     readMemberNicks: async () => ['ana', 'bia'],
     removeRelayMod: async () => {
@@ -432,6 +434,7 @@ beforeEach(async () => {
   world.serving.clear()
   world.servers.length = 0
   world.isRuntimeStuck = false
+  world.modsStep = world.networkStep = async () => undefined
   world.crashCheck = undefined
   Object.assign(world.bridges, { opened: 0, closed: 0, tunnels: 0 })
   vi.stubGlobal('fetch', github.fetch)
@@ -813,6 +816,27 @@ describe('cancelling the opening', { timeout: 60_000 }, () => {
     ana.phases.length = 0
     await stopping
     expect(ana.phases).toEqual(['idle'])
+  })
+
+  it('joins the network while the mods are prepared, and when one fails stops the other first', async () => {
+    const ana = await setUpSettled()
+    const untilStopped = (signal: AbortSignal) =>
+      new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+    let isModsOver = false
+    world.modsStep = (signal) => untilStopped(signal).finally(() => (isModsOver = true))
+    world.networkStep = async () => {
+      expect(isModsOver).toBe(false)
+      throw new Error('O Radmin recusou a rede')
+    }
+    await ana.play('lan')
+    expect(isModsOver).toBe(true)
+    expect(ana.status()).toMatchObject({ phase: 'error', message: 'O Radmin recusou a rede' })
+    expect(github.lock()).toBeUndefined()
+
+    world.modsStep = world.networkStep = untilStopped
+    void ana.play('lan')
+    await stop(ana)
+    expect(github.lock()).toBeUndefined()
   })
 
   it('does not wait for a GitHub that is out', async () => {

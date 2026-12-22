@@ -279,12 +279,8 @@ export class GroupService {
     if (settings) {
       const { radminNetwork, radminPassword, operators = [] } = settings
       const isSame = radminNetwork === group.radminNetwork && radminPassword === group.radminPassword && String(operators) === String(group.operators ?? [])
-      if (!isSame) {
-        await this.deps.profiles.update((profile) => ({
-          ...profile,
-          groups: profile.groups.map((known) => known === group ? { ...known, radminNetwork, radminPassword, operators } : known)
-        }))
-      }
+      // By name: what else is being prepared may have saved the group again since it was read.
+      if (!isSame) await this.updateSavedGroup(group, { radminNetwork, radminPassword, operators })
     }
     const summary = await fetchRepoSummary(client)
     if (summary && !this.deps.isSessionActive()) await this.applyRename(group, summary)

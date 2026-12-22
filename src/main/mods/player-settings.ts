@@ -1,7 +1,9 @@
 import { createReadStream } from 'node:fs'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, stat, utimes } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { join, sep } from 'node:path'
+import { isSameDate } from '../storage/copy-changed'
+import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 import { adaptToFolder } from './folder-marks'
 import { backupSettings } from './settings-backups'
@@ -65,18 +67,24 @@ async function listFiles(root: string, entry: string): Promise<string[]> {
   return (await Promise.all(children.map((child) => listFiles(root, join(entry, child))))).flat()
 }
 
+const isCollected = (file: string): boolean => COLLECTED_ENTRIES.some((entry) => file.startsWith(entry + sep))
+
 async function copyIfDifferent(sourceDir: string, targetDir: string, file: string): Promise<void> {
   const source = join(sourceDir, file)
   const target = join(targetDir, file)
   const [wanted, current] = await Promise.all([stat(source), statIfExists(target)])
   if (current?.size === wanted.size) {
-    if (current.mtimeMs === wanted.mtimeMs && file !== 'options.txt') return
-    if ((await readFile(source)).equals(await readFile(target))) return
+    if (isSameDate(current, wanted) && file !== 'options.txt') return
+    if ((await readFile(source)).equals(await readFile(target))) {
+      // Dated alike, the next pass does not read it again. What is collected never looks older than it is.
+      if (!isCollected(file) || current.mtimeMs < wanted.mtimeMs) await utimes(target, wanted.atime, wanted.mtime)
+      return
+    }
   }
   const adapted = current && adaptToFolder(file, await readFile(source), await readFile(target))
   // Differing only by what belongs to each folder, there is nothing to bring.
   if (adapted?.equals(await readFile(target))) return
-  if (current && current.mtimeMs > wanted.mtimeMs && COLLECTED_ENTRIES.some((entry) => file.startsWith(entry + sep))) return
+  if (current && current.mtimeMs > wanted.mtimeMs && isCollected(file)) return
   if (current) await backupSettings(target, targetDir, file)
   // Otherwise copied whole, date included, so the next pass sees it is the same.
   if (adapted) return writeFileAtomic(target, adapted)
@@ -95,11 +103,12 @@ export async function sharePlayerSettings(gameDirs: string[], isGameRunning?: ()
   const files = (await Promise.all(PLAYER_ENTRIES.map((entry) => listFiles(source, entry)))).flat()
   for (const target of unique) {
     if (target === source) continue
-    // One at a time: a few thousand small files, in a pass nobody is waiting for.
-    for (const file of files) {
-      if (await isGameRunning?.()) return false
-      await copyIfDifferent(source, target, file)
-    }
+    let isPaused = false
+    await runConcurrently(files, async (file) => {
+      if (await isGameRunning?.()) isPaused = true
+      if (!isPaused) await copyIfDifferent(source, target, file)
+    }, new AbortController().signal)
+    if (isPaused) return false
     await writeJsonAtomic(join(target, SHARED_MARK), true)
   }
   await writeJsonAtomic(join(source, SHARED_MARK), true)
