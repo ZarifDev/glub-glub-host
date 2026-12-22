@@ -26,6 +26,15 @@ const PAUSE_TUNING_FLAGS = [
   '-XX:MaxTenuringThreshold=1'
 ]
 
+// Java spent most of the opening fully optimizing code that only runs while mods load. Asking for four times its usual
+// evidence first opened a 396-mod server in 64 s instead of 80 s; ten times was no better.
+const OPENING_TUNING_FLAGS = [
+  '-XX:Tier4InvocationThreshold=20000',
+  '-XX:Tier4MinInvocationThreshold=2400',
+  '-XX:Tier4CompileThreshold=60000',
+  '-XX:Tier4BackEdgeThreshold=160000'
+]
+
 export interface ServerLaunch {
   runtime: RuntimePaths
   memoryMb: number
@@ -37,6 +46,7 @@ export interface ServerLaunch {
 export const serverArguments = ({ runtime, memoryMb, worldDir }: ServerLaunch): string[] => [
   `-Xmx${memoryMb}M`,
   ...PAUSE_TUNING_FLAGS,
+  ...OPENING_TUNING_FLAGS,
   ...runtime.launchArgs,
   '--nogui',
   '--universe',
