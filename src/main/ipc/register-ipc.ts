@@ -126,11 +126,12 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   })
 
   /** Signing in ends in the browser, and the person goes on in the app. */
-  const thenShowApp = async (signIn: Promise<unknown>): Promise<void> => {
-    await signIn
+  const thenShowApp = async <Result>(signIn: Promise<Result>): Promise<Result> => {
+    const result = await signIn
     const window = getWindow()
     window?.show()
     window?.focus()
+    return result
   }
   handle(IpcChannel.startLogin, () => loginFlow.start())
   handle(IpcChannel.finishLogin, () => thenShowApp(loginFlow.finish()))
