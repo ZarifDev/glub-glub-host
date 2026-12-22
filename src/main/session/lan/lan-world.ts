@@ -16,6 +16,12 @@ import { GameLogTail } from './lan-log'
 import { bringWorldHome, bringWorldTo, BUSY_FOLDER_CODES, findLastPlayedGame, levelNameOf } from './lan-world-place'
 
 const POLL_MS = 1_000
+const EVENT_OF_WORD: Partial<Record<string, 'ready' | 'lan-failed' | 'game-window'>> = {
+  open: 'ready',
+  failed: 'lan-failed',
+  hidden: 'game-window',
+  shown: 'game-window'
+}
 const LOAD_LOG_INTERVAL_MS = 30_000
 const GC_LOG_THRESHOLD_MS = 100
 const STOP_RESEND_MS = 5_000
@@ -76,6 +82,7 @@ export class LanWorld implements HostedServer {
   private lastView?: string
   private overloaded = false
   private hadTickSpike = false
+  private hasNoWindow = false
 
   private timer?: NodeJS.Timeout
   private resolveExited!: () => void
@@ -134,6 +141,10 @@ export class LanWorld implements HostedServer {
 
   get isListed(): boolean {
     return this.holder !== undefined
+  }
+
+  get isGameHidden(): boolean {
+    return this.hasNoWindow
   }
 
   get isOverloaded(): boolean {
@@ -212,7 +223,8 @@ export class LanWorld implements HostedServer {
       return
     }
     if (word === 'failed') console.warn('A LAN não abriu no jogo', line)
-    const kind = word === 'open' ? 'ready' : word === 'failed' ? 'lan-failed' : undefined
+    if (word === 'hidden' || word === 'shown') this.hasNoWindow = word === 'hidden'
+    const kind = EVENT_OF_WORD[word]
     if (kind) this.deliver({ kind }, this.holder ?? '', game).catch((error: unknown) => console.warn('Aviso do jogo não tratado', error))
   }
 

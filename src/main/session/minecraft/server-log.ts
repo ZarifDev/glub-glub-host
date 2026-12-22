@@ -8,6 +8,7 @@ export type ServerLogEvent =
   | { kind: 'all-saved' }
   | { kind: 'saved' }
   | { kind: 'lan-failed' }
+  | { kind: 'game-window' }
   | { kind: 'relayed'; address: string }
   | { kind: 'connected'; playerName: string; address: string }
   | { kind: 'joined'; playerName: string }

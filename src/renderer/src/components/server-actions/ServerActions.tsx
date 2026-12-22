@@ -50,7 +50,7 @@ export function ServerActions({ status, sync, isPlayBlocked, isPlayBusy, isStopB
 
   return (
     <div className="server-actions">
-      <ServerLaunchAction canOpen={canOpenLauncher} start={start} />
+      <ServerLaunchAction canOpen={canOpenLauncher} start={start} hiddenGame={status.isGameHidden ? status.repo : undefined} />
       <Button size="prominent" variant={showsSessionActions ? 'danger-secondary' : 'success-secondary'} {...(showsSessionActions ? sessionAction : lanAction)} />
     </div>
   )

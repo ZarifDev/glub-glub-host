@@ -290,6 +290,10 @@ export class PlaySession {
     return run.server.diagnosticPid
   }
 
+  returnToGame(): void {
+    this.hosting?.server.sendCommand('show')
+  }
+
   /** Resolves once the server is down and the first upload attempt is over; failed uploads keep retrying. */
   async stop(): Promise<void> {
     await this.closeServer()
@@ -799,7 +803,8 @@ export class PlaySession {
       loginsInGame: remote ? this.deps.readLoginsInGame() : this.hostedLogins(),
       hostAddress: remote?.address,
       isHostReachable: remote?.isReachable,
-      isHostStarting: remote?.isStarting
+      isHostStarting: remote?.isStarting,
+      isGameHidden: phase === 'hosting' ? this.hosting?.server.isGameHidden : undefined
     })
   }
 }

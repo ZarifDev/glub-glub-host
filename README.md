@@ -33,8 +33,10 @@ O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Mem
 
 **Ninguém hospedando? Abra você:**
 
-- **Abrir servidor:** você pode sair do jogo e os outros continuam.
-- **Abrir LAN:** pesa menos no PC, mas se você sair todos caem. Depois de clicar, entre no mundo por **Um jogador**.
+- **Ligar Servidor:** roda um servidor à parte do seu jogo. Leva mais para abrir e usa mais memória.
+- **Abrir LAN:** o servidor roda dentro do seu próprio jogo, sem um segundo programa. Depois de clicar, entre no mundo por **Um jogador**. Só para grupos em Forge 1.20.1.
+
+Nos dois, você pode sair e os outros continuam. Na LAN, fechar o Minecraft só esconde a janela: use **Voltar ao jogo** no app para voltar e **Parar** para encerrar de vez. Enquanto escondido, o jogo segue ocupando memória.
 
 **Alguém já hospedando?** Deixe o app aberto e, no Minecraft, vá em **Multijogador** e escolha **Nome do grupo (Glub Glub)**.
 
@@ -44,7 +46,7 @@ O dono aceita o pedido. Ele também pode convidar pelo login do GitHub, em **Mem
 
 **Por evento**, o padrão, confere o grupo ao abrir o app, trocar de grupo, hospedar ou detectar uma mudança de anfitrião. Enquanto outra pessoa hospeda, você joga no servidor dela. A cópia local é atualizada depois que o anfitrião termina o envio. As verificações por intervalo são **experimentais**: escolha um em **Servidor > Sincronização de mundos** só se precisar.
 
-Na LAN, aguarde o app mostrar o nome do mundo. Reabra **Um jogador** para atualizar a lista. O nome do mundo pode ser diferente do nome do grupo.
+Na LAN, aguarde o app mostrar o nome do mundo. Se o jogo já estava aberto, reabra **Um jogador** para atualizar a lista. O nome do mundo pode ser diferente do nome do grupo.
 
 ## Desempenho
 
@@ -69,4 +71,4 @@ Verificação: `npm test`, `npm run typecheck`, `npm run build`. Instalador loca
 
 Em um fork, ponha o Client ID de um OAuth App com **Device Flow** em `src/main/github/oauth-app.ts`.
 
-[Arquitetura](CONTEXTO.md) · [Regras](REGRAS.md)
+[Arquitetura](CONTEXTO.md) · [Regras](AGENTS.md)

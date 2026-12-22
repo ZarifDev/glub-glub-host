@@ -1,6 +1,6 @@
-import { faBox, faCaretDown, faCube, faFire, faGem, faPowerOff } from '@fortawesome/free-solid-svg-icons'
+import { faBox, faCaretDown, faCube, faFire, faGamepad, faGem, faPowerOff } from '@fortawesome/free-solid-svg-icons'
 import { useId, useRef, useState } from 'react'
-import type { MinecraftLauncher } from '../../../../shared/contract'
+import type { MinecraftLauncher, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
@@ -19,9 +19,11 @@ const loadLaunchers = () => hostApi.listLauncherShortcuts()
 interface ServerLaunchActionProps {
   canOpen: boolean
   start?: { isDisabled: boolean; onClick: () => void }
+  /** The group whose server is in a game with no window: there is nothing to open, only to bring back. */
+  hiddenGame?: WorldRepo
 }
 
-export function ServerLaunchAction({ canOpen, start }: ServerLaunchActionProps) {
+export function ServerLaunchAction({ canOpen, start, hiddenGame }: ServerLaunchActionProps) {
   const { value: launchers, errorMessage: detectionError } = useLoadedValue(loadLaunchers, canOpen, true)
   const { isBusy, errorMessage, run } = useAsyncAction()
   const [chosenLauncher, setChosenLauncher] = useState<MinecraftLauncher>()
@@ -36,6 +38,15 @@ export function ServerLaunchAction({ canOpen, start }: ServerLaunchActionProps) 
   const choose = (launcher: MinecraftLauncher) => {
     setChosenLauncher(launcher)
     picker.current?.hidePopover()
+  }
+
+  if (hiddenGame) {
+    return (
+      <div className="server-launch-action">
+        <Button size="prominent" label="Voltar ao jogo" icon={faGamepad} isDisabled={!canOpen} isBusy={isBusy} onClick={() => void run(() => hostApi.returnToGame(hiddenGame))} />
+        <ErrorMessage message={errorMessage} />
+      </div>
+    )
   }
 
   return (

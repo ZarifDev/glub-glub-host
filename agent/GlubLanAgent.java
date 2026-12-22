@@ -127,6 +127,10 @@ public class GlubLanAgent {
     }
     if (simulation != null) attempt(() -> onServerThread(this::restoreSimulation));
     releaseView();
+    if (current == socket) {
+      // Nobody would be left to close a held world, nor to send what is played there.
+      LanStay.quit();
+    }
   }
 
   private void look() throws Exception {
@@ -142,8 +146,11 @@ public class GlubLanAgent {
     if (!isWorldRunning && server == null) return;
     Object minecraft = call(minecraftClass, "m_91087_");
     Object running = isWorldRunning ? call(minecraft, "m_91092_") : null;
+    if (running == null) running = LanStay.heldServer();
     if (running != server) enter(running);
     if (server == null || !isGroupWorld) return;
+    // Apart from the rest: trouble in a visit of the host's is no trouble with the world, which goes on.
+    attempt(() -> followHost(minecraft));
     // Publishing reads the character on screen, which only exists some time after the host joins.
     if (!hasTriedToShare && field(minecraft, "f_91074_") != null) {
       try {
@@ -193,6 +200,41 @@ public class GlubLanAgent {
         if (monitor != null) ahead.sample(world, busy || monitor.shouldPauseTerrain(), monitor.workers.terrainBudget());
       })));
     }
+  }
+
+  /** The host may leave the world, which stays open, and come back to it. */
+  private void followHost(Object minecraft) throws Exception {
+    Object world = server;
+    if (LanStay.isReturnAsked()) {
+      onServerThread(() -> LanStay.expectOwner(world));
+      if (LanStay.isReturning()) onGameThread(minecraft, () -> connect(minecraft, world));
+    }
+    if (!LanStay.isReturning()) return;
+    if (field(minecraft, "f_91074_") != null) LanStay.endReturn();
+    else if (LanStay.hasReturnFailed()) {
+      onServerThread(() -> LanStay.setOwner(world, null));
+      onGameThread(minecraft, () -> LanStay.giveUpReturn(minecraft, world));
+    }
+  }
+
+  private static void connect(Object minecraft, Object world) throws Exception {
+    try {
+      LanStay.connect(minecraft, world);
+    } catch (Exception error) {
+      LanStay.failReturn();
+      throw error;
+    }
+  }
+
+  /** From here on the world outlives the host's visit. Trouble leaves it closing with them, as it always did. */
+  private void letHostLeave() throws Exception {
+    Object minecraft = call(minecraftClass, "m_91087_");
+    Object world = server;
+    ((Executor) minecraft).execute(() -> attempt(() -> {
+      if (isClosed || server != world) return;
+      LanHide.report(out::println);
+      LanStay.watch(minecraft, world);
+    }));
   }
 
   private void reportLoad(Object world, LanLoad monitor, long queuedAt) throws Exception {
@@ -246,6 +288,7 @@ public class GlubLanAgent {
   private void enter(Object next) throws Exception {
     boolean isNextGroup = next != null && config[1].equals(call(call(next, "m_129910_"), "m_5462_"));
     releaseView();
+    LanStay.unwatch();
     simulation = null;
     combat = null;
     terrain = null;
@@ -256,7 +299,7 @@ public class GlubLanAgent {
     hasTriedToShare = false;
     commands.clear();
     if (!isGroupWorld || isOnlineMode()) return;
-    Object account = call(server, "m_236731_");
+    Object account = LanStay.ownerOf(server);
     // Already playing: the agent arrived late, and changing who the host is now would change nothing.
     if (call(call(server, "m_6846_"), "m_11255_", call(account, "getName")) != null) return;
     String name = (String) call(account, "getName");
@@ -275,7 +318,7 @@ public class GlubLanAgent {
 
   private void share() throws Exception {
     Object players = call(server, "m_6846_");
-    String name = (String) call(call(server, "m_236731_"), "getName");
+    String name = (String) call(LanStay.ownerOf(server), "getName");
     Object host = call(players, "m_11255_", name);
     if (host == null) return;
     hasTriedToShare = true;
@@ -296,8 +339,10 @@ public class GlubLanAgent {
     attempt(() -> call(players, "m_5749_", profile));
     if (!config[3].isEmpty()) attempt(() -> call(call(server, "m_129892_"), "m_230957_", call(call(server, "m_129893_"), "m_81324_"), "difficulty " + config[3]));
     if (!config[4].isEmpty()) attempt(() -> call(server, "m_129997_", Boolean.parseBoolean(config[4])));
-    if ((Boolean) call(server, "m_7386_", null, false, Integer.parseInt(config[5]))) out.println("open");
-    else {
+    if ((Boolean) call(server, "m_7386_", null, false, Integer.parseInt(config[5]))) {
+      out.println("open");
+      attempt(this::letHostLeave);
+    } else {
       out.println("failed\ta porta está ocupada");
       attempt(() -> call(host, "m_213846_", text(host.getClass(), "m_213846_", NOT_SHARED)));
     }
@@ -391,12 +436,15 @@ public class GlubLanAgent {
         if (player != null) kick(player, command.length > 2 ? command[2] : "");
         break;
       }
+      case "show":
+        LanHide.show();
+        break;
       case "stop":
         terrain = null;
         call(server, "m_7570_", false);
         break;
       case "wrong-world": {
-        Object host = call(call(server, "m_6846_"), "m_11255_", call(call(server, "m_236731_"), "getName"));
+        Object host = call(call(server, "m_6846_"), "m_11255_", call(LanStay.ownerOf(server), "getName"));
         if (host != null) kick(host, WRONG_WORLD);
         call(server, "m_7570_", false);
         break;
@@ -432,11 +480,15 @@ public class GlubLanAgent {
   }
 
   private void onServerThread(Action action) throws Exception {
+    runOn((Executor) server, action);
+  }
+
+  private static void runOn(Executor thread, Action action) throws Exception {
     FutureTask<Void> task = new FutureTask<>(() -> {
       action.run();
       return null;
     });
-    ((Executor) server).execute(task);
+    thread.execute(task);
     try {
       task.get(SERVER_THREAD_SECONDS, TimeUnit.SECONDS);
     } catch (ExecutionException error) {
@@ -449,16 +501,25 @@ public class GlubLanAgent {
     out.println("failed\t" + String.valueOf(error).replace('\n', ' '));
   }
 
+  /** On the game's own thread, and waits for it. */
+  private static void onGameThread(Object minecraft, Action action) throws Exception {
+    runOn((Executor) minecraft, action);
+  }
+
   private static Class<?> findClass(String name) {
     for (Class<?> loaded : instrumentation.getAllLoadedClasses()) if (loaded.getName().equals(name)) return loaded;
     return null;
   }
 
-  private static Object field(Object target, String name) throws Exception {
+  static void setField(Object target, String name, Object value) throws Exception {
+    find(target.getClass(), name).set(target, value);
+  }
+
+  static Object field(Object target, String name) throws Exception {
     return find(target.getClass(), name).get(target);
   }
 
-  private static Field find(Class<?> type, String name) throws Exception {
+  static Field find(Class<?> type, String name) throws Exception {
     for (Class<?> owner = type; owner != null; owner = owner.getSuperclass()) {
       for (Field field : owner.getDeclaredFields()) {
         if (!field.getName().equals(name)) continue;
@@ -471,7 +532,7 @@ public class GlubLanAgent {
   }
 
   /** A static method when the target is a class. The arguments tell overloads apart. */
-  private static Object call(Object target, String name, Object... args) throws Exception {
+  static Object call(Object target, String name, Object... args) throws Exception {
     Class<?> type = target instanceof Class ? (Class<?>) target : target.getClass();
     // Avoid enumerating the game's methods on every poll. Overloads with arguments still need resolution.
     Map<String, Method> cached = args.length == 0 ? accessors.get(type) : null;
@@ -496,7 +557,7 @@ public class GlubLanAgent {
     throw new NoSuchMethodException(type.getName() + "." + name);
   }
 
-  private static boolean accepts(Class<?>[] types, Object[] args) {
+  static boolean accepts(Class<?>[] types, Object[] args) {
     if (types.length != args.length) return false;
     for (int index = 0; index < types.length; index++) {
       Class<?> type = types[index];

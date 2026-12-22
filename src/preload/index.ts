@@ -62,6 +62,7 @@ const api: GlubGlubHostApi = {
   getGroupActivity: (repo) => invoke(IpcChannel.getGroupActivity, repo),
   runChecks: () => invoke(IpcChannel.runChecks),
   listLauncherShortcuts: () => invoke(IpcChannel.listLauncherShortcuts),
+  returnToGame: ({ owner, name }) => invoke(IpcChannel.returnToGame, { owner, name }),
   openLauncher: (launcher) => invoke(IpcChannel.openLauncher, launcher),
   play: ({ owner, name }, mode) => invoke(IpcChannel.play, { owner, name }, mode),
   markStall: (id) => invoke(IpcChannel.markStall, id),

@@ -30,3 +30,12 @@ it('offers the launcher and a plain stop while LAN waits for the player, but not
   expect(render(waiting)).toContain('data-variant="primary"')
   expect(describeServerHero(waiting, CHECKING_SYNC_STATUS)).toMatchObject({ icon: { iconName: 'earth-americas' }, isSpinning: false })
 })
+
+it('brings the game back instead of opening another while the server goes on without its window', () => {
+  const hidden = { ...IDLE_SESSION_STATUS, phase: 'hosting' as const, repo: { owner: 'ana', name: 'mundo' }, isGameHidden: true }
+  expect(render(hidden)).toContain('Voltar ao jogo')
+  expect(render(hidden)).toContain('>Parar<')
+  expect(render(hidden)).not.toContain('Abrir no')
+  expect(describeServerHero(hidden, CHECKING_SYNC_STATUS).feedback).toBe('Aberto sem você no jogo')
+  expect(render({ ...hidden, isGameHidden: false })).not.toContain('Voltar ao jogo')
+})

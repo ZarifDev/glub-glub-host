@@ -238,6 +238,8 @@ export interface SessionStatus {
   isHostStarting?: boolean
   /** Everything is ready and the world opens as soon as the player enters it in the game. */
   isWaitingForPlayer?: boolean
+  /** The host closed the game: its window is gone, but the server in it goes on. */
+  isGameHidden?: boolean
   advertisedActivity?: HostedActivity
   /** Nobody knows yet whether someone is already hosting, so there is nothing to offer. */
   isLookingForHost?: boolean
@@ -445,6 +447,8 @@ export interface GlubGlubHostApi {
   openLogsFolder(): Promise<void>
   runChecks(): Promise<CheckItem[]>
   listLauncherShortcuts(): Promise<LauncherShortcut[]>
+  /** Brings back the window of the game that hosts. */
+  returnToGame(repo: WorldRepo): Promise<void>
   /** Starts the group's pack too, in a launcher that takes such a request. */
   openLauncher(launcher: MinecraftLauncher): Promise<void>
   play(repo: WorldRepo, mode?: HostingMode): Promise<void>

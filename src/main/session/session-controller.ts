@@ -199,6 +199,10 @@ export class SessionController {
     return this.status.phase === 'hosting' ? this.sessionOf(repo).diagnosticPid : undefined
   }
 
+  returnToGame(repo: WorldRepo): void {
+    this.sessionOf(repo).returnToGame()
+  }
+
   async stop(repo: WorldRepo): Promise<void> {
     await this.sessionOf(repo).stop()
   }

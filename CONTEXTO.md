@@ -1,10 +1,10 @@
 # Contexto do Glub Glub Host
 
-Leia antes de mexer. As regras de código, design, commits e testes estão no `REGRAS.md`.
+Leia antes de mexer. As regras de código, design, commits e testes estão no `AGENTS.md`.
 
 ## O que é
 
-App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Abrir servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
+App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java sem host fixo. Quem clica **Ligar Servidor** ou **Abrir LAN** baixa o mundo, hospeda no próprio PC e devolve o mundo ao parar. Público-alvo leigo: tudo automático, sem configuração fora do app.
 
 - Código e instalador: `github.com/ZarifDev/glub-glub-host` (público; só o dono altera `main` e tags `v*`).
 - Versão **0.1.92**. Falta testar com outra pessoa.
@@ -24,11 +24,14 @@ App Windows (Electron + React + TypeScript) para amigos jogarem Minecraft Java s
 | Mundo local | `<saves do Minecraft>/<nome do grupo>`; servidor roda com `--universe` e `--world` |
 | Ajustes do servidor | Dificuldade, PvP e distâncias em `serverOptions` do grupo; aplicados no `server.properties` ao abrir |
 | Ajustes do jogador | Com nenhum jogo aberto, a pasta jogada por último passa teclas, configs e mapas às outras cópias do pack (`main/mods/player-settings.ts`); mapas e itens salvos mais novos nunca são trocados por mais velhos; o que um jogo grava sobre a própria configuração inicial (ex.: `setupDoneFor` do Linggango) fica naquela pasta (`main/mods/folder-marks.ts`); o substituído fica em `glub-glub-backup`. Antes disso, o que Xaero e JEI guardaram em cada endereço do grupo (pastas reconhecidas pelo nome na lista e pelo id do mundo) é somado em `localhost`, sem apagar nada (`main/mods/server-data.ts`). Waypoints do Xaero e favoritos do JEI são os mesmos no servidor e na LAN, remoções inclusive (mais da metade sumindo de uma vez, acima de 3, é tratada como arquivo trocado ou cortado e volta) (`main/mods/shared-marks.ts`, com os jogos fechados); outro mod que guarde por lugar precisa entrar nessa lista. |
-| Desempenho do servidor | O dedicado e a LAN usam visão 20 e simulação 12 por padrão. Os valores antigos 7/4 e 7/7 só mudam se o grupo não marcou uma escolha com `areDistancesChosen`. A visão da LAN permanece estável durante a partida. Em combate, a antecipação pausa e a simulação adaptativa mantém a distância atual. A recuperação exige dez amostras leves por chunk. O backup local e o envio do mundo ocorrem ao encerrar, com uma cópia local por padrão. A sincronização por intervalo é experimental e vem desligada; o padrão é por evento. No dedicado, compressão de rede ausente ou desativada passa a 256 bytes. Flags G1, gravação assíncrona e salvamento de 5 min do jogo. ServerCore dinâmico desligado. Os atrasos do servidor vão para o `main.log` com a RAM livre, no dedicado e na LAN. |
+| Desempenho do servidor | O dedicado e a LAN usam visão 20 e simulação 12 por padrão. O dedicado aguenta até 5 min preso num ciclo antes de se encerrar (`max-tick-time`), porque um HD ocupado passa do minuto normal do jogo. Os valores antigos 7/4 e 7/7 só mudam se o grupo não marcou uma escolha com `areDistancesChosen`. A visão da LAN permanece estável durante a partida. Em combate, a antecipação pausa e a simulação adaptativa mantém a distância atual. A recuperação exige dez amostras leves por chunk. O backup local e o envio do mundo ocorrem ao encerrar, com uma cópia local por padrão. A sincronização por intervalo é experimental e vem desligada; o padrão é por evento. No dedicado, compressão de rede ausente ou desativada passa a 256 bytes. Flags G1, gravação assíncrona e salvamento de 5 min do jogo. ServerCore dinâmico desligado. Os atrasos do servidor vão para o `main.log` com a RAM livre, no dedicado e na LAN. |
 | Entidades próximas | Com o jogo fechado, perfis completos do grupo e o servidor dedicado usam alcance mínimo de 32 blocos na categoria padrão e em mob, e 64 nas categorias de combate reconhecidas do ServerCore. Os demais alcances são preservados. No DoesPotatoTick, mínimo de quatro chunks e atualizações de projéteis e alvos. Só altera chaves reconhecidas e guarda o original em `glub-glub-backup` (`main/session/minecraft/entity-ticks.ts`). |
 | Cancelar a abertura | A tela responde na hora. Se só os mods carregavam (o mundo não abriu e nada era devido), não há backup nem envio. A trava é solta em até 3 s de espera; depois disso, em segundo plano. As configurações do pack só vão ao servidor quando mudam. |
 | Origem do pack | O que o próprio app pôs na pasta (`glub-glub-copied.json`) não conta como mudança do pack nem entra nele ao republicar. Se uma versão antiga juntou, o app separa sozinho ao abrir e a cada 10 min, sem servidor aberto. |
 | Iniciar o pack | O botão do launcher já inicia a cópia do pack jogada por último nele: Prism por `--launch <instância>`, CurseForge pelo link `curseforge://launch-game` (não documentado). O launcher oficial só abre (`main/launcher/start-pack.ts`). |
+| LAN sem o dono no mundo | Sair para o menu não fecha o mundo: só no instante da saída, avisado pelo próprio Forge, o agente tira o dono do servidor (e a cópia do personagem dele do level.dat) e o jogo deixa de esperar o fim (`agent/LanStay.java`). Enquanto joga, ele continua dono, porque o jogo o isenta de checagens de movimento. Um jogador e Multijogador voltam ao mundo pela conexão interna. Entrar em outro mundo ou o app sumir encerra e salva: o Forge renumera os blocos do jogo inteiro a cada outra conexão. Quem espera o servidor fechar na thread do jogo usa a espera do próprio jogo, que segue atendendo tarefas. |
+| Mods quando o dono sai | Jogador e servidor dividem o mesmo programa. Avisado de que o jogador saiu, um mod apaga dados que o servidor ainda usa (o Bigger Stacks esquecia os limites de pilha: itens cortados e ninguém novo entrava). Por isso os mods só recebem o aviso de saída quando o mundo acaba de verdade; quem volta encontra tudo como estava. Vale para qualquer mod, sem lista de nomes (`agent/ModListeners.java`). Com o dono fora, um mod que falhe nos avisos de cada quadro é calado até ele voltar. Não alcança mod que descubra a saída por conta própria, sem o aviso do Forge. |
+| Host fecha o Minecraft | Com a LAN aberta, o X e o Sair do jogo só escondem a janela, e o servidor segue no mesmo programa (`agent/LanHide.java`): sem desenhar, sem som, 10 voltas por segundo. Age antes do aviso de fechamento do Forge, porque JEI e outros se desmontam nele. O Windows não esconde janela em tela cheia exclusiva, então ela sai antes e volta depois. O app sabe por `isGameHidden`; "Voltar ao jogo" mostra a janela e reentra no mundo; Parar salva e fecha o jogo de vez. Qualquer falha ao esconder fecha o jogo como sempre. A memória do jogo continua ocupada. |
 | Java do servidor | A otimização completa do Java é adiada em 4 vezes (`server-arguments.ts`): 80 s para 64 s na abertura, com 25% menos processador; imitando 4 núcleos, o ganho foi pequeno. Medido e sem ganho: `-Xms`, adiar 10 vezes. |
 | Velocidade da abertura | Mods e Radmin são preparados juntos; arquivos iguais com outra data têm a data acertada para não serem relidos; da pasta do servidor só se listam os arquivos da raiz. |
 | Jogos abertos | Perguntar ao Windows abre um PowerShell (~0,5 s de processador). Com um jogo aberto, a resposta vale até ele fechar ou por 1 min (`listOpenGames`, `main/mods/running-games.ts`); ninguém consulta por fora dela. |
@@ -58,6 +61,7 @@ Dados locais em `%APPDATA%\glub-glub-host`: `profile.json`, `logs\main.log` (err
 - `main/group/`: criar grupo, importar e trocar mundo, membros. `main/github/`: API.
 - `main/mods/`: publicar, instalar, avulsos (`added-mods.ts`), mods do PC (`pc-mods.ts`), loader e perfil do launcher.
 - `main/setup/`: Java, `server.jar`, Radmin. `main/world/`: pasta `saves`, `level.dat`.
+- `agent/` (fora de `src/`): agente Java da LAN. `GlubLanAgent.java` fala com o app, `GameLoop.java` ouve o laço do jogo, `LanStay.java` mantém o mundo sem o dono, `LanHide.java` esconde a janela, `ModListeners.java` decide o que os mods ouvem, os demais cuidam de carga e terreno. Os testes rodam no build; `agent/fakes/` imita as classes do jogo.
 - `renderer/src/`: `screens/`, `components/` (CSS junto), `styles/tokens.css`.
 
 ## Invariantes: não quebrar
@@ -95,11 +99,12 @@ O app confere a versão e os arquivos de cliente que o instalador do Forge ident
 
 ## Nunca testado na prática
 
-- Mods: instalação, instalador do Forge, perfil no launcher e servidor com mods. Alvo: Linggango 6.6.9 (1.20.1, Forge 47.4.20, 418 mods).
 - Radmin entre 2 PCs em redes diferentes com esta versão.
 - Presença online dos membros.
 - Perfil criado pelo app aberto no CurseForge.
-- Mundo em LAN com jogo aberto depois do clique ou pelo CurseForge e Prism.
+- LAN com outra pessoa jogando. Sozinho, pelo Prism, funcionou em 21/12/2026 com o Linggango 6.6.9 (Forge 47.4.20), assim como o dedicado.
+- LAN sem o dono: sair para o menu, voltar, fechar o Minecraft e **Voltar ao jogo**. Só simulado.
+- Mundo em LAN pelo CurseForge, e o link do CurseForge que inicia o pack.
 - Entrada no Multijogador e cópia de mods em launchers além do oficial (CurseForge, Modrinth, ATLauncher, GDLauncher).
 - Auditoria de segurança: adiada.
 

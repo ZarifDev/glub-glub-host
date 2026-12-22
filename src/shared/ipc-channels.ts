@@ -44,6 +44,7 @@ export const IpcChannel = {
   runChecks: 'checks:run',
   listLauncherShortcuts: 'launcher:list',
   openLauncher: 'launcher:open',
+  returnToGame: 'session:return-to-game',
   play: 'session:play',
   markStall: 'session:mark-stall',
   chunkRecording: 'session:chunk-recording',

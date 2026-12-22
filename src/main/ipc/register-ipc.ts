@@ -196,6 +196,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
 
   handle(IpcChannel.runChecks, () => runChecks(() => deps.worldLocation.findSavesDir()))
   handle(IpcChannel.listLauncherShortcuts, () => listLauncherShortcuts())
+  handle(IpcChannel.returnToGame, (_event, repo: WorldRepo) => sessions.returnToGame(repo))
   handle(IpcChannel.openLauncher, (_event, launcher: MinecraftLauncher) => openLauncher(launcher, sessions.gameDirs))
   handle(IpcChannel.play, (_event, repo: WorldRepo, mode?: HostingMode) => sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server'))
   handle(IpcChannel.diagnoseChunks, (_event, repo: WorldRepo) =>

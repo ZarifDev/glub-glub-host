@@ -9,6 +9,8 @@ export interface HostedServer {
   /** False while the world was never opened. */
   readonly hasReachedWorld: boolean
   readonly isOverloaded?: boolean
+  /** The game holding the server lost its window, not the server. */
+  readonly isGameHidden?: boolean
   /** True when the player ends it from inside the game, which is then no crash. */
   readonly isClosedByPlayer: boolean
   sendCommand(command: string): void

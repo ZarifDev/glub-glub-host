@@ -55,7 +55,8 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
   else if (isTransferring) {
     const label = transfer?.source === 'sync' ? transfer.label : session.detail ?? transfer?.label ?? session.title
     feedback = [label, progress?.text].filter(Boolean).join(' · ')
-  } else if (isOpen && hostName && !actionError) feedback = `Aberto por ${hostName}`
+  } else if (isOpen && status.isGameHidden && !actionError) feedback = 'Aberto sem você no jogo'
+  else if (isOpen && hostName && !actionError) feedback = `Aberto por ${hostName}`
 
   return {
     appearance: resolveServerGlow(glowState) ?? 'neutral',

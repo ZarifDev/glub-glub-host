@@ -526,6 +526,28 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     expect(github.violations).toEqual([])
   })
 
+  it('goes on hosting when the host closes the game, until asked to stop', async () => {
+    const ana = await setUpPc('ana', true)
+    await hostLan(ana)
+    const obey = ana.agent!.obey
+    ana.agent!.say('hidden')
+    await vi.waitFor(() => expect(ana.status()).toMatchObject({ phase: 'hosting', isGameHidden: true }))
+    expect(github.lock()).toBeDefined()
+
+    const asked: string[] = []
+    ana.agent!.obey = (line) => asked.push(line)
+    ana.session.returnToGame()
+    expect(asked).toEqual(['show'])
+    ana.agent!.say('shown')
+    await vi.waitFor(() => expect(ana.status().isGameHidden).toBe(false))
+
+    ana.agent!.obey = obey
+    ana.agent!.say('hidden')
+    await stop(ana)
+    expect(ana.status().isGameHidden).toBeUndefined()
+    expect(history()).toEqual(['ana'])
+  })
+
   it('gives up a LAN world nobody opened', async () => {
     const ana = await setUpPc('ana', true)
     await ana.play('lan')
