@@ -1,9 +1,11 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, LocalProfile, MinecraftLauncher, PhotoSource, ServerOptions, WorldRepo } from '../../shared/contract'
+import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, LocalProfile, MinecraftLauncher, PhotoSource, ServerOptions, StorageKind, StoredRepo, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
+import type { Accounts } from '../account/accounts'
+import type { GoogleLogin } from '../account/google-login'
 import type { LoginFlow } from '../account/login-flow'
 import { pickSkin } from '../account/pick-skin'
 import { pickPhoto } from '../account/pick-photo'
@@ -34,6 +36,8 @@ export interface IpcDeps {
   getWindow(): BrowserWindow | undefined
   profiles: ProfileStore
   loginFlow: LoginFlow
+  googleLogin: GoogleLogin
+  accounts: Accounts
   groups: GroupService
   diagnostics: ChunkDiagnostics
   sessions: SessionController
@@ -96,7 +100,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
         pendingRequests--
       }
     })
-  const { getWindow, profiles, loginFlow, groups, sessions, autoUpdate } = deps
+  const { getWindow, profiles, loginFlow, googleLogin, accounts, groups, sessions, autoUpdate } = deps
   handle(IpcChannel.getProfile, () => profiles.load())
   handle(IpcChannel.saveProfile, async (_event, settings: ProfileSettings) => {
     const { playerName, hasAcceptedEula } = settings
@@ -123,13 +127,14 @@ export function registerIpc(deps: IpcDeps): () => boolean {
 
   handle(IpcChannel.startLogin, () => loginFlow.start())
   handle(IpcChannel.finishLogin, () => loginFlow.finish())
-  handle(IpcChannel.cancelLogin, () => loginFlow.cancel())
-  handle(IpcChannel.logout, () => groups.logout())
+  handle(IpcChannel.signInWithGoogle, () => googleLogin.signIn())
+  handle(IpcChannel.cancelLogin, () => accounts.cancelSignIn())
+  handle(IpcChannel.logout, (_event, kind?: StorageKind) => groups.logout(kind))
 
-  handle(IpcChannel.listWorldRepos, () => groups.listWorldRepos())
+  handle(IpcChannel.listWorldRepos, (_event, kind: StorageKind) => groups.listWorldRepos(kind))
   handle(IpcChannel.listMinecraftVersions, () => listMinecraftVersions())
   handle(IpcChannel.createGroup, (_event, request: CreateGroupRequest) => groups.createGroup(request))
-  handle(IpcChannel.requestJoin, (_event, repo: WorldRepo) => groups.requestJoin(repo))
+  handle(IpcChannel.requestJoin, (_event, repo: StoredRepo) => groups.requestJoin(repo))
   handle(IpcChannel.requestJoinWithCode, (_event, inviteCode: string) => groups.requestJoinWithCode(inviteCode))
   handle(IpcChannel.cancelJoin, () => groups.cancelJoin())
   handle(IpcChannel.answerJoinRequest, (_event, login: string, isAccepted: boolean) =>

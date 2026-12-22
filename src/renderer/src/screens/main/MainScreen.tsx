@@ -1,6 +1,6 @@
 import { faTrashCan } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CheckItem, GitHubAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile, RecoveryAction, UpdateState } from '../../../../shared/contract'
+import type { CheckItem, StorageAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile, RecoveryAction, StorageKind, UpdateState } from '../../../../shared/contract'
 import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
@@ -50,7 +50,7 @@ const usePreview = import.meta.env.DEV ? useServerPreview : () => undefined
 
 interface MainScreenProps {
   group: Group
-  account: GitHubAccount
+  account: StorageAccount
   profile: LocalProfile
   update: UpdateState
   minecraftVersions?: string[]
@@ -61,6 +61,7 @@ interface MainScreenProps {
   checks: CheckItem[]
   onRefreshChecks: () => void
   onProfileChanged: () => void
+  onRequestLogin: (kind: StorageKind) => void
 }
 
 const GROUP_TABS = [
@@ -201,7 +202,7 @@ function MainContent(props: MainScreenProps) {
     case 'members':
       return <MembersScreen group={group} isOwner={isOwner} isSessionActive={isRemovalBlocked} onLeftGroup={onProfileChanged} onBack={goHome} />
     case 'settings':
-      return <SettingsScreen diagnosis={diagnosis} update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onBack={goHome} />
+      return <SettingsScreen diagnosis={diagnosis} update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onRequestLogin={props.onRequestLogin} onBack={goHome} />
     case 'home':
       break
   }

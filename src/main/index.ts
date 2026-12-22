@@ -1,15 +1,17 @@
-import { app, Menu, screen, type BrowserWindow } from 'electron'
+import { app, Menu, screen, shell, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
 import type { Group, LocalProfile, WorldRepo } from '../shared/contract'
 import { IDLE_SESSION_STATUS, IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
 import { describeHostedActivity } from '../shared/session-phases'
 import { IpcChannel } from '../shared/ipc-channels'
+import { Accounts } from './account/accounts'
 import { detectPlayerName } from './account/detect-player-name'
 import { LoginFlow } from './account/login-flow'
 import { ProfileStore } from './account/profile-store'
+import { GoogleLogin } from './account/google-login'
 import { TokenStore } from './account/token-store'
 import { backupsDirFor, defaultBackupsDir } from './app/backups-dir'
-import { getAutoInstallMarkPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath, getWindowPlacementPath } from './app/app-paths'
+import { getAutoInstallMarkPath, getGoogleTokenPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath, getWindowPlacementPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { findMissingMods } from './mods/missing-mods'
 import { notifyModsChanged } from './app/mods-notifier'
@@ -57,6 +59,7 @@ import { carryPlayerData } from './world/carry-player-data'
 import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
+import { accountOf } from '../shared/storage-account'
 import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
 import { MODS_FOLDER } from './mods/pack-folders'
 
@@ -97,6 +100,8 @@ function startApp(): void {
 
   const profiles = new ProfileStore({ path: getProfilePath(), onChange: (profile) => void applyProfile(profile) })
   const loginFlow = new LoginFlow({ profiles, tokens: new TokenStore(getTokenPath()) })
+  const googleLogin = new GoogleLogin({ profiles, tokens: new TokenStore(getGoogleTokenPath()), openBrowser: (url) => shell.openExternal(url) })
+  const accounts = new Accounts(loginFlow, googleLogin)
   const firewall = { hasRules: () => profiles.hasHostingFirewallRules(), markRules: () => profiles.markHostingFirewallRules() }
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
@@ -207,8 +212,8 @@ function startApp(): void {
   const groups = new GroupService({
     profiles,
     beacon,
-    loadCredentials: () => loginFlow.loadCredentials(),
-    logout: () => loginFlow.logout(),
+    loadCredentials: (kind) => accounts.loadCredentials(kind),
+    logout: (kind) => accounts.signOut(kind),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
     publishModUpload: (id) => events.send(IpcChannel.modUpload, id),
@@ -265,7 +270,8 @@ function startApp(): void {
     }
     knownGroups = profile.groups
     if (!isWindowStarted) return
-    const credentials = await loginFlow.loadCredentials()
+    const group = findActiveGroup(profile)
+    const credentials = group && (await accounts.loadCredentialsFor(group))
     if (profile !== await profiles.load()) return
     groups.applyProfile(profile, credentials)
     sessions.attach(membershipOf(profile, credentials))
@@ -282,6 +288,8 @@ function startApp(): void {
     }),
     profiles,
     loginFlow,
+    googleLogin,
+    accounts,
     groups,
     sessions,
     autoUpdate,
@@ -326,13 +334,17 @@ function startApp(): void {
     watchConnectivity(() => sessions.wakeSync())
     await worldLocation.findSavesDir().catch((error) => console.warn('Pasta do Minecraft não detectada', error))
     autoUpdate.start()
+    const isGroupReachable = async (): Promise<boolean> => {
+      const profile = await profiles.load()
+      return accountOf(profile, findActiveGroup(profile)) !== undefined
+    }
     const refreshSettings = async (): Promise<void> => {
       await groups.refreshGroupSettings().catch((error) => console.warn('Configuração do grupo não atualizada', error))
-      if (!(await profiles.load()).account) return
+      if (!(await isGroupReachable())) return
       await groups.separateSwallowedMods().catch((error) => console.warn('Mods adicionados não separados do pack', error))
     }
     const sendPendingMods = async (): Promise<void> => {
-      if (!(await profiles.load()).account) return
+      if (!(await isGroupReachable())) return
       if (await groups.sendPendingMods()) sessions.wakeSync()
     }
     setInterval(() => void sendPendingMods().catch((error: unknown) => console.warn('Mods pendentes não enviados', error)), PENDING_MODS_RETRY_MS)
@@ -354,8 +366,7 @@ function startApp(): void {
     try {
       if (await isAnyGameRunning()) return
       const profile = await profiles.load()
-      const credentials = await loginFlow.loadCredentials()
-      const needs = credentials ? await readRuntimeNeeds(profile.groups, async () => credentials, AbortSignal.timeout(CLEANUP_READ_TIMEOUT_MS)) : undefined
+      const needs = await readRuntimeNeeds(profile.groups, (group) => accounts.loadCredentialsFor(group), AbortSignal.timeout(CLEANUP_READ_TIMEOUT_MS))
       const owned = await Promise.all(
         profile.groups.map(async (group) => {
           const serverDir = getServerDir(group)
@@ -400,7 +411,7 @@ function startApp(): void {
   /** Windows sign-in: no window, tray or LAN beacon; one pass over every group, then the process exits. */
   async function syncAtLoginThenQuit(): Promise<void> {
     const abort = new AbortController()
-    const done = syncAllGroupsOnce({ profiles, loginFlow, worldLocation }, abort.signal).catch((error: unknown) => {
+    const done = syncAllGroupsOnce({ profiles, accounts, worldLocation }, abort.signal).catch((error: unknown) => {
       if (!abort.signal.aborted) console.warn('Sincronização no login interrompida', error)
     })
     loginSync = { abort, done }

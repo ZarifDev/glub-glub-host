@@ -1,6 +1,7 @@
 import { faChevronDown, faChevronUp, faFolderOpen, faSliders } from '@fortawesome/free-solid-svg-icons'
-import { useState } from 'react'
-import type { WorldRepo } from '../../../../shared/contract'
+import { useCallback, useState } from 'react'
+import type { StorageKind, WorldRepo } from '../../../../shared/contract'
+import { isDriveOffered } from '../../../../shared/google-oauth-app'
 import { hostApi } from '../../app/glub-glub-host'
 import { Button } from '../../components/button/Button'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
@@ -19,14 +20,22 @@ import { generateNetworkSuffix, generateRadminPassword } from './generate-radmin
 
 const NEW_REPO_VALUE = ''
 
+const STORAGE_OPTIONS: { value: StorageKind; label: string }[] = [
+  { value: 'github', label: 'GitHub' },
+  { value: 'google-drive', label: 'Google Drive' }
+]
+
 interface CreateGroupScreenProps {
+  initialStorage: StorageKind
+  hasAccountFor: (kind: StorageKind) => boolean
   onBack: () => void
   onCreated: (inviteCode: string) => void
 }
 
 const repoValue = (repo: WorldRepo): string => `${repo.owner}/${repo.name}`
 
-export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps) {
+export function CreateGroupScreen({ initialStorage, hasAccountFor, onBack, onCreated }: CreateGroupScreenProps) {
+  const [storage, setStorage] = useState(initialStorage)
   const [typedName, setTypedName] = useState('')
   const [typedNetwork, setTypedNetwork] = useState<string>()
   const [networkSuffix] = useState(generateNetworkSuffix)
@@ -37,7 +46,8 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
   const [worldFolder, setWorldFolder] = useState<string>()
   const { isBusy, errorMessage, run } = useAsyncAction()
   const versions = useLoadedValue(hostApi.listMinecraftVersions)
-  const repos = useLoadedValue(hostApi.listWorldRepos, isAdvancedOpen)
+  const loadRepos = useCallback(() => hostApi.listWorldRepos(storage), [storage])
+  const repos = useLoadedValue(loadRepos, isAdvancedOpen)
 
   const existingRepo = repos.value?.find((repo) => repoValue(repo) === existingRepoValue)
   const groupName = existingRepo?.name ?? typedName
@@ -45,6 +55,12 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
   const minecraftVersion = chosenVersion ?? versions.value?.[0]
   const isComplete = groupName.trim() !== '' && radminNetwork.trim() !== '' && radminPassword !== '' && minecraftVersion !== undefined
 
+  const chooseStorage = (value: string) => {
+    const kind = value as StorageKind
+    if (!hasAccountFor(kind)) return
+    setStorage(kind)
+    setExistingRepoValue(NEW_REPO_VALUE)
+  }
   const pickWorld = () =>
     run(async () => {
       const picked = await hostApi.pickWorldFolder()
@@ -53,6 +69,7 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
   const create = () =>
     run(async () => {
       const inviteCode = await hostApi.createGroup({
+        storage,
         repo: existingRepo ? { mode: 'existing', repo: existingRepo } : { mode: 'new', name: groupName.trim() },
         minecraftVersion: minecraftVersion!,
         radminNetwork: radminNetwork.trim(),
@@ -76,6 +93,7 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
       }
     >
       <ListGroup hasFields>
+        {isDriveOffered && <SelectRow label="Guardar em" value={storage} options={STORAGE_OPTIONS} isDisabled={isBusy} onChange={chooseStorage} />}
         <TextFieldRow label="Nome" value={groupName} isReadOnly={existingRepo !== undefined} onChange={setTypedName} />
       </ListGroup>
       <ListGroup title="Radmin" hasFields>
@@ -103,7 +121,7 @@ export function CreateGroupScreen({ onBack, onCreated }: CreateGroupScreenProps)
               onChange={setChosenVersion}
             />
             <SelectRow
-              label="Mundo no GitHub"
+              label="Mundo na nuvem"
               value={existingRepoValue}
               options={[
                 { value: NEW_REPO_VALUE, label: 'Novo mundo' },

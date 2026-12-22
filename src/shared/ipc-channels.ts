@@ -7,6 +7,7 @@ export const IpcChannel = {
   saveProfile: 'profile:save',
   startLogin: 'account:start-login',
   finishLogin: 'account:finish-login',
+  signInWithGoogle: 'account:sign-in-with-google',
   cancelLogin: 'account:cancel-login',
   logout: 'account:logout',
   listWorldRepos: 'group:list-world-repos',

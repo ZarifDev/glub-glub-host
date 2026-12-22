@@ -5,6 +5,9 @@ export interface WorldRepo {
   name: string
 }
 
+/** Where a group is kept, which is also which account reaches it. */
+export type StorageKind = 'github' | 'google-drive'
+
 export interface StoredRepo extends WorldRepo {
   /** Set only when the group is kept in Google Drive; without it, owner and name are a GitHub repository. */
   driveFolderId?: string
@@ -141,7 +144,8 @@ export interface HostLock {
   startedAt?: string
 }
 
-export interface GitHubAccount {
+export interface StorageAccount {
+  /** The GitHub login, or the e-mail of a Google account. */
   login: string
   avatarUrl: string
 }
@@ -162,7 +166,7 @@ export interface PendingMod {
 export type WorldRepoChoice = { mode: 'new'; name: string } | { mode: 'existing'; repo: WorldRepo }
 
 export interface NearbyGroup {
-  repo: WorldRepo
+  repo: StoredRepo
   radminNetwork: string
   announcedBy: string
   isOwnerOnline: boolean
@@ -180,7 +184,7 @@ export type JoinWaitReason = 'storage-unreachable' | 'radmin-unavailable' | 'rad
 
 export interface JoinState {
   phase: JoinPhase
-  repo?: WorldRepo
+  repo?: StoredRepo
   waitReason?: JoinWaitReason
   /** From the invite, to join by hand when the app could not. */
   network?: { name: string; password: string }
@@ -309,7 +313,9 @@ export interface LocalProfile {
   /** The game skin chosen in the app, shared with the group. */
   skin?: string
   hasAcceptedEula: boolean
-  account?: GitHubAccount
+  /** The GitHub one. */
+  account?: StorageAccount
+  driveAccount?: StorageAccount
   groups: Group[]
   activeGroup?: WorldRepo
   settings: LocalSettings
@@ -369,6 +375,7 @@ export interface RuntimePaths {
 }
 
 export interface CreateGroupRequest {
+  storage: StorageKind
   repo: WorldRepoChoice
   minecraftVersion: string
   radminNetwork: string
@@ -392,13 +399,16 @@ export interface GlubGlubHostApi {
   removeSkin(): Promise<void>
   setPhotoSource(source: PhotoSource): Promise<void>
   startLogin(): Promise<DeviceLogin>
-  finishLogin(): Promise<GitHubAccount>
+  finishLogin(): Promise<StorageAccount>
+  /** Opens the browser and answers once the person is back from it. */
+  signInWithGoogle(): Promise<void>
   cancelLogin(): Promise<void>
-  logout(): Promise<void>
-  listWorldRepos(): Promise<WorldRepo[]>
+  /** Without a kind, the account that reaches the group in use. */
+  logout(kind?: StorageKind): Promise<void>
+  listWorldRepos(kind: StorageKind): Promise<WorldRepo[]>
   listMinecraftVersions(): Promise<string[]>
   createGroup(request: CreateGroupRequest): Promise<string>
-  requestJoin(repo: WorldRepo): Promise<void>
+  requestJoin(repo: StoredRepo): Promise<void>
   requestJoinWithCode(inviteCode: string): Promise<void>
   readInviteCode(): Promise<string>
   cancelJoin(): Promise<void>

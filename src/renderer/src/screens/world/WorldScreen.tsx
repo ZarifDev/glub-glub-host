@@ -1,4 +1,4 @@
-import { faGithub } from '@fortawesome/free-brands-svg-icons'
+import { faGithub, faGoogleDrive } from '@fortawesome/free-brands-svg-icons'
 import { faClockRotateLeft, faFolderOpen, faSeedling, faUpRightFromSquare } from '@fortawesome/free-solid-svg-icons'
 import type { Group } from '../../../../shared/contract'
 import { repoUrl } from '../../../../shared/world-repo'
@@ -27,7 +27,7 @@ export function WorldScreen({ group, canEdit, isSessionActive, onOpenBackups, on
       <ListGroup title="Arquivos">
         <ActionRow label="Abrir pasta do mundo" icon={faFolderOpen} trailingIcon={faUpRightFromSquare} onClick={() => void run(() => hostApi.openGroupFolder('world'))} />
         <ActionRow label="Backups" icon={faClockRotateLeft} onClick={onOpenBackups} />
-        <ActionRow label="Ver no GitHub" icon={faGithub} trailingIcon={faUpRightFromSquare} onClick={() => void run(() => hostApi.openExternal(repoUrl(group)))} />
+        <ActionRow label={group.driveFolderId ? 'Ver no Google Drive' : 'Ver no GitHub'} icon={group.driveFolderId ? faGoogleDrive : faGithub} trailingIcon={faUpRightFromSquare} onClick={() => void run(() => hostApi.openExternal(repoUrl(group)))} />
       </ListGroup>
       {canEdit && (
         <ListGroup title="Alterar mundo">

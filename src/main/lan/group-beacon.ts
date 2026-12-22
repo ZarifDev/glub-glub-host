@@ -159,7 +159,7 @@ export class GroupBeacon {
       const { repo, radminNetwork, playerName, isOwner, login } = group
       const loginsInGame = this.readLoginsInGame()
       const activity = this.hostedActivity && isSameRepo(this.hostedActivity.repo, repo) ? this.hostedActivity.activity : undefined
-      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner, login, loginsInGame, activity })
+      this.send({ kind: 'announce', owner: repo.owner, repo: repo.name, radminNetwork, playerName, isOwner, login, driveFolderId: repo.driveFolderId, loginsInGame, activity })
     }
     if (this.pendingRequest) {
       const { repo, request } = this.pendingRequest
@@ -182,10 +182,10 @@ export class GroupBeacon {
     const message = parseBeaconMessage(packet)
     if (!message || message.senderId === this.senderId) return
     if (message.kind === 'announce') {
-      const { radminNetwork, playerName, isOwner, login, loginsInGame, activity } = message
+      const { radminNetwork, playerName, isOwner, login, driveFolderId, loginsInGame, activity } = message
       const isNewSender = !this.announcements.get(message.senderId)
       this.announcements.set(message.senderId, {
-        repo: messageRepo(message),
+        repo: { ...messageRepo(message), driveFolderId },
         radminNetwork,
         playerName,
         isOwner,

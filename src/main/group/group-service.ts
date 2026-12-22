@@ -15,10 +15,13 @@ import type {
   PcMod,
   PendingInvite,
   ServerOptions,
+  StorageKind,
+  StoredRepo,
   TransferProgress,
   WorldRepo,
   PendingMod
 } from '../../shared/contract'
+import { accountOf, accountOfKind, storageKindOf } from '../../shared/storage-account'
 import { DEFAULT_SERVER_OPTIONS, withoutLegacyDistances } from '../../shared/initial-states'
 import { describeError } from '../../shared/describe-error'
 import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
@@ -55,7 +58,7 @@ import { renameRepo } from './rename-repo'
 import { deleteWorld, replaceWorld } from './replace-world'
 import { deleteLocalBackup, listCloudBackups, listLocalBackups } from './world-backups'
 
-const LOGIN_REQUIRED_MESSAGE = 'Entre com o GitHub primeiro'
+const LOGIN_REQUIRED_MESSAGES: Record<StorageKind, string> = { github: 'Entre com o GitHub primeiro', 'google-drive': 'Entre com o Google primeiro' }
 const NO_GROUP_MESSAGE = 'Sem grupo'
 const OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode mudar a rede'
 const MANUAL_JOIN_MESSAGE = 'Entre na rede pelo Radmin'
@@ -68,7 +71,7 @@ const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do grupo pode fazer isso'
 const NAME_REQUIRED_MESSAGE = 'Digite um nome'
 const OWNER_STAYS_MESSAGE = 'O dono não sai do grupo'
 const UNSENT_WORLD_MESSAGE = 'Envie o mundo pendente antes'
-const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Digite o login do GitHub'
+const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Diga quem convidar'
 const MODS_PIN_VERSION_MESSAGE = 'Remova os mods antes'
 const MANAGERS_ONLY_MESSAGE = 'Só o dono ou um operador'
 const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
@@ -91,8 +94,8 @@ export interface GroupServiceDeps {
     GroupBeacon,
     'announce' | 'answerJoinRequest' | 'sendJoinRequest' | 'stopJoinRequest' | 'isOwnerOnline' | 'isListening' | 'onlinePlayerNames'
   >
-  loadCredentials(): Promise<StorageCredentials | undefined>
-  logout(): Promise<void>
+  loadCredentials(kind: StorageKind): Promise<StorageCredentials | undefined>
+  logout(kind: StorageKind): Promise<void>
   publishJoinState(state: JoinState): void
   /** Where the mods' digests are kept between publishes. */
   modDigestCachePath: string
@@ -116,6 +119,7 @@ export interface GroupServiceDeps {
 
 interface SignedIn {
   credentials: StorageCredentials
+  /** The account is the one that reaches the group. */
   profile: LocalProfile & Required<Pick<LocalProfile, 'account'>>
   group?: Group
 }
@@ -157,17 +161,19 @@ export class GroupService {
   /** Keeps the LAN announcement and any pending join in step with the saved profile. */
   applyProfile(profile: LocalProfile, credentials: StorageCredentials | undefined): void {
     const group = findActiveGroup(profile)
-    const { account, playerName } = profile
-    if (!account || !credentials) this.cancelJoin()
+    const { playerName } = profile
+    const account = accountOf(profile, group)
+    // The request may be for a group of another account than the one in use.
+    if (!profile.account && !profile.driveAccount) this.cancelJoin()
     if (!group || !account || !credentials) return this.deps.beacon.announce(undefined)
-    const repo = { owner: group.owner, name: group.name }
+    const repo = { owner: group.owner, name: group.name, driveFolderId: group.driveFolderId }
     const isOwner = isOwnedBy(group, account.login)
     this.deps.beacon.announce({ repo, radminNetwork: group.radminNetwork, playerName, isOwner, login: account.login })
     if (playerName) this.shareProfile(repo, credentials, account.login, { nick: playerName, ...pictureOf(profile), skin: profile.skin })
   }
 
   /** Lets the other members see this player's nick and picture, even while offline. */
-  private shareProfile(repo: WorldRepo, credentials: StorageCredentials, login: string, shared: PlayerProfile): void {
+  private shareProfile(repo: StoredRepo, credentials: StorageCredentials, login: string, shared: PlayerProfile): void {
     const key = `${repo.owner}/${repo.name}`
     const version = JSON.stringify([login, shared])
     if (this.publishedProfiles.get(key) === version) return
@@ -178,12 +184,12 @@ export class GroupService {
     })
   }
 
-  async listWorldRepos(): Promise<WorldRepo[]> {
-    return listOwnGroups((await this.requireSignedIn()).credentials)
+  async listWorldRepos(kind: StorageKind): Promise<WorldRepo[]> {
+    return listOwnGroups((await this.requireSignedIn(kind)).credentials)
   }
 
   async createGroup(request: CreateGroupRequest): Promise<string> {
-    const { credentials, profile } = await this.requireSignedIn()
+    const { credentials, profile } = await this.requireSignedIn(request.storage)
     const group = await createGroup(request, profile.account.login, credentials)
     await this.saveGroup(group)
     // Created now, so the invite code works as soon as it is shared; opening the server tries again if this fails.
@@ -195,7 +201,7 @@ export class GroupService {
     return encodeInvite((await this.requireActiveGroup()).group)
   }
 
-  requestJoin(repo: WorldRepo): Promise<void> {
+  requestJoin(repo: StoredRepo): Promise<void> {
     return this.startJoin(repo)
   }
 
@@ -203,12 +209,12 @@ export class GroupService {
     const reference = REPO_REFERENCE.exec(inviteCode)
     if (reference) return this.restoreGroup({ owner: reference[1], name: reference[2] })
     const group = decodeInvite(inviteCode)
-    return this.startJoin({ owner: group.owner, name: group.name }, group)
+    return this.startJoin({ owner: group.owner, name: group.name, driveFolderId: group.driveFolderId }, group)
   }
 
   private async restoreGroup(repo: WorldRepo): Promise<void> {
     this.assertGroupUnused()
-    const { credentials, profile } = await this.requireSignedIn()
+    const { credentials, profile } = await this.requireSignedIn('github')
     const summary = await openGroupAccess(repo, credentials).describe()
     if (!summary?.isPrivate || !summary.canPush || !isSameRepo(summary, repo)) throw new Error(UNKNOWN_GROUP_MESSAGE)
     const { radminNetwork, radminPassword, operators, mods } = await requireGroupSettings(openGroupStorage(repo, credentials))
@@ -267,9 +273,9 @@ export class GroupService {
 
   /** Members learn about a network or name the owner changed the next time the app opens. */
   async refreshGroupSettings(): Promise<void> {
-    const credentials = await this.deps.loadCredentials()
     const group = findActiveGroup(await this.deps.profiles.load())
-    if (!credentials || !group) return
+    const credentials = group && (await this.deps.loadCredentials(storageKindOf(group)))
+    if (!credentials) return
     // GitHub redirects requests for a renamed repository, so the old name still reaches it.
     const settings = await readGroupSettings(openGroupStorage(group, credentials))
     if (settings) {
@@ -302,7 +308,7 @@ export class GroupService {
     if (await readLock(openGroupStorage(group, credentials))) throw new Error(GROUP_IN_USE_MESSAGE)
     await this.deps.profiles.update((current) => {
       this.assertGroupUnused()
-      if (current.account?.login !== profile.account.login || findActiveGroup(current) !== group) throw new Error(GROUP_CHANGED_MESSAGE)
+      if (accountOf(current, group)?.login !== profile.account.login || findActiveGroup(current) !== group) throw new Error(GROUP_CHANGED_MESSAGE)
       const groups = current.groups.filter((known) => !isSameRepo(known, group))
       return { ...current, groups, activeGroup: groups[0] && { owner: groups[0].owner, name: groups[0].name } }
     })
@@ -785,10 +791,11 @@ export class GroupService {
     }))
   }
 
-  async logout(): Promise<void> {
+  async logout(requestedKind?: StorageKind): Promise<void> {
     this.assertNoActiveSession()
     this.cancelJoin()
-    await this.deps.logout()
+    const group = findActiveGroup(await this.deps.profiles.load())
+    await this.deps.logout(requestedKind ?? (group ? storageKindOf(group) : 'github'))
   }
 
   private async changeGroupSettings(change: Partial<GroupSettings>, expected?: WorldRepo): Promise<void> {
@@ -797,8 +804,8 @@ export class GroupService {
     await updateGroupSettings(group, change, credentials)
   }
 
-  private async startJoin(repo: WorldRepo, inviteGroup?: Group): Promise<void> {
-    const { credentials, profile } = await this.requireSignedIn()
+  private async startJoin(repo: StoredRepo, inviteGroup?: Group): Promise<void> {
+    const { credentials, profile } = await this.requireSignedIn(storageKindOf(repo))
     this.cancelJoin()
     const { beacon } = this.deps
     this.joinFlow = new JoinFlow({
@@ -815,11 +822,15 @@ export class GroupService {
     this.joinFlow.start(repo, inviteGroup)
   }
 
-  private async requireSignedIn(): Promise<SignedIn> {
-    const credentials = await this.deps.loadCredentials()
+  /** With the account of the group in use, unless another kind is asked for. */
+  private async requireSignedIn(requestedKind?: StorageKind): Promise<SignedIn> {
     const profile = await this.deps.profiles.load()
-    if (!credentials || !profile.account) throw new Error(LOGIN_REQUIRED_MESSAGE)
-    return { credentials, profile: { ...profile, account: profile.account }, group: findActiveGroup(profile) }
+    const group = findActiveGroup(profile)
+    const kind = requestedKind ?? (group ? storageKindOf(group) : 'github')
+    const credentials = await this.deps.loadCredentials(kind)
+    const account = accountOfKind(profile, kind)
+    if (!credentials || !account) throw new Error(LOGIN_REQUIRED_MESSAGES[kind])
+    return { credentials, profile: { ...profile, account }, group }
   }
 
   private async requireActiveGroup(expected?: WorldRepo): Promise<SignedIn & { group: Group }> {
@@ -831,9 +842,10 @@ export class GroupService {
 
   /** A saved group by repo, or the active one when no repo is given. */
   private async requireGroup(repo?: WorldRepo): Promise<SignedIn & { group: Group; isActive: boolean }> {
-    const signedIn = await this.requireSignedIn()
-    const group = repo ? signedIn.profile.groups.find((saved) => isSameRepo(saved, repo)) : signedIn.group
+    const { groups, activeGroup } = await this.deps.profiles.load()
+    const group = findActiveGroup({ groups, activeGroup: repo ?? activeGroup })
     if (!group) throw new Error(repo ? UNKNOWN_GROUP_MESSAGE : NO_GROUP_MESSAGE)
+    const signedIn = await this.requireSignedIn(storageKindOf(group))
     return { ...signedIn, group, isActive: signedIn.group !== undefined && isSameRepo(signedIn.group, group) }
   }
 

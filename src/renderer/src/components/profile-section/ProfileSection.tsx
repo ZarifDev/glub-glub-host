@@ -21,7 +21,7 @@ interface ProfileSectionProps {
 
 export function ProfileSection({ profile, login }: ProfileSectionProps) {
   const { isBusy, errorMessage, run } = useAsyncAction()
-  const sources: PhotoSource[] = profile.photo ? ['skin', 'github', 'custom'] : ['skin', 'github']
+  const sources: PhotoSource[] = ['skin', ...(profile.account ? (['github'] as const) : []), ...(profile.photo ? (['custom'] as const) : [])]
   return (
     <>
       <div className="profile-section">

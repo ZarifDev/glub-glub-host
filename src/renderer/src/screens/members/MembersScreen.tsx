@@ -1,6 +1,7 @@
 import { faRightFromBracket, faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useCallback, useState } from 'react'
-import type { GroupMember, WorldRepo } from '../../../../shared/contract'
+import type { GroupMember, StoredRepo } from '../../../../shared/contract'
+import { storageKindOf } from '../../../../shared/storage-account'
 import { hostApi } from '../../app/glub-glub-host'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { Avatar } from '../../components/avatar/Avatar'
@@ -21,7 +22,7 @@ const memberStatus = ({ isOwner, isOperator, isOnline }: GroupMember): string =>
   [isOwner ? 'Dono' : isOperator ? 'Operador' : undefined, isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')
 
 interface MembersScreenProps {
-  group: WorldRepo
+  group: StoredRepo
   isOwner: boolean
   isSessionActive: boolean
   onLeftGroup: () => void
@@ -86,7 +87,7 @@ export function MembersScreen({ group, isOwner, isSessionActive, onLeftGroup, on
           )
         }
       </LoadedContent>
-      {isOwner && (value || errorMessage) && <InviteSection />}
+      {isOwner && (value || errorMessage) && <InviteSection storage={storageKindOf(group)} />}
       {!isOwner && (
         <ListGroup>
           <ConfirmAction

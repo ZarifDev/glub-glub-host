@@ -1,5 +1,6 @@
 import { faRotateRight, faUserPlus } from '@fortawesome/free-solid-svg-icons'
 import { useCallback, useState } from 'react'
+import type { StorageKind } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
@@ -12,9 +13,10 @@ import { ListGroup } from '../list-group/ListGroup'
 import { TextFieldRow } from '../text-field-row/TextFieldRow'
 
 const HIDDEN_CODE = 'Copiar'
+const LOGIN_LABELS: Record<StorageKind, string> = { github: 'Login do GitHub', 'google-drive': 'E-mail do Google' }
 const loadInviteCode = () => hostApi.readInviteCode()
 
-export function InviteSection() {
+export function InviteSection({ storage }: { storage: StorageKind }) {
   const { value: inviteCode, errorMessage: codeError } = useLoadedValue(loadInviteCode)
   const [reloadCount, setReloadCount] = useState(0)
   // reloadCount changes the loader identity, which makes the hook load again.
@@ -40,7 +42,7 @@ export function InviteSection() {
         <CopyRow label="Código de convite" value={inviteCode ?? ''} shownValue={HIDDEN_CODE} />
       </ListGroup>
       <ListGroup title="Convidar" hasFields>
-        <TextFieldRow label="Login do GitHub" value={login} onChange={setLogin} />
+        <TextFieldRow label={LOGIN_LABELS[storage]} value={login} onChange={setLogin} />
       </ListGroup>
       <Button label="Convidar" icon={faUserPlus} isBusy={isBusy} isDisabled={login.trim() === ''} onClick={() => void invite()} />
       <ErrorMessage message={errorMessage ?? codeError ?? invitesError} />

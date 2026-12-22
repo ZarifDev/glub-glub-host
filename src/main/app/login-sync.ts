@@ -1,8 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Group, LocalProfile } from '../../shared/contract'
-import type { LoginFlow } from '../account/login-flow'
+import type { Accounts } from '../account/accounts'
 import type { ProfileStore } from '../account/profile-store'
 import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
+import { accountOf } from '../../shared/storage-account'
 import { createGroupLease } from '../session/host-lease'
 import { runSyncPass } from '../session/sync-pass'
 import { retryDelay } from '../sync/retry-backoff'
@@ -18,11 +19,11 @@ const ATTEMPTS_PER_GROUP = 4
 
 export interface LoginSyncDeps {
   profiles: ProfileStore
-  loginFlow: LoginFlow
+  accounts: Accounts
   worldLocation: WorldLocation
 }
 
-interface Account {
+interface SignedInGroup {
   login: string
   credentials: StorageCredentials
   profile: LocalProfile
@@ -30,7 +31,7 @@ interface Account {
 
 const NO_PROGRESS = { onProgress: () => undefined, onRateLimitWait: () => undefined }
 
-function passOnce(group: Group, account: Account, deps: LoginSyncDeps, signal: AbortSignal): Promise<unknown> {
+function passOnce(group: Group, account: SignedInGroup, deps: LoginSyncDeps, signal: AbortSignal): Promise<unknown> {
   const storage = openGroupStorage(group, account.credentials)
   const resolveWorldDir = () => deps.worldLocation.resolveWorldDir(group)
   const worldSync = new WorldSync({
@@ -54,7 +55,7 @@ function passOnce(group: Group, account: Account, deps: LoginSyncDeps, signal: A
   )
 }
 
-async function syncGroup(group: Group, account: Account, deps: LoginSyncDeps, signal: AbortSignal): Promise<void> {
+async function syncGroup(group: Group, account: SignedInGroup, deps: LoginSyncDeps, signal: AbortSignal): Promise<void> {
   for (let attempt = 1; attempt <= ATTEMPTS_PER_GROUP; attempt++) {
     try {
       await passOnce(group, account, deps, signal)
@@ -70,11 +71,12 @@ async function syncGroup(group: Group, account: Account, deps: LoginSyncDeps, si
 /** One pass over every group, then done: the Windows sign-in launch exits right after it. */
 export async function syncAllGroupsOnce(deps: LoginSyncDeps, signal: AbortSignal): Promise<void> {
   const profile = await deps.profiles.load()
-  const credentials = await deps.loginFlow.loadCredentials()
-  if (!profile.account || !credentials || !(await deps.worldLocation.findSavesDir())) return
-  const account: Account = { login: profile.account.login, credentials, profile }
+  if (!(await deps.worldLocation.findSavesDir())) return
   for (const group of profile.groups) {
+    const credentials = await deps.accounts.loadCredentialsFor(group)
+    const login = accountOf(profile, group)?.login
+    if (!credentials || !login) continue
     const isOwed = await hasUnsentWorld(getServerDir(group))
-    if (profile.settings.isAutoSyncEnabled || isOwed) await syncGroup(group, account, deps, signal)
+    if (profile.settings.isAutoSyncEnabled || isOwed) await syncGroup(group, { login, credentials, profile }, deps, signal)
   }
 }

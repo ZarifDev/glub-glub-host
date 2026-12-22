@@ -10,6 +10,7 @@ function setUp() {
   const joinNetwork = vi.fn(async () => false)
   const publishJoinState = vi.fn()
   const flow = new JoinFlow({
+    credentials: { token: 'token', onUnauthorized: () => undefined },
     joinNetwork,
     publishJoinState,
     sendJoinRequest: () => {},

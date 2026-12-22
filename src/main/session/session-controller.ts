@@ -1,6 +1,7 @@
-import type { GitHubAccount, Group, HostingMode, HostLock, KnownServerState, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
+import type { StorageAccount, Group, HostingMode, HostLock, KnownServerState, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS, LOOKING_SESSION_STATUS } from '../../shared/initial-states'
 import { isActivePhase, isHostStatusPending } from '../../shared/session-phases'
+import { accountOf } from '../../shared/storage-account'
 import { findActiveGroup, isSameRepo, repoKey } from '../../shared/world-repo'
 import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
 import type { PlaySession } from './play-session'
@@ -13,7 +14,7 @@ export const SESSION_ACTIVE_MESSAGE = 'Pare o servidor antes'
 export interface Membership {
   profile: LocalProfile
   group: Group
-  account: GitHubAccount
+  account: StorageAccount
   credentials: StorageCredentials
 }
 
@@ -31,7 +32,7 @@ export interface SessionControllerDeps extends SessionPublishers {
 
 export function membershipOf(profile: LocalProfile, credentials: StorageCredentials | undefined): Membership | undefined {
   const group = findActiveGroup(profile)
-  const { account } = profile
+  const account = accountOf(profile, group)
   if (!group || !account || !credentials) return undefined
   return { profile, group, account, credentials }
 }
