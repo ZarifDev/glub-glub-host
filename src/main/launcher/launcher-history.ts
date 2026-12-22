@@ -1,8 +1,9 @@
 import { stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import type { MinecraftLauncher } from '../../shared/contract'
-import { findCurseForgeInstances } from '../mods/curseforge-instance'
-import { findInstancesFolder } from '../mods/prism-instance'
+import { CURSEFORGE_DATA_FOLDER, CURSEFORGE_PROFILE_FILE, findCurseForgeInstances } from '../mods/curseforge-instance'
+import { findInstancesFolder, PRISM_DATA_FOLDER } from '../mods/prism-instance'
+import { folderKey } from '../storage/folder-key'
 import { isMissingFileError, readFileIfExists, readJsonIfExists } from '../storage/stored-file'
 import { GAME_LOG, INSTANCE_GAME_FOLDERS, listFolders, MINECRAFT_FOLDER } from './game-folders'
 import { readLauncherProfiles } from './official-profiles'
@@ -45,7 +46,7 @@ async function latestPrismPlay(instances: string[]): Promise<number> {
 async function latestCurseForgePlay(instances: string[]): Promise<number> {
   const history = await Promise.all(instances.map(async (instance) => {
     const [profile, log] = await Promise.all([
-      readJsonIfExists<{ lastPlayed?: unknown }>(join(instance, 'minecraftinstance.json')).catch((error: unknown) => {
+      readJsonIfExists<{ lastPlayed?: unknown }>(join(instance, CURSEFORGE_PROFILE_FILE)).catch((error: unknown) => {
         console.warn('Histórico do CurseForge não lido', instance, error)
         return undefined
       }),
@@ -64,8 +65,6 @@ async function latestOfficialPlay(appData: string, otherGameDirs: Set<string>): 
   return Math.max(WITHOUT_PLAY_HISTORY, ...profiles.map(({ lastUsed }) => playedDate(lastUsed)), ...logs)
 }
 
-const folderKey = (dir: string) => resolve(dir).toLowerCase()
-
 async function listInstances(findRoot: Promise<string | undefined>): Promise<string[]> {
   try {
     const root = await findRoot
@@ -77,10 +76,10 @@ async function listInstances(findRoot: Promise<string | undefined>): Promise<str
 }
 
 export async function readLauncherHistory(appData: string): Promise<Record<MinecraftLauncher, number>> {
-  const prismDir = join(appData, 'PrismLauncher')
+  const prismDir = join(appData, PRISM_DATA_FOLDER)
   const [prism, curseForge] = await Promise.all([
     listInstances(findInstancesFolder(prismDir).then((root) => root ?? join(prismDir, 'instances'))),
-    listInstances(findCurseForgeInstances(join(appData, 'CurseForge')))
+    listInstances(findCurseForgeInstances(join(appData, CURSEFORGE_DATA_FOLDER)))
   ])
   const otherGameDirs = new Set([
     ...prism.flatMap((instance) => INSTANCE_GAME_FOLDERS.map((folder) => join(instance, folder))),

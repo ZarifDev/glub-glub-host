@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ServerOptions } from '../../../shared/contract'
 import { MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
+import { folderKey } from '../../storage/folder-key'
 import { untilAborted } from '../../storage/until-aborted'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
@@ -10,7 +11,7 @@ import type { HostedServer } from '../minecraft/hosted-server'
 import { freeMemoryMb } from '../minecraft/memory-budget'
 import { chunkDistances, MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
-import { gameKey, type LanAgent, type LanGame, type StartLanAgent } from './lan-agent'
+import type { LanAgent, LanGame, StartLanAgent } from './lan-agent'
 import { GameLogTail } from './lan-log'
 import { bringWorldHome, bringWorldTo, BUSY_FOLDER_CODES, findLastPlayedGame, levelNameOf } from './lan-world-place'
 
@@ -181,7 +182,7 @@ export class LanWorld implements HostedServer {
     if (this.isEnded) return
     if (word === 'game') return this.lendLater()
     if (this.hostingGame && game !== this.hostingGame) return
-    if (game && this.holder && !game.folders.includes(gameKey(this.holder))) return
+    if (game && this.holder && !game.folders.includes(folderKey(this.holder))) return
     if (word === 'ticks' && this.hostingGame && this.receiveTicks) {
       const [skipped, ...nanos] = line.split('\t').slice(1).map(Number)
       if (Number.isSafeInteger(skipped) && skipped >= 0) this.receiveTicks(nanos, skipped)
@@ -216,7 +217,7 @@ export class LanWorld implements HostedServer {
   }
 
   private async deliver(event: ServerLogEvent, gameDir: string, game?: LanGame): Promise<void> {
-    if (this.isEnded || (this.holder && gameKey(gameDir) !== gameKey(this.holder))) return
+    if (this.isEnded || (this.holder && folderKey(gameDir) !== folderKey(this.holder))) return
     if (event.kind === 'tick-delay' && !this.hostingGame) return
     if (event.kind === 'ready') {
       // A second launcher can open a copy with the same level name.
@@ -247,7 +248,7 @@ export class LanWorld implements HostedServer {
   private async lendWorld(): Promise<void> {
     if (this.isEnded || this.isOpened || !this.agent || (await isWorldOpen(this.worldDir))) return
     const connected = this.agent.connectedGames()
-    const candidates = this.gameDirs.filter((dir) => this.readyDirs.has(dir.toLowerCase()) && connected.has(gameKey(dir)))
+    const candidates = this.gameDirs.filter((dir) => this.readyDirs.has(dir.toLowerCase()) && connected.has(folderKey(dir)))
     const arrived = candidates.filter((dir) => !this.agentGames.has(dir.toLowerCase()))
     const isHolderThere = candidates.some((dir) => dir.toLowerCase() === this.holder?.toLowerCase())
     const target = (await findLastPlayedGame(arrived)) ?? (isHolderThere ? this.holder : await findLastPlayedGame(candidates))
@@ -298,8 +299,8 @@ export class LanWorld implements HostedServer {
     if (!this.findOpenGames || Date.now() - this.lastGameLookup < NEW_GAME_LOOKUP_MS) return
     this.lastGameLookup = Date.now()
     const running = await this.findOpenGames([...(this.agent?.connectedGames() ?? [])])
-    const known = new Set([...this.readyDirs].map(gameKey))
-    const unknown = running.filter((dir) => !known.has(gameKey(dir)))
+    const known = new Set([...this.readyDirs].map(folderKey))
+    const unknown = running.filter((dir) => !known.has(folderKey(dir)))
     for (const dir of unknown) {
       if (this.isEnded) return
       if (!this.gameDirs.includes(dir)) this.gameDirs.push(dir)
@@ -332,7 +333,7 @@ export class LanWorld implements HostedServer {
     }
     const isOpen = await isWorldOpen(this.worldDir)
     for (const tail of this.tails) {
-      if (this.hostingGame && this.holder && gameKey(tail.gameDir) !== gameKey(this.holder)) continue
+      if (this.hostingGame && this.holder && folderKey(tail.gameDir) !== folderKey(this.holder)) continue
       for (const { event, gameDir } of await tail.read()) await this.deliver(event, gameDir)
     }
     if (this.isOpened && !isOpen) return this.end()

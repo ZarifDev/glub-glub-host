@@ -9,7 +9,8 @@ import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
 import * as worldLock from '../../world/world-lock'
 import { backupWorld } from '../../sync/world-backup'
 import { GameLogTail, parseGameLine } from './lan-log'
-import { gameKey, startLanAgent, type LanGame, type StartLanAgent } from './lan-agent'
+import { folderKey } from '../../storage/folder-key'
+import { startLanAgent, type LanGame, type StartLanAgent } from './lan-agent'
 import { LanWorld } from './lan-world'
 import { bringWorldHome, bringWorldTo, findLastPlayedGame, removeWorldLinks } from './lan-world-place'
 
@@ -34,7 +35,7 @@ const fakeAgent = (connected: () => string[] = () => []) => {
   const agent = { sent: [] as string[], say: (_line: string, _game?: LanGame) => {} }
   const start: StartLanAgent = async (_config, onLine) => {
     agent.say = onLine
-    return { send: (line) => agent.sent.push(line), attachOpenGames: async () => {}, connectedGames: () => new Set(connected().map(gameKey)), close: () => {} }
+    return { send: (line) => agent.sent.push(line), attachOpenGames: async () => {}, connectedGames: () => new Set(connected().map(folderKey)), close: () => {} }
   }
   return { agent, start }
 }
@@ -101,7 +102,7 @@ describe('the socket the games talk to', () => {
     agent.send('distances 7 4')
     await expect.poll(() => received.join('')).toBe('config\tAmigos\ndistances 7 4\n')
     game.write('game\tC:\\jogo\t\n')
-    await expect.poll(() => agent.connectedGames()).toEqual(new Set([gameKey('C:\\jogo')]))
+    await expect.poll(() => agent.connectedGames()).toEqual(new Set([folderKey('C:\\jogo')]))
     agent.close()
   })
 
@@ -286,16 +287,16 @@ describe('LanWorld', () => {
     const commands: string[] = []
     const unrelated = vi.fn()
     try {
-      agent.say('open', { folders: [gameKey(other)], send: unrelated })
+      agent.say('open', { folders: [folderKey(other)], send: unrelated })
       expect(world.diagnosticPid).toBeUndefined()
-      const hosting: LanGame = { pid: 123, folders: [gameKey(host)], send: (line) => commands.push(line) }
+      const hosting: LanGame = { pid: 123, folders: [folderKey(host)], send: (line) => commands.push(line) }
       agent.say('open', hosting)
       await expect.poll(() => commands).toEqual(['distances 20 12', 'prefetch-terrain 20'])
       expect(world.diagnosticPid).toBe(hosting.pid)
       const receive = vi.fn()
       const unsubscribe = world.observeTicks(60, receive)
       expect(commands.at(-1)).toBe('measure-ticks 60')
-      agent.say('ticks\t0\t1', { folders: [gameKey(other)], send: unrelated })
+      agent.say('ticks\t0\t1', { folders: [folderKey(other)], send: unrelated })
       agent.say('ticks\t2\t3000000', hosting)
       expect(receive).toHaveBeenCalledWith([3000000], 2)
       unsubscribe()
@@ -303,12 +304,12 @@ describe('LanWorld', () => {
       expect(receive).toHaveBeenCalledTimes(1)
       agent.say('load\t72\t170\ttrue\t7\t4', hosting)
       expect(world.isOverloaded).toBe(true)
-      agent.say('load\t25\t1\tfalse\t7\t4', { folders: [gameKey(other)], send: unrelated })
+      agent.say('load\t25\t1\tfalse\t7\t4', { folders: [folderKey(other)], send: unrelated })
       expect(world.isOverloaded).toBe(true)
       agent.say('load\t25\t1\tfalse\t7\t4', hosting)
       expect(world.isOverloaded).toBe(false)
-      agent.say('saved', { folders: [gameKey(other)], send: unrelated })
-      agent.say('failed', { folders: [gameKey(host)], send: unrelated })
+      agent.say('saved', { folders: [folderKey(other)], send: unrelated })
+      agent.say('failed', { folders: [folderKey(host)], send: unrelated })
       agent.say('saved', hosting)
       expect(events).toEqual(['ready'])
       expect(unrelated).not.toHaveBeenCalled()
@@ -365,7 +366,7 @@ describe('LanWorld', () => {
     await expect.poll(async () => readdir(join(later, 'saves')).catch(() => []), { timeout: 10_000 }).toEqual(['Amigos'])
     expect(await readdir(join(first, 'saves'))).toEqual([])
     // A launcher may not tell the game's folder: the app hears it from the agent.
-    expect(reached).toContain(gameKey(later))
+    expect(reached).toContain(folderKey(later))
     expect(onWorldListed).toHaveBeenCalledWith('Amigos')
     expect(world.isListed).toBe(true)
     await world.stop()

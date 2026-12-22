@@ -1,11 +1,15 @@
 import { faCircleCheck, faCircleXmark, faCloudArrowDown, faCloudArrowUp, faEarthAmericas, faFolder, faSpinner, faXmark } from '@fortawesome/free-solid-svg-icons'
-import type { SessionStatus, SyncStatus } from '../../../../shared/contract'
+import type { RecoveryAction, SessionStatus, SyncStatus } from '../../../../shared/contract'
 import { describeRemoteActivity } from '../../../../shared/session-phases'
 import { describeTransferProgress } from '../../format/format-bytes'
 import { formatTime } from '../../format/format-moment'
 import { describeSession } from './describe-session'
 import { describeLocalTransfer } from './local-transfer'
 import { resolveServerGlow, type ServerGlowState } from './server-glow-states'
+
+/** With the server stopped, trying again is what the buttons that open it already do. */
+export const offeredRecovery = ({ phase, recovery }: SessionStatus): RecoveryAction | undefined =>
+  phase === 'error' && recovery === 'retry' ? undefined : recovery
 
 export function describeServerHero(status: SessionStatus, sync: SyncStatus, actionError?: string, recovery = status.recovery) {
   const session = describeSession(status)

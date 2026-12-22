@@ -1,6 +1,6 @@
 import { app, Menu, screen, type BrowserWindow } from 'electron'
 import { dirname, join } from 'node:path'
-import type { Group, LocalProfile, SessionStatus, WorldRepo } from '../shared/contract'
+import type { Group, LocalProfile, WorldRepo } from '../shared/contract'
 import { IDLE_SESSION_STATUS, IDLE_JOIN_STATE, MS_PER_MINUTE } from '../shared/initial-states'
 import { describeHostedActivity } from '../shared/session-phases'
 import { IpcChannel } from '../shared/ipc-channels'
@@ -49,8 +49,8 @@ import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
 import { readLastServerMods } from './mods/server-mods-cache'
 import { GAME_FOLDERS_RECORD, isAnyGameRunning } from './mods/running-games'
-import { findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
-import { findCurseForgeGameDir, renameCurseForgeInstance } from './mods/curseforge-instance'
+import { PRISM_DATA_FOLDER, findPrismGameDir, renamePrismInstance } from './mods/prism-instance'
+import { CURSEFORGE_DATA_FOLDER, findCurseForgeGameDir, renameCurseForgeInstance } from './mods/curseforge-instance'
 import { rejectCrashingMods } from './mods/server-crash'
 import { pathExists } from './storage/stored-file'
 import { carryPlayerData } from './world/carry-player-data'
@@ -101,8 +101,8 @@ function startApp(): void {
   const worldLocation = new WorldLocation({ profiles, detectSavesDir: () => detectSavesDir(diskEnvironment(app.getPath('appData'))) })
 
   const lanAnnouncer = new LanAnnouncer(MINECRAFT_PORT, findRadminIp)
-  const prismDir = join(app.getPath('appData'), 'PrismLauncher')
-  const curseForgeDir = join(app.getPath('appData'), 'CurseForge')
+  const prismDir = join(app.getPath('appData'), PRISM_DATA_FOLDER)
+  const curseForgeDir = join(app.getPath('appData'), CURSEFORGE_DATA_FOLDER)
   const readSettings = async () => (await profiles.load()).settings
   let restoreServerList = async (): Promise<void> => {}
   const listGroupServer = keepServerListed(async (group, address) => {

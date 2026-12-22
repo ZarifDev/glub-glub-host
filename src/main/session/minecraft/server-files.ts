@@ -9,6 +9,9 @@ export const MINECRAFT_PORT = 25565
 const COMPRESSION_THRESHOLD = 'network-compression-threshold'
 const DEFAULT_COMPRESSION_BYTES = 256
 const MAX_JAVA_INTEGER = 2_147_483_647
+// The game ends a server stuck for this long, cutting its save short. Its usual minute is less than a busy hard disk
+// may take to read the map; a server that never comes back still ends by itself.
+const MAX_STUCK_MS = 5 * 60_000
 
 /**
  * The EULA was accepted in the UI; an empty server-ip listens on every interface, Radmin included.
@@ -19,7 +22,8 @@ const FORCED_PROPERTIES: Record<string, string> = {
   'server-ip': '',
   'broadcast-console-to-ops': 'false',
   // Map files are written off the game's thread, so saving does not freeze it.
-  'sync-chunk-writes': 'false'
+  'sync-chunk-writes': 'false',
+  'max-tick-time': String(MAX_STUCK_MS)
 }
 
 const propertyPattern = (key: string) => new RegExp('^[ \\t]*' + key + '(?:[ \\t]*[=:][ \\t]*|[ \\t]+|$)(.*)$', 'gm')

@@ -4,6 +4,8 @@ import type { ModPack, WorldRepo } from '../../shared/contract'
 import { moveFolder } from '../world/move-folder'
 import { pathExists, readFileIfExists, writeFileAtomic, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 
+/** Inside the PC's application data. */
+export const PRISM_DATA_FOLDER = 'PrismLauncher'
 const PRISM_SETTINGS_FILE = 'prismlauncher.cfg'
 const DEFAULT_INSTANCES_FOLDER = 'instances'
 const INSTANCE_SETTINGS_FILE = 'instance.cfg'

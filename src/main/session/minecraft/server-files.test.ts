@@ -30,7 +30,7 @@ describe('dedicated server performance', () => {
       await prepareServerFiles(dir, true, { ...DEFAULT_SERVER_OPTIONS, viewDistance: 10, simulationDistance: 6 })
       const properties = await readFile(path, 'utf8')
       expect(properties.split(/\r?\n/)).toEqual(expect.arrayContaining([
-        'view-distance=10', 'simulation-distance=6', 'sync-chunk-writes=false', `network-compression-threshold=${expected}`
+        'view-distance=10', 'simulation-distance=6', 'sync-chunk-writes=false', 'max-tick-time=300000', `network-compression-threshold=${expected}`
       ]))
       await prepareServerFiles(dir, true, undefined)
       const legacy = await readFile(path, 'utf8')

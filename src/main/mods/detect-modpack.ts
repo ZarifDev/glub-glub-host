@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathExists, readJsonIfExists } from '../storage/stored-file'
+import { CURSEFORGE_PROFILE_FILE } from './curseforge-instance'
 import { findCurseForgePack, type PackRelease } from './curseforge-pack'
 import { findGameFolder } from './game-folder'
 
@@ -31,7 +32,7 @@ export async function readInstalledModpack(pickedFolder: string): Promise<Instal
   const gameDir = await findGameFolder(pickedFolder)
   const manifest =
     (await readJsonIfExists<Manifest>(join(dirname(gameDir), 'flame', 'manifest.json'))) ??
-    (await readJsonIfExists<{ manifest?: Manifest }>(join(gameDir, 'minecraftinstance.json')))?.manifest
+    (await readJsonIfExists<{ manifest?: Manifest }>(join(gameDir, CURSEFORGE_PROFILE_FILE)))?.manifest
   if (!manifest?.name || !manifest.version) return undefined
   return { name: manifest.name, slug: slugOf(manifest.name), version: manifest.version }
 }

@@ -17,8 +17,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fa-spin,
-  .fa-spin-pulse {
+  .fa-spin {
     animation: none;
   }
 }

@@ -20,7 +20,7 @@ import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { ServerNotices } from '../../components/server-status/ServerNotices'
 import { ServerStatus } from '../../components/server-status/ServerStatus'
-import { describeServerHero } from '../../components/server-status/describe-server-hero'
+import { describeServerHero, offeredRecovery } from '../../components/server-status/describe-server-hero'
 import { describeLocalTransfer } from '../../components/server-status/local-transfer'
 import { resolveServerGlow, resolveServerGlowTuning } from '../../components/server-status/server-glow-states'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
@@ -143,7 +143,7 @@ function MainContent(props: MainScreenProps) {
   const heroCheck = status.phase === 'idle' && !isHostPending && !describeLocalTransfer(status, sync)
     ? missingChecks.find((check) => check.id === 'minecraft') ?? missingChecks[0]
     : undefined
-  const recovery = isHostPending ? undefined : status.recovery ?? heroCheck?.recovery
+  const recovery = isHostPending ? undefined : offeredRecovery(status) ?? heroCheck?.recovery
   const recover = (action: RecoveryAction) => recoveryAction.run(async () => {
     await performRecovery(action, heroCheck ? onRefreshChecks : () => play())
     if (action !== 'retry') onRefreshChecks()
@@ -153,11 +153,9 @@ function MainContent(props: MainScreenProps) {
   )
   const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage
   const heroMessage = recoveryAction.errorMessage ?? (heroCheck ? describeCheckProblem(heroCheck) : recovery ? status.message : actionError)
+  const demoRecovery = demo && offeredRecovery(demo.snapshot.status)
   const heroRecovery = demo
-    ? demo.snapshot.status.recovery && {
-      action: demo.snapshot.status.recovery,
-      onClick: () => demo.snapshot.status.recovery === 'retry' ? demo.play('server') : demo.choose('idle')
-    }
+    ? demoRecovery && { action: demoRecovery, onClick: () => demo.choose('idle') }
     : recovery && { action: recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(recovery) }
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
   const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
@@ -197,7 +195,7 @@ function MainContent(props: MainScreenProps) {
     case 'mods':
       return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} onBack={goHome} />
     case 'world':
-      return <WorldScreen group={group} groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} onOpenBackups={() => setView('backups')} onBack={goHome} />
+      return <WorldScreen group={group} canEdit={isManager} isSessionActive={isRemovalBlocked} onOpenBackups={() => setView('backups')} onBack={goHome} />
     case 'backups':
       return <BackupsScreen group={group} onBack={() => setView('world')} />
     case 'members':

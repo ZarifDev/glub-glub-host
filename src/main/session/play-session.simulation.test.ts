@@ -7,14 +7,13 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Script } from 'node:vm'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostingMode, SessionStatus } from '../../shared/contract'
 import { gitBlobSha } from '../github/git-blob-sha'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import { offlineUuid } from '../world/carry-player-data'
-import { gameKey } from './lan/lan-agent'
+import { folderKey } from '../storage/folder-key'
 import { PlaySession } from './play-session'
 
 const HOST_ADDRESS = '26.0.0.1'
@@ -73,7 +72,6 @@ vi.mock('./minecraft/minecraft-server', () => ({
     readonly worldDir: string
     readonly exited: Promise<void>
     private done!: () => void
-    private readonly players = new Set<string>()
 
     constructor(
       launch: { worldDir: string },
@@ -332,7 +330,7 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
     readGameDirs: () => [gameDir],
     startLanAgent: async (_config, onLine) => {
       pc.agent = { say: onLine }
-      return { send: (line) => pc.agent?.obey?.(line), attachOpenGames: async () => undefined, connectedGames: () => new Set([gameKey(gameDir)]), close: () => undefined }
+      return { send: (line) => pc.agent?.obey?.(line), attachOpenGames: async () => undefined, connectedGames: () => new Set([folderKey(gameDir)]), close: () => undefined }
     },
     ensureRuntime: async (_settings, _dir, _onProgress, signal) => {
       if (world.isRuntimeStuck) await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
@@ -409,7 +407,6 @@ async function hostServer(pc: Pc): Promise<FakeServerHandle> {
 async function hostLan(pc: Pc) {
   await pc.play('lan')
   await pc.until('starting')
-  if (!pc.agent) console.log('DBG', pc.status())
   const game = startGame(pc)
   await pc.until('hosting')
   return game

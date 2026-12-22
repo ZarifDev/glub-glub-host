@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detachPlayer, forgetSingleplayerOwner, readLevelName } from './level-player-tag'
+import { detachPlayer, forgetSingleplayerOwner } from './level-player-tag'
 
 const name = (text: string): Buffer => {
   const bytes = Buffer.from(text)

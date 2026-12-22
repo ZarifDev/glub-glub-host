@@ -10,7 +10,6 @@ const VIEW_BOX = `0 0 ${ICON_VIEWBOX_SIZE} ${ICON_VIEWBOX_SIZE}`
 
 interface MorphIconProps {
   icon?: IconDefinition
-  cutout?: IconDefinition
   outline?: string
   className?: string
   isSpinning?: boolean
@@ -25,8 +24,8 @@ function durationMs(styles: CSSStyleDeclaration, token: string) {
 
 type IconTarget = { path: string; isSpinning: boolean }
 
-export function MorphIcon({ icon, cutout, outline, className, isSpinning = false, onSettle }: MorphIconProps) {
-  const targetPath = useMemo(() => outline ?? (icon ? getIconPath(icon, cutout) : COLLAPSED_ICON_PATH), [icon, cutout, outline])
+export function MorphIcon({ icon, outline, className, isSpinning = false, onSettle }: MorphIconProps) {
+  const targetPath = useMemo(() => outline ?? (icon ? getIconPath(icon) : COLLAPSED_ICON_PATH), [icon, outline])
   const initialPath = useRef(targetPath)
   const svgRef = useRef<SVGSVGElement>(null)
   const pathRef = useRef<SVGPathElement>(null)

@@ -7,13 +7,15 @@ import { pathExists, readJsonIfExists, writeFileAtomic, writeJsonAtomic } from '
 import { moveFolder } from '../world/move-folder'
 import { prismInstanceId } from './prism-instance'
 
+/** Inside the PC's application data. */
+export const CURSEFORGE_DATA_FOLDER = 'CurseForge'
 // CurseForge's own files. None is documented, so whatever cannot be read leaves CurseForge alone.
 const STORAGE_FILE = 'storage.json'
 const MINECRAFT_SETTINGS_KEY = 'minecraft-settings'
 const INSTANCES_FOLDER = 'Instances'
 // The launcher's own folder, beside the profiles: versions and libraries of every one of them.
 const LAUNCHER_FOLDER = 'Install'
-const INSTANCE_FILE = 'minecraftinstance.json'
+export const CURSEFORGE_PROFILE_FILE = 'minecraftinstance.json'
 const CLIENT_FILE = '.curseclient'
 // CurseForge's copy of every profile, which it launches from without reading the profile's own file again.
 const KNOWN_INSTANCES_FILE = join('agent', 'GameInstances', 'MinecraftGameInstance.json')
@@ -89,7 +91,7 @@ export async function findCurseForgeInstances(curseForgeDir: string): Promise<st
 async function freeName(instances: string, folder: string, name: string): Promise<string> {
   for (const other of await readdir(instances)) {
     if (other === folder) continue
-    const taken = (await readForeignJson<SavedInstance>(join(instances, other, INSTANCE_FILE)))?.name
+    const taken = (await readForeignJson<SavedInstance>(join(instances, other, CURSEFORGE_PROFILE_FILE)))?.name
     if (taken?.toLowerCase() === name.toLowerCase()) return `${name} (Glub Glub)`
   }
   return name
@@ -99,7 +101,7 @@ async function freeName(instances: string, folder: string, name: string): Promis
 async function hasOwnProfile(instances: string, { packCopies, minecraftVersion, pack }: CurseForgeInstance): Promise<boolean> {
   const here = resolve(instances).toLowerCase()
   for (const dir of packCopies.filter((copy) => resolve(dirname(copy)).toLowerCase() === here)) {
-    const theirs = await readForeignJson<SavedInstance>(join(dir, INSTANCE_FILE))
+    const theirs = await readForeignJson<SavedInstance>(join(dir, CURSEFORGE_PROFILE_FILE))
     if (theirs?.gameVersion !== minecraftVersion) continue
     if (isSameLoader(theirs.baseModLoader?.name, `${pack.loader}-${pack.loaderVersion}`, minecraftVersion)) return true
   }
@@ -109,7 +111,7 @@ async function hasOwnProfile(instances: string, { packCopies, minecraftVersion, 
 export async function findCurseForgeGameDir(curseForgeDir: string, repo: WorldRepo): Promise<string | undefined> {
   const instances = await findCurseForgeInstances(curseForgeDir)
   const folder = instances && join(instances, prismInstanceId(repo))
-  return folder && (await pathExists(join(folder, INSTANCE_FILE))) ? folder : undefined
+  return folder && (await pathExists(join(folder, CURSEFORGE_PROFILE_FILE))) ? folder : undefined
 }
 
 export async function renameCurseForgeInstance(curseForgeDir: string, from: WorldRepo, to: WorldRepo): Promise<void> {
@@ -119,7 +121,7 @@ export async function renameCurseForgeInstance(curseForgeDir: string, from: Worl
   const target = join(instances, prismInstanceId(to))
   if (!(await pathExists(source))) return
   if (source !== target) await moveFolder(source, target)
-  const path = join(target, INSTANCE_FILE)
+  const path = join(target, CURSEFORGE_PROFILE_FILE)
   const saved = await readForeignJson<SavedInstance>(path)
   if (saved) await writeJsonAtomic(path, { ...saved, name: await freeName(instances, prismInstanceId(to), to.name), installPath: target + sep })
 }
@@ -166,7 +168,7 @@ async function repairKnownInstance(curseForgeDir: string, folder: string, loader
 /** A block CurseForge itself wrote for the same loader is the surest one there is. */
 async function findLoaderBlock(instances: string, name: string, minecraftVersion: string): Promise<LoaderBlock | undefined> {
   for (const folder of await readdir(instances)) {
-    const block = (await readForeignJson<SavedInstance>(join(instances, folder, INSTANCE_FILE)))?.baseModLoader
+    const block = (await readForeignJson<SavedInstance>(join(instances, folder, CURSEFORGE_PROFILE_FILE)))?.baseModLoader
     if (block?.minecraftVersion === minecraftVersion && isSameLoader(block.name, name, minecraftVersion)) return block
   }
   return undefined
@@ -252,7 +254,7 @@ export async function saveCurseForgeInstance(curseForgeDir: string, instance: Cu
   if (!instances || !(await pathExists(instances))) return undefined
   const { id, minecraftVersion, pack } = instance
   const folder = join(instances, id)
-  const path = join(folder, INSTANCE_FILE)
+  const path = join(folder, CURSEFORGE_PROFILE_FILE)
   const saved = await readForeignJson<SavedInstance>(path)
   // One CurseForge wrote and we cannot read stays as it is.
   if (!saved && (await pathExists(path))) return folder

@@ -48,7 +48,7 @@ async function openExternal(url: string): Promise<void> {
 }
 
 /** Until the first pull the world folder does not exist; opening the saves folder avoids an empty fake world. */
-async function resolveGroupFolder(worldLocation: WorldLocation, group: WorldRepo, folder: 'world'): Promise<string> {
+async function resolveGroupFolder(worldLocation: WorldLocation, group: WorldRepo): Promise<string> {
   const worldDir = await worldLocation.resolveWorldDir(group)
   return (await pathExists(worldDir)) ? worldDir : dirname(worldDir)
 }
@@ -63,7 +63,7 @@ async function openGroupFolder(deps: Pick<IpcDeps, 'profiles' | 'worldLocation'>
   const group = findActiveGroup(await deps.profiles.load())
   if (!group) throw new Error(NO_GROUP_MESSAGE)
   if (folder === 'backups') return openFolder(backupsDirFor(group, (await deps.profiles.load()).settings))
-  await openFolder(await resolveGroupFolder(deps.worldLocation, group, folder))
+  await openFolder(await resolveGroupFolder(deps.worldLocation, group))
 }
 
 async function pickFolder(window: BrowserWindow | undefined): Promise<string | undefined> {

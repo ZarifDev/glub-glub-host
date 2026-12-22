@@ -2,15 +2,15 @@ import { spawn } from 'node:child_process'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { app, shell } from 'electron'
 import type { MinecraftLauncher } from '../../shared/contract'
-import { findCurseForgeInstances } from '../mods/curseforge-instance'
-import { findInstancesFolder } from '../mods/prism-instance'
+import { CURSEFORGE_DATA_FOLDER, CURSEFORGE_PROFILE_FILE, findCurseForgeInstances } from '../mods/curseforge-instance'
+import { findInstancesFolder, PRISM_DATA_FOLDER } from '../mods/prism-instance'
 import { listOpenGames } from '../mods/running-games'
 import { findLastPlayedGame } from '../session/lan/lan-world-place'
+import { folderKey } from '../storage/folder-key'
 import { readJsonIfExists } from '../storage/stored-file'
 import type { InstalledLauncher } from './windows-launchers'
 
 const CURSEFORGE_PROTOCOL = 'curseforge://'
-const CURSEFORGE_PROFILE_FILE = 'minecraftinstance.json'
 const PROFILE_ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i
 // A launcher takes this long to show the game it was asked for, and a second click must not start another.
 const STARTING_MS = 60_000
@@ -21,7 +21,6 @@ interface CurseForgeProfile {
 }
 
 const startedAt = new Map<string, number>()
-const folderKey = (dir: string): string => resolve(dir).toLowerCase()
 
 /** The folder's name inside `instances`, for a game that lives there. */
 function instanceNameOf(instances: string, gameDir: string): string | undefined {
@@ -33,8 +32,8 @@ function instanceNameOf(instances: string, gameDir: string): string | undefined 
 
 async function instancesOf(launcher: MinecraftLauncher): Promise<string | undefined> {
   const appData = app.getPath('appData')
-  if (launcher === 'prism') return findInstancesFolder(join(appData, 'PrismLauncher'))
-  if (launcher === 'curseforge') return findCurseForgeInstances(join(appData, 'CurseForge'))
+  if (launcher === 'prism') return findInstancesFolder(join(appData, PRISM_DATA_FOLDER))
+  if (launcher === 'curseforge') return findCurseForgeInstances(join(appData, CURSEFORGE_DATA_FOLDER))
   // The official launcher takes no request to start a profile.
   return undefined
 }

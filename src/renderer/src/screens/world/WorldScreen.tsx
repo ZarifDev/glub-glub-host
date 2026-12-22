@@ -10,18 +10,16 @@ import { ListGroup } from '../../components/list-group/ListGroup'
 import { ReplaceWorldRow } from '../../components/replace-world-row/ReplaceWorldRow'
 import { Screen } from '../../components/screen/Screen'
 import { useAsyncAction } from '../../hooks/use-async-action'
-import type { GroupInfoState } from '../../hooks/use-group-info'
 
 interface WorldScreenProps {
   group: Group
-  groupInfo: GroupInfoState
   canEdit: boolean
   isSessionActive: boolean
   onOpenBackups: () => void
   onBack: () => void
 }
 
-export function WorldScreen({ group, groupInfo, canEdit, isSessionActive, onOpenBackups, onBack }: WorldScreenProps) {
+export function WorldScreen({ group, canEdit, isSessionActive, onOpenBackups, onBack }: WorldScreenProps) {
   const { isBusy, errorMessage, run } = useAsyncAction()
   const isDisabled = isSessionActive || isBusy
   return (

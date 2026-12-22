@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionStatus } from '../../../../shared/contract'
-import { describeServerHero } from './describe-server-hero'
+import { describeServerHero, offeredRecovery } from './describe-server-hero'
 
 const idle: SessionStatus = { phase: 'idle', players: [], loginsInGame: [] }
 
 describe('describeServerHero', () => {
+  it('offers no second button to open a stopped server, but keeps the one that sends a stuck world', () => {
+    expect(offeredRecovery({ ...idle, phase: 'error', recovery: 'retry' })).toBeUndefined()
+    expect(offeredRecovery({ ...idle, phase: 'error', recovery: 'choose-minecraft-folder' })).toBe('choose-minecraft-folder')
+    expect(offeredRecovery({ ...idle, phase: 'saving', recovery: 'retry' })).toBe('retry')
+  })
+
   it('keeps error and lookup status feedback when their gradients are enabled', () => {
     expect(describeServerHero(idle, { phase: 'retrying' }, 'Pasta do Minecraft não encontrada')).toMatchObject({
       appearance: 'stopping', isStopped: false, tone: 'danger', feedback: 'Pasta do Minecraft não encontrada'

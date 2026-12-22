@@ -2,11 +2,12 @@ import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { createServer, type AddressInfo, type Socket } from 'node:net'
-import { dirname, join, resolve as resolvePath } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { listOpenGames } from '../../mods/running-games'
+import { folderKey } from '../../storage/folder-key'
 import { pathExists } from '../../storage/stored-file'
 
 const execFileAsync = promisify(execFile)
@@ -28,12 +29,10 @@ export interface LanAgent {
   send(line: string, folder?: string): void
   /** Loads the agent into the games opened since the last call. */
   attachOpenGames(): Promise<void>
-  /** The folders of the games the agent is in now, as compared by `gameKey`. */
+  /** The folders of the games the agent is in now, as compared by `folderKey`. */
   connectedGames(): Set<string>
   close(): void
 }
-
-export const gameKey = (dir: string): string => resolvePath(dir).toLowerCase()
 
 /** What Java said when it could not attach, without the command, which carries the token. */
 function attachFailure(error: unknown): string {
@@ -91,7 +90,7 @@ export const startLanAgent =
           const game = games.get(socket)
           if (game) {
             const [word, ...found] = line.split('\t')
-            if (word === 'game') game.folders.push(...found.filter(Boolean).map(gameKey))
+            if (word === 'game') game.folders.push(...found.filter(Boolean).map(folderKey))
             return onLine(line, game)
           }
           const pid = pendingGames.get(line)
@@ -154,7 +153,7 @@ export const startLanAgent =
 
     return {
       send: (line, folder) => games.forEach((game) => {
-        if (!folder || game.folders.includes(gameKey(folder))) game.send(line)
+        if (!folder || game.folders.includes(folderKey(folder))) game.send(line)
       }),
       connectedGames,
       // One round at a time: listing the games takes longer than the interval it is asked at.
