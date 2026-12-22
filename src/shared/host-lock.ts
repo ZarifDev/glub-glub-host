@@ -12,6 +12,20 @@ export const NO_SERVER_ADDRESS = ''
  */
 export const isUploadLock = (lock: HostLock): boolean => lock.radminIp === NO_SERVER_ADDRESS
 
+// Versions that do not know the group moved read these as a host who never lets go, so none of them writes there again.
+const MOVED_LOGIN = 'grupo mudou'
+const MOVED_PLAYER_NAME = 'Atualize o app'
+const NEVER_STALE = '9999-12-31T23:59:59.000Z'
+
+export const movedLock = (movedTo: string): HostLock => ({
+  login: MOVED_LOGIN,
+  playerName: MOVED_PLAYER_NAME,
+  radminIp: NO_SERVER_ADDRESS,
+  heartbeatAt: NEVER_STALE,
+  hasUnsentWorld: true,
+  movedTo
+})
+
 export function isRecentHostStart(lock: HostLock, now = Date.now()): boolean {
   if (!lock.startedAt) return false
   const elapsed = now - Date.parse(lock.startedAt)

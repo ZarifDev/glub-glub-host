@@ -52,7 +52,7 @@ export async function publishPlayerProfile(storage: GroupStorage, login: string,
   const location = locationOf(login)
   const current = await storage.readFile(location)
   const saved = current && parsePlayerProfile(current.content.toString('utf8'))
-  const past = saved ? [saved.nick, ...(saved.previousNicks ?? [])] : []
+  const past = saved ? [saved.nick, ...(saved.previousNicks ?? [])] : (profile.previousNicks ?? [])
   const previousNicks = [...new Set(past)].filter((nick) => nick !== profile.nick).slice(0, MAX_PREVIOUS_NICKS)
   const content = Buffer.from(JSON.stringify({ ...profile, previousNicks: previousNicks.length > 0 ? previousNicks : undefined }))
   if (current?.content.equals(content)) return

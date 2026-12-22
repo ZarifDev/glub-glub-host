@@ -35,6 +35,8 @@ const api: GlubGlubHostApi = {
   listWorldRepos: (kind) => invoke(IpcChannel.listWorldRepos, kind),
   listMinecraftVersions: () => invoke(IpcChannel.listMinecraftVersions),
   createGroup: (request) => invoke(IpcChannel.createGroup, request),
+  moveGroup: (repo, storage) => invoke(IpcChannel.moveGroup, repo, storage),
+  cancelGroupMove: () => invoke(IpcChannel.cancelGroupMove),
   requestJoin: (repo) => invoke(IpcChannel.requestJoin, repo),
   requestJoinWithCode: (inviteCode) => invoke(IpcChannel.requestJoinWithCode, inviteCode),
   cancelJoin: () => invoke(IpcChannel.cancelJoin),
@@ -118,6 +120,7 @@ const api: GlubGlubHostApi = {
   cancelModUpload: (id) => invoke(IpcChannel.cancelModUpload, id),
   onModUpload: subscribeState(IpcChannel.modUpload),
   onModsProgress: subscribeState(IpcChannel.modsProgress),
+  onGroupMoveProgress: subscribeState(IpcChannel.groupMoveProgress),
   onWindowState: subscribeState(IpcChannel.windowState),
   onWindowHidden: subscribeEvent(IpcChannel.windowHidden)
 }

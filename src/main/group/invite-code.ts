@@ -13,7 +13,9 @@ const INVALID_MESSAGE = 'Código de convite inválido'
 const missingFieldMessage = (label: string): string => `Convite sem ${label}`
 
 /** What each PC decides or reads on its own never travels in an invite. */
-type InvitedGroup = Omit<Group, 'worldFolder' | 'hasMods' | 'modsSource' | 'operators' | 'driveFolderId'>
+type InvitedGroup = Pick<Group, 'owner' | 'name' | 'radminNetwork' | 'radminPassword'>
+// Both become folders on this PC, so neither may point anywhere else.
+const UNSAFE_FOLDER_NAME = /[\\/:*?"<>|\x00-\x1f]|^\.+$/
 
 const FIELD_LABELS: Record<keyof InvitedGroup, string> = {
   owner: 'dono do repositório',
@@ -64,6 +66,7 @@ function readGroup(payload: Record<string, unknown>): InvitedGroup {
     if (isMissing) throw new Error(missingFieldMessage(FIELD_LABELS[field]))
     group[field] = value.trim()
   }
+  if (UNSAFE_FOLDER_NAME.test(group.owner) || UNSAFE_FOLDER_NAME.test(group.name)) throw new Error(INVALID_MESSAGE)
   return group
 }
 

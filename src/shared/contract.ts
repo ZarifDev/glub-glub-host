@@ -31,6 +31,14 @@ export interface Group extends StoredRepo {
   operators?: string[]
   /** Owner's PC only: the modpack folder the published mods come from, kept in step with it. */
   modsSource?: ModsSource
+  /** Owner's PC only: a copy to another place that did not finish, taken up again on the next try. */
+  moveTarget?: StoredRepo
+  /** Where the group was kept before, oldest first. */
+  movedFrom?: StoredRepo[]
+  /** The group moved to where this account was not let in yet. */
+  awaitsAccess?: boolean
+  /** Shared in the place the group left, so what was played under an earlier nick is still found. */
+  previousNicks?: string[]
 }
 
 export type ModLoader = 'forge' | 'fabric'
@@ -142,6 +150,8 @@ export interface HostLock {
   hasUnsentWorld: boolean
   /** Missing on locks written by older versions. */
   startedAt?: string
+  /** Invite code of where the group is kept now; this place is closed for good. */
+  movedTo?: string
 }
 
 export interface StorageAccount {
@@ -408,6 +418,9 @@ export interface GlubGlubHostApi {
   listWorldRepos(kind: StorageKind): Promise<WorldRepo[]>
   listMinecraftVersions(): Promise<string[]>
   createGroup(request: CreateGroupRequest): Promise<string>
+  /** Copies the group to the other storage and moves everyone there; the old one keeps what it had. */
+  moveGroup(repo: WorldRepo, storage: StorageKind): Promise<void>
+  cancelGroupMove(): Promise<void>
   requestJoin(repo: StoredRepo): Promise<void>
   requestJoinWithCode(inviteCode: string): Promise<void>
   readInviteCode(): Promise<string>
@@ -501,6 +514,8 @@ export interface GlubGlubHostApi {
   cancelModUpload(id: string): Promise<void>
   onModUpload(listener: (id: string | undefined) => void): () => void
   onModsProgress(listener: (progress: TransferProgress | undefined) => void): () => void
+  /** Undefined while the group is not being moved. */
+  onGroupMoveProgress(listener: (progress: TransferProgress | undefined) => void): () => void
   onWindowState(listener: (state: WindowState) => void): () => void
   /** The window was closed while the app stays in the tray. */
   onWindowHidden(listener: () => void): () => void

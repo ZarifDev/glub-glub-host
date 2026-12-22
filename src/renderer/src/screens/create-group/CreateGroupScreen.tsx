@@ -9,6 +9,7 @@ import { ListGroup } from '../../components/list-group/ListGroup'
 import { ActionRow } from '../../components/action-row/ActionRow'
 import { Screen } from '../../components/screen/Screen'
 import { SelectRow } from '../../components/select-row/SelectRow'
+import { STORAGE_OPTIONS } from '../../components/storage-select/storage-options'
 import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
 import { TransferSlot } from '../../components/transfer-bar/TransferSlot'
 import { useAsyncAction } from '../../hooks/use-async-action'
@@ -20,10 +21,6 @@ import { generateNetworkSuffix, generateRadminPassword } from './generate-radmin
 
 const NEW_REPO_VALUE = ''
 
-const STORAGE_OPTIONS: { value: StorageKind; label: string }[] = [
-  { value: 'github', label: 'GitHub' },
-  { value: 'google-drive', label: 'Google Drive' }
-]
 
 interface CreateGroupScreenProps {
   initialStorage: StorageKind

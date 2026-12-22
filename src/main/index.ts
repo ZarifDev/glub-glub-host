@@ -175,6 +175,7 @@ function startApp(): void {
           lanAnnouncer.show(status.phase === 'hosting' ? group.name : undefined)
           restoreServerList = () => listGroupServer(group, IDLE_SESSION_STATUS)
           listGroupServer(group, status).catch((error: unknown) => console.warn('Servidor não adicionado ao Multijogador', error))
+          if (status.host?.movedTo) groups.refreshGroupSettings().catch((error: unknown) => console.warn('Novo lugar do grupo não seguido', error))
         },
         loginAtAddress: (address) => beacon.loginAtAddress(group, address),
         readLoginsInGame: () => beacon.loginsInGame(group),
@@ -218,6 +219,7 @@ function startApp(): void {
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
     publishModUpload: (id) => events.send(IpcChannel.modUpload, id),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
+    publishMoveProgress: (progress) => events.send(IpcChannel.groupMoveProgress, progress),
     publishGroupInfoChanged: (repo) => events.send(IpcChannel.groupInfoChanged, repo, repo),
     pendingModsPathOf: (repo) => syncPathsFor(getServerDir(repo)).pendingMods,
     readLastServerMods: (repo) => readLastServerMods(getServerDir(repo)),
@@ -228,6 +230,11 @@ function startApp(): void {
     resetSyncState: (repo) => resetSyncState(getServerDir(repo)),
     hasUnsentWorld: (repo) => hasUnsentWorld(getServerDir(repo)),
     backupsDirsOf: async (repo) => [...new Set([backupsDirFor(repo, await readSettings()), defaultBackupsDir(repo)])],
+    pauseSession: async () => {
+      await sessions.shutdown()
+      sessions.detach()
+    },
+    resumeSession: async () => applyProfile(await profiles.load()),
     radmin: radminNetworks,
     moveLocalGroup: async (from, to) => {
       sessions.detach()
@@ -254,12 +261,14 @@ function startApp(): void {
     publish: (state) => events.send(IpcChannel.updateState, state),
     // Restarting would also cut a game that reaches its host through the app.
     isHosting: () => sessions.isActive || sessions.isCarryingGame,
-    isAppBusy: () => isAnsweringScreen() || groups.isJoining || groups.isPublishingMods,
+    isAppBusy: () => isAnsweringScreen() || isChangingGroup(),
     isWindowOnScreen: () => Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized()),
     isGameRunning: isAnyGameRunning,
     beforeRestart: () => restoreServerList(),
     autoInstallMarkPath: getAutoInstallMarkPath()
   })
+
+  const isChangingGroup = (): boolean => groups.isJoining || groups.isPublishingMods || groups.isMoving
 
   async function applyProfile(profile: LocalProfile): Promise<void> {
     isBackgroundSyncOn = profile.settings.isAutoSyncEnabled
@@ -274,7 +283,9 @@ function startApp(): void {
     const credentials = group && (await accounts.loadCredentialsFor(group))
     if (profile !== await profiles.load()) return
     groups.applyProfile(profile, credentials)
-    sessions.attach(membershipOf(profile, credentials))
+    // A session would take the group's lock while the move holds it, both being this account's.
+    const isClosed = groups.isMoving || group?.awaitsAccess
+    sessions.attach(isClosed ? undefined : membershipOf(profile, credentials))
     events.send(IpcChannel.profile, profile)
   }
 
@@ -315,10 +326,11 @@ function startApp(): void {
     guardClose(window, {
       isHosting: () => sessions.isHostingLocally,
       // A friend's game may be coming through the app, so closing the window only hides it then too.
-      isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame,
+      isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame || groups.isMoving,
       keepsRunningInBackground: () => isBackgroundSyncOn,
       stop: async () => {
         await restoreServerList().catch((error: unknown) => console.warn('Lista do Multijogador não restaurada', error))
+        await groups.cancelGroupMove()
         await sessions.shutdown()
       },
       // Not through `events`, which would replay it on a reload.
@@ -357,7 +369,7 @@ function startApp(): void {
   let isCleaning = false
   let cleanedAt = 0
   const isBusyForCleanup = (): boolean =>
-    sessions.isActive || sessions.isCarryingGame || sessions.isJoinedThroughApp || groups.isJoining || groups.isPublishingMods || isAnsweringScreen()
+    sessions.isActive || sessions.isCarryingGame || sessions.isJoinedThroughApp || isChangingGroup() || isAnsweringScreen()
 
   /** What the app made and no longer needs goes, in the background and only while nothing is going on. */
   async function cleanWhenIdle(): Promise<void> {

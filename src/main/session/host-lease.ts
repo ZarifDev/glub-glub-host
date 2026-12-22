@@ -1,6 +1,6 @@
 import type { HostLock } from '../../shared/contract'
 import { RecoverableError } from '../../shared/describe-error'
-import { isUploadLock } from '../../shared/host-lock'
+import { isUploadLock, movedLock } from '../../shared/host-lock'
 import type { GroupStorage } from '../group-storage/group-storage'
 import { LOCK_BRANCH, LOCK_FILE } from '../group/repo-layout'
 import { SerialQueue } from '../storage/serial-queue'
@@ -20,7 +20,9 @@ const CLAIM_ATTEMPTS = 2
 const LOCK_LOCATION = { path: LOCK_FILE, branch: LOCK_BRANCH }
 const CLAIM_RACE_MESSAGE = 'Outro jogador está abrindo o servidor'
 const RELEASE_MESSAGE = 'Servidor livre'
+const MOVED_MESSAGE = 'Grupo mudou de lugar'
 const CLOSE_NOT_SENT_MESSAGE = 'Pedido não enviado'
+const LOST_LOCK_MESSAGE = 'O grupo foi usado em outro PC'
 const HOST_ACTIVE_MESSAGE = 'Alguém está jogando nesse mundo'
 
 /** `lock` is undefined when host.json exists but is unreadable; its sha still allows replacing it. */
@@ -69,6 +71,13 @@ export async function isHostActive(storage: GroupStorage, signal?: AbortSignal):
 
 export async function assertNoActiveHost(storage: GroupStorage): Promise<void> {
   if (await isHostActive(storage)) throw new Error(HOST_ACTIVE_MESSAGE)
+}
+
+/** Only for a place already closed: points it at where the group is now. */
+export async function redirectMoved(storage: GroupStorage, movedTo: string): Promise<void> {
+  const current = await readLock(storage)
+  if (!current?.lock?.movedTo) return
+  await storage.writeFile({ ...LOCK_LOCATION, content: encodeLock(movedLock(movedTo)), sha: current.sha, message: MOVED_MESSAGE })
 }
 
 export interface HostLeaseDeps {
@@ -216,6 +225,24 @@ export class HostLease {
           await this.adoptCurrentIfOwn()
         }
       }
+    })
+  }
+
+  /**
+   * Swaps this lock for one that never ends and says where the group went. A single write, so the group is always in
+   * exactly one place. `startedAt` tells this claim from one made by the same account on another PC.
+   */
+  retire(movedTo: string, startedAt: string): Promise<void> {
+    this.stopHeartbeat()
+    return this.queue.run(async () => {
+      for (let attempt = 1; attempt <= LOCK_WRITE_ATTEMPTS && this.held?.lock.startedAt === startedAt; attempt++) {
+        if (await this.writeLock(movedLock(movedTo), this.held.sha)) {
+          this.held = undefined
+          return
+        }
+        await this.adoptCurrentIfOwn()
+      }
+      throw new Error(LOST_LOCK_MESSAGE)
     })
   }
 

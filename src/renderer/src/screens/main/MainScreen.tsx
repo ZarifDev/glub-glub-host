@@ -2,9 +2,11 @@ import { faTrashCan } from '@fortawesome/free-solid-svg-icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CheckItem, StorageAccount, Group, HostLock, HostingMode, JoinRequest, LocalProfile, RecoveryAction, StorageKind, UpdateState } from '../../../../shared/contract'
 import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
+import { isDriveOffered } from '../../../../shared/google-oauth-app'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { BackupLimitSelect } from '../../components/backup-limit-select/BackupLimitSelect'
+import { Button } from '../../components/button/Button'
 import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { GroupTitle } from '../../components/group-title/GroupTitle'
@@ -23,12 +25,15 @@ import { ServerStatus } from '../../components/server-status/ServerStatus'
 import { describeServerHero, offeredRecovery } from '../../components/server-status/describe-server-hero'
 import { describeLocalTransfer } from '../../components/server-status/local-transfer'
 import { resolveServerGlow, resolveServerGlowTuning } from '../../components/server-status/server-glow-states'
+import { StorageSelect } from '../../components/storage-select/StorageSelect'
 import { SyncSelect } from '../../components/sync-select/SyncSelect'
+import { TransferBar } from '../../components/transfer-bar/TransferBar'
 import { VersionSelect } from '../../components/version-select/VersionSelect'
 import { useChunkDiagnosis } from '../../hooks/use-chunk-diagnosis'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useGroupInfo } from '../../hooks/use-group-info'
 import { useSessionStatus } from '../../hooks/use-session-status'
+import { useSubscription } from '../../hooks/use-subscription'
 import { useSyncStatus } from '../../hooks/use-sync-status'
 import { BackupsScreen } from '../backups/BackupsScreen'
 import { MembersScreen } from '../members/MembersScreen'
@@ -112,7 +117,9 @@ function MainContent(props: MainScreenProps) {
   const isManager = canManage(group, account.login)
   const isSessionActive = isActivePhase(status.phase)
   const isHostPending = isHostStatusPending(status)
-  const isRemovalBlocked = isBusy || isSessionActive || status.phase === 'remote-host' ||
+  const moveProgress = useSubscription(hostApi.onGroupMoveProgress, undefined)
+  const isMoving = moveProgress !== undefined
+  const isRemovalBlocked = isBusy || isMoving || isSessionActive || status.phase === 'remote-host' ||
     (isHostPending && status.lastKnownAvailability !== 'closed')
   const canPreview = import.meta.env.DEV && Boolean(props.isDevMode) && view === 'home' && !isBusy && canPreviewSession(status, sync)
   const demo = usePreview(profile.playerName, canPreview)
@@ -123,6 +130,7 @@ function MainContent(props: MainScreenProps) {
   const glowTuning = glowAppearance && demoState ? resolveServerGlowTuning(demoState, glowProfiles, stateProfiles) : undefined
   const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
+  const moveCancel = useAsyncAction()
   const stopAction = useAsyncAction()
   const cancelAction = useAsyncAction()
   // Each of these shows in the same place, so an old failure must not outlive the next try.
@@ -248,7 +256,7 @@ function MainContent(props: MainScreenProps) {
       <ServerActions
         status={snapshot?.status ?? status}
         sync={snapshot?.sync ?? sync}
-        isPlayBlocked={!demo && isRadminMissing}
+        isPlayBlocked={!demo && (isRadminMissing || isMoving)}
         isPlayBusy={!demo && isBusy}
         isStopBusy={!demo && stopAction.isBusy}
         isCancelBusy={!demo && cancelAction.isBusy}
@@ -282,8 +290,17 @@ function MainContent(props: MainScreenProps) {
             <VersionSelect groupInfo={groupInfo} versions={minecraftVersions} isEditable={isManager && !isRemovalBlocked && !isHostPending} />
             <BackupLimitSelect limit={settings.backupLimit} />
             <SyncSelect settings={settings} />
+            {(isDriveOffered || group.driveFolderId) && (
+              <StorageSelect group={group} profile={profile} isEditable={isOwner && !isRemovalBlocked && !isHostPending} onRequestLogin={props.onRequestLogin} onMoved={onProfileChanged} />
+            )}
           </ListGroup>
         </div>
+        {isMoving && (
+          <>
+            <TransferBar progress={moveProgress} />
+            <Button label="Cancelar mudança" variant="danger-secondary" isBusy={moveCancel.isBusy} onClick={() => void moveCancel.run(() => hostApi.cancelGroupMove())} />
+          </>
+        )}
         <details className="server-options">
           <summary>Desempenho</summary>
           <div className="server-options-content">

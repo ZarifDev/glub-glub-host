@@ -1,6 +1,6 @@
 import { rm, stat } from 'node:fs/promises'
 import type { LastUpload } from '../../shared/contract'
-import { assertHead, BranchMovedError, type FileChange, type GroupStorage, type SnapshotFiles, type StoredBlob } from '../group-storage/group-storage'
+import { assertHead, BranchMovedError, type FileChange, type GroupStorage, type StoredBlob } from '../group-storage/group-storage'
 import { WORLD_BRANCH, WORLD_FOLDER } from '../group/repo-layout'
 import { runConcurrently } from '../storage/run-concurrently'
 import { writeFileAtomic } from '../storage/stored-file'
@@ -8,11 +8,12 @@ import { moveSingleplayerPlayer } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
 import { isWorldOpen } from '../world/world-lock'
 import { bringWorldHome } from '../session/lan/lan-world-place'
+import { openBlobReader, type StoredVersion } from './blob-reader'
 import { saveConflictCopy } from './conflict-copy'
 import { HashCache } from './hash-cache'
 import type { LocalFiles } from './local-files'
 import { stageFiles } from './staging'
-import { totalSize, trackProgress, type SyncListener } from './transfer-progress'
+import { trackProgress, type SyncListener } from './transfer-progress'
 import { findPushCandidates, uploadChangedFiles, type UploadRequest } from './upload-files'
 import { isIgnoredPath, syncPathsFor, type SyncPaths } from './sync-paths'
 import { decideSync, type SyncFacts } from './sync-decision'
@@ -25,9 +26,6 @@ import { isWorldPath, listLayoutFiles, localPathOf, type WorldLayout } from './w
 const BYTES_PER_MEGABYTE = 1024 * 1024
 // GitHub refuses blobs above 100 MB.
 const MAX_FILE_MEGABYTES = 100
-// Below this the per-file requests cost less than building the archive; above the size cap the archive carries too much.
-const MIN_SNAPSHOT_FILES = 24
-const MAX_SNAPSHOT_BYTES = 300 * BYTES_PER_MEGABYTE
 const WORLD_MISSING_MESSAGE = 'Mundo não encontrado na pasta do Minecraft'
 const LEVEL_PATH = `${WORLD_FOLDER}/${LEVEL_FILE}`
 const FINAL_COMMIT_TITLE = 'Mundo salvo'
@@ -55,11 +53,6 @@ export class WorldMissingError extends Error {
 /** Retrying never helps: the remote moved on, or there is no local world to send. */
 export const isUnsendableWorld = (error: unknown): boolean => error instanceof BranchMovedError || error instanceof WorldMissingError
 
-interface RemoteWorld {
-  head?: string
-  blobs: Map<string, StoredBlob>
-}
-
 export type { SyncListener }
 
 export interface PushRequest extends UploadRequest {
@@ -73,16 +66,16 @@ function assertUploadable(files: LocalFiles): void {
   }
 }
 
-async function readWorldAt(storage: GroupStorage, head: string | undefined, signal: AbortSignal): Promise<RemoteWorld> {
-  if (!head) return { blobs: new Map() }
-  return { head, blobs: (await storage.readSnapshot(head, signal)).blobs }
+async function readWorldAt(storage: GroupStorage, commit: string | undefined, signal: AbortSignal): Promise<StoredVersion> {
+  if (!commit) return { blobs: new Map() }
+  return { commit, blobs: (await storage.readSnapshot(commit, signal)).blobs }
 }
 
-const readRemoteWorld = async (storage: GroupStorage, signal: AbortSignal): Promise<RemoteWorld> =>
+const readRemoteWorld = async (storage: GroupStorage, signal: AbortSignal): Promise<StoredVersion> =>
   readWorldAt(storage, await storage.readHead(WORLD_BRANCH, signal), signal)
 
 /** Checks the head before reading the tree, so a moved branch never costs a tree read. */
-async function readExpectedWorld(storage: GroupStorage, baseCommit: string | undefined, signal: AbortSignal): Promise<RemoteWorld> {
+async function readExpectedWorld(storage: GroupStorage, baseCommit: string | undefined, signal: AbortSignal): Promise<StoredVersion> {
   await assertHead(storage, WORLD_BRANCH, baseCommit, signal)
   return readWorldAt(storage, baseCommit, signal)
 }
@@ -116,19 +109,6 @@ function isWorldChanged(remote: Map<string, StoredBlob>, synced: Map<string, { s
   return findChanged(remoteWorld, syncedWorld).length > 0 || findRemoved(remoteWorld, syncedWorld).length > 0
 }
 
-/** Many changed files come faster as one archive; if the archive fails, each file is still fetched on its own. */
-async function openSnapshotFor(storage: GroupStorage, remote: RemoteWorld, changedCount: number, signal: AbortSignal): Promise<SnapshotFiles | undefined> {
-  const treeBytes = totalSize([...remote.blobs.values()])
-  if (!storage.downloadSnapshot || !remote.head || changedCount < MIN_SNAPSHOT_FILES || treeBytes > MAX_SNAPSHOT_BYTES) return undefined
-  try {
-    return await storage.downloadSnapshot(remote.head, signal)
-  } catch (error) {
-    signal.throwIfAborted()
-    console.warn('Arquivo único do mundo não baixado, baixando arquivo por arquivo', error)
-    return undefined
-  }
-}
-
 async function pullFiles(
   storage: GroupStorage,
   layout: WorldLayout,
@@ -151,14 +131,14 @@ async function pullFiles(
     changed.reduce((sum, path) => sum + remoteBlobs.get(path)!.size, 0),
     listener.onProgress
   )
-  const snapshot = await openSnapshotFor(storage, remote, changed.length, signal)
+  const reader = await openBlobReader(storage, remote, changed.length, signal)
   try {
     await runConcurrently(
       changed,
       async (path, taskSignal) => {
         const blob = remoteBlobs.get(path)!
         const target = localPathOf(layout, path)
-        const content = (await snapshot?.read(path, blob.sha)) ?? (await storage.downloadBlob(blob, taskSignal))
+        const content = await reader.read(path, blob, taskSignal)
         taskSignal.throwIfAborted()
         if (isWorldPath(path)) await assertClosed(layout.worldDir)
         await writeFileAtomic(target, content)
@@ -168,7 +148,7 @@ async function pullFiles(
       signal
     )
   } finally {
-    await snapshot?.dispose()
+    await reader.dispose()
   }
   signal.throwIfAborted()
   await assertClosed(layout.worldDir)
@@ -177,7 +157,7 @@ async function pullFiles(
     await rm(localPathOf(layout, path), { force: true })
   }, signal)
   cache.retainWhere((path) => remoteBlobs.has(path) || !isInScope(path))
-  return remote.head
+  return remote.commit
 }
 
 export interface WorldSyncDeps {

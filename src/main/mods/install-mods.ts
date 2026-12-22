@@ -46,13 +46,17 @@ export function assertSafePack({ files, extras }: ModPack): void {
 
 const DRIVE_ASSET = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/[\w-]+\?alt=media$/
 
+/** Kept by the group itself, unlike the ones listed by their address on a mod site. */
+export const isGroupAsset = (url: string, { repo, credentials }: ModAccess): boolean =>
+  isDriveCredentials(credentials)
+    ? DRIVE_ASSET.test(url)
+    : url.toLowerCase().startsWith(`https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase())
+
 /** The login goes only to the group's own storage, never to another site named in the list. */
-export async function requestFor(url: string, { repo, credentials }: ModAccess): Promise<string | Request> {
-  if (isDriveCredentials(credentials)) {
-    return DRIVE_ASSET.test(url) ? new Request(url, { headers: { Authorization: `Bearer ${await credentials.readAccessToken()}` } }) : url
-  }
-  const ownAssets = `https://api.github.com/repos/${repo.owner}/${repo.name}/releases/assets/`.toLowerCase()
-  if (!url.toLowerCase().startsWith(ownAssets)) return url
+export async function requestFor(url: string, access: ModAccess): Promise<string | Request> {
+  if (!isGroupAsset(url, access)) return url
+  const { credentials } = access
+  if (isDriveCredentials(credentials)) return new Request(url, { headers: { Authorization: `Bearer ${await credentials.readAccessToken()}` } })
   return new Request(url, { headers: { Authorization: `Bearer ${credentials.token}`, Accept: 'application/octet-stream' } })
 }
 
