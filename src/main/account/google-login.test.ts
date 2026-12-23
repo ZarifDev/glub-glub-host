@@ -42,7 +42,7 @@ function openLogin() {
       pages.push(page)
       void atGoogle(page, (params) => visit(`${page.searchParams.get('redirect_uri')}/?${new URLSearchParams(params)}`))
     },
-    app: { clientId: 'app' }
+    app: { clientId: 'app', relayUrl: 'https://relay.test' }
   })
   return { login, pages }
 }
@@ -54,7 +54,7 @@ it('signs in on the browser and proves to Google that it asked', async () => {
   expect(new URL(pages[0].searchParams.get('redirect_uri')!).hostname).toBe('127.0.0.1')
   expect(createHash('sha256').update(fields.get('code_verifier')!).digest('base64url')).toBe(pages[0].searchParams.get('code_challenge'))
   expect(pages[0].href).not.toContain(fields.get('code_verifier'))
-  expect(url).not.toContain('codigo')
+  expect(url).toBe('https://relay.test')
   expect(profile.driveAccount).toEqual({ login: 'ana@x.com', avatarUrl: 'foto' })
   expect(savedToken).toBe('renovacao')
   expect(await (await login.loadCredentials())!.readAccessToken()).toBeTruthy()

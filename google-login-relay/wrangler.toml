@@ -1,0 +1,19 @@
+name = "glub-glub-login"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+GOOGLE_CLIENT_ID = "276592125859-kpc717t2qqpt0mtg4gjgd115t1chdecp.apps.googleusercontent.com"
+
+# Off on purpose: the logs would keep the address of who signs in.
+[observability]
+enabled = false
+
+# Per address, and wide enough for a house full of players: each app asks about once an hour.
+[[ratelimits]]
+name = "LOGIN_LIMIT"
+namespace_id = "1"
+
+[ratelimits.simple]
+limit = 30
+period = 60

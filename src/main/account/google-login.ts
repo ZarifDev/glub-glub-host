@@ -1,4 +1,4 @@
-import { GOOGLE_OAUTH_CLIENT_ID } from '../../shared/google-oauth-app'
+import { GOOGLE_LOGIN_RELAY_URL, GOOGLE_OAUTH_CLIENT_ID } from '../../shared/google-oauth-app'
 import type { DriveCredentials } from '../google-drive/drive-credentials'
 import { authorizeWithGoogle, type GoogleApp } from '../google-drive/google-authorization'
 import { fetchGoogleAccount, GoogleSession } from '../google-drive/google-session'
@@ -7,7 +7,7 @@ import type { TokenStore } from './token-store'
 
 const NOT_CONFIGURED_MESSAGE = 'Google Drive em breve'
 const FAILED_MESSAGE = 'Login do Google falhou'
-const GOOGLE_APP: GoogleApp = { clientId: GOOGLE_OAUTH_CLIENT_ID, clientSecret: import.meta.env['MAIN_VITE_GOOGLE_CLIENT_SECRET'] as string | undefined }
+const GOOGLE_APP: GoogleApp = { clientId: GOOGLE_OAUTH_CLIENT_ID, relayUrl: GOOGLE_LOGIN_RELAY_URL }
 
 export interface GoogleLoginDeps {
   profiles: ProfileStore
@@ -26,7 +26,7 @@ export class GoogleLogin {
   }
 
   async signIn(): Promise<void> {
-    if (!this.app.clientId) throw new Error(NOT_CONFIGURED_MESSAGE)
+    if (!this.app.relayUrl) throw new Error(NOT_CONFIGURED_MESSAGE)
     this.cancel()
     const { signal } = this.abort
     const tokens = await authorizeWithGoogle(this.app, this.deps.openBrowser, signal)
@@ -51,7 +51,7 @@ export class GoogleLogin {
   /** The same object for as long as the sign-in lasts: it holds the access token and what was already read of each group. */
   async loadCredentials(): Promise<DriveCredentials | undefined> {
     const { driveAccount } = await this.deps.profiles.load()
-    if (!driveAccount || !this.app.clientId) return undefined
+    if (!driveAccount || !this.app.relayUrl) return undefined
     if (this.session?.login === driveAccount.login) return this.session
     try {
       const refreshToken = await this.deps.tokens.load()

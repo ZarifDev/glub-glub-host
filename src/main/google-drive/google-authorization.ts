@@ -5,7 +5,6 @@ import type { AddressInfo } from 'node:net'
 import { GoogleConnectionError } from './google-client'
 
 const AUTHORIZATION_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
-const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 // Files made by the other members are out of reach of the narrower drive.file scope.
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
 const LOOPBACK_ADDRESS = '127.0.0.1'
@@ -20,8 +19,8 @@ const RETURN_PAGE = '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><ti
 
 export interface GoogleApp {
   clientId: string
-  /** Google asks desktop apps for one although it is no secret there; it comes from the build, never from the repository. */
-  clientSecret?: string
+  /** Asks Google for the tokens, with the secret this app does not have. */
+  relayUrl: string
 }
 
 export interface GoogleTokens {
@@ -53,9 +52,9 @@ async function requestTokens(app: GoogleApp, fields: Record<string, string>, sig
   let response: Response
   let answer: TokenResponse
   try {
-    response = await fetch(TOKEN_URL, {
+    response = await fetch(app.relayUrl, {
       method: 'POST',
-      body: new URLSearchParams({ client_id: app.clientId, ...(app.clientSecret && { client_secret: app.clientSecret }), ...fields }),
+      body: new URLSearchParams(fields),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     })
     answer = (await response.json()) as TokenResponse
