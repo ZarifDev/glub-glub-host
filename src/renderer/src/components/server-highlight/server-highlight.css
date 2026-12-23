@@ -13,8 +13,8 @@
   position: absolute;
   right: 0;
   left: 0;
-  top: calc(var(--highlight-index) * var(--highlight-step));
-  bottom: calc((var(--highlight-count) - 1 - var(--highlight-index)) * var(--highlight-step));
+  top: calc(var(--highlight-index) * var(--highlight-step) - var(--highlight-pull-up, 0px));
+  bottom: calc((var(--highlight-count) - 1 - var(--highlight-index)) * var(--highlight-step) - var(--highlight-pull-down, 0px));
   border-radius: var(--radius-xl) 0 0 var(--radius-xl);
   background: var(--surface-stage);
 }
@@ -29,6 +29,17 @@
   transition:
     top var(--duration-morph) var(--ease-morph),
     bottom var(--duration-morph-trail) var(--ease-standard);
+}
+
+/* Leans towards the server about to be chosen. */
+.server-list:has(> .server-item:hover:enabled ~ .server-item-active) .server-highlight {
+  --highlight-pull-up: var(--motion-anticipation);
+  transition: top var(--duration-morph) var(--ease-morph), bottom var(--duration-morph) var(--ease-standard);
+}
+
+.server-list:has(> .server-item-active ~ .server-item:hover:enabled) .server-highlight {
+  --highlight-pull-down: var(--motion-anticipation);
+  transition: bottom var(--duration-morph) var(--ease-morph), top var(--duration-morph) var(--ease-standard);
 }
 
 .server-highlight::before,

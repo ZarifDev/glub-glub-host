@@ -22,7 +22,7 @@ export function TransferBar({ progress }: { progress?: TransferProgress }) {
           <span>{transfer.text}</span>
           {progress && speed !== undefined && speed > 0 && (
             <span>
-              {formatSpeed(speed)} · {formatRemaining((progress.totalBytes - progress.doneBytes) / speed)}
+              {formatSpeed(speed)}, {formatRemaining((progress.totalBytes - progress.doneBytes) / speed)}
             </span>
           )}
         </p>

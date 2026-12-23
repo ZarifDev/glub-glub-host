@@ -1,5 +1,6 @@
 .server-actions {
   display: grid;
+  margin-block-end: var(--space-md);
   flex: none;
   grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
   gap: var(--space-md);
@@ -46,9 +47,12 @@
   color: var(--text-primary);
   opacity: 0;
   translate: 0 calc(-1 * var(--motion-travel));
+  scale: var(--scale-popover-hidden);
+  transform-origin: top;
   transition:
-    opacity var(--duration-fast) var(--ease-standard),
-    translate var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-exit),
+    translate var(--duration-fast) var(--ease-exit),
+    scale var(--duration-fast) var(--ease-exit),
     display var(--duration-fast) allow-discrete,
     overlay var(--duration-fast) allow-discrete;
 }
@@ -57,13 +61,17 @@
   display: grid;
   gap: var(--space-xs);
   opacity: 1;
-  translate: none;
+  translate: 0 0;
+  scale: 1;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-standard);
 }
 
 @starting-style {
   .launcher-picker:popover-open {
     opacity: 0;
     translate: 0 calc(-1 * var(--motion-travel));
+    scale: var(--scale-popover-hidden);
   }
 }
 

@@ -1,6 +1,7 @@
 import { open, type FileHandle } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { inflateRaw } from 'node:zlib'
+import { isMissingFileError } from '../storage/stored-file'
 
 const inflate = promisify(inflateRaw)
 
@@ -60,5 +61,15 @@ export async function readZipEntry(path: string, entry: string): Promise<string 
     return ''
   } finally {
     await file.close()
+  }
+}
+
+/** The directory is the last thing in a zip: one cut short has none. */
+export async function isWholeZip(path: string): Promise<boolean> {
+  try {
+    return (await readZipEntry(path, '')) !== undefined
+  } catch (error) {
+    if (isMissingFileError(error)) return false
+    throw error
   }
 }

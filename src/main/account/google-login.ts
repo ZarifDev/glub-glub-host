@@ -5,7 +5,7 @@ import { fetchGoogleAccount, GoogleSession } from '../google-drive/google-sessio
 import type { ProfileStore } from './profile-store'
 import type { TokenStore } from './token-store'
 
-const NOT_CONFIGURED_MESSAGE = 'Login do Google não configurado'
+const NOT_CONFIGURED_MESSAGE = 'Google Drive em breve'
 const FAILED_MESSAGE = 'Login do Google falhou'
 const GOOGLE_APP: GoogleApp = { clientId: GOOGLE_OAUTH_CLIENT_ID, clientSecret: import.meta.env['MAIN_VITE_GOOGLE_CLIENT_SECRET'] as string | undefined }
 

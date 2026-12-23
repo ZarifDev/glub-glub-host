@@ -17,36 +17,40 @@
   font-size: var(--font-size-caption);
 }
 
-.network-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--size-host-select);
-  align-items: center;
-  min-height: var(--size-row);
-  padding-left: var(--space-xs);
-  font-size: var(--font-size-caption);
-}
-
 .network-row {
   display: flex;
   flex: none;
-  height: var(--size-field-compact);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
+  height: var(--size-setting-row);
 }
 
-.network-row:focus-within {
-  box-shadow: 0 0 0 var(--size-outline) var(--accent);
+.network-row-label {
+  flex: none;
+  align-self: center;
+}
+
+.network-row > .network-row-label {
+  padding-inline-start: var(--space-row-inset);
 }
 
 .network-row-value {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: var(--space-xs);
-  width: 100%;
+  gap: var(--space-md);
   min-width: 0;
-  justify-content: flex-end;
   padding: 0 var(--space-sm);
+}
+
+button.network-row-value {
+  padding-inline-start: var(--space-row-inset);
+}
+
+button.network-row-value:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+input.network-row-value {
+  text-align: end;
 }
 
 input.network-row-value:focus-visible {
@@ -54,39 +58,35 @@ input.network-row-value:focus-visible {
 }
 
 .network-row-text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: var(--text-muted);
+  text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .network-row-pencil {
   flex: none;
-  align-self: flex-start;
-  margin-top: var(--space-sm);
   color: var(--text-muted);
-  font-size: var(--size-icon-mark);
-  opacity: var(--opacity-hint);
+  font-size: var(--size-icon-sm);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.network-row-value:hover .network-row-pencil {
-  color: var(--accent);
+.network-row-value:hover:not(:disabled) .network-row-pencil,
+.network-row-value:focus-visible .network-row-pencil {
   opacity: 1;
-}
-
-button.network-row-value:hover:not(:disabled),
-.network-row-action:hover:not(:disabled) {
-  background: var(--surface-hover);
 }
 
 .network-row-action {
   flex: none;
-  width: var(--size-field-compact);
+  width: var(--size-row);
   color: var(--text-muted);
   font-size: var(--size-icon-sm);
-  transition: color var(--duration-fast) var(--ease-standard);
+  text-align: center;
 }
-
 .network-row-action:hover:not(:disabled) {
   color: var(--accent);
 }
@@ -101,4 +101,15 @@ button.network-row-value:hover:not(:disabled),
 
 .network-row-action[data-copied] {
   color: var(--success);
+}
+
+.network-row button:focus-visible {
+  outline: none;
+  background: var(--surface-hover);
+}
+
+/* The last button reaches the edge, with its icon centred under the trailing icons of the other rows. */
+.network-row-action:last-child {
+  width: auto;
+  padding-inline: var(--space-row-inset);
 }

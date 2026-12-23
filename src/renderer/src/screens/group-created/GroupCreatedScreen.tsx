@@ -1,5 +1,6 @@
 import { faCheck, faCopy } from '@fortawesome/free-solid-svg-icons'
 import { Button } from '../../components/button/Button'
+import { CopyFeedback } from '../../components/copy-feedback/CopyFeedback'
 import { StepScreen } from '../../components/step-screen/StepScreen'
 import { useCopy } from '../../hooks/use-copy'
 
@@ -16,11 +17,10 @@ export function GroupCreatedScreen({ inviteCode, onContinue }: GroupCreatedScree
       errorMessage={errorMessage}
       actions={
         <>
-          <Button
-            label={isCopied ? 'Copiado' : 'Copiar código'}
-            icon={isCopied ? faCheck : faCopy}
-            onClick={() => void copy(inviteCode)}
-          />
+          <div className="copy-anchor">
+            <Button label="Copiar código" icon={isCopied ? faCheck : faCopy} onClick={() => void copy(inviteCode)} />
+            <CopyFeedback isCopied={isCopied} />
+          </div>
           <Button label="Continuar" variant="secondary" onClick={onContinue} />
         </>
       }

@@ -17,6 +17,7 @@ import { backUpWorldBranch } from './backup-branches'
 import { createGroup } from './create-group'
 import { GroupService, type GroupServiceDeps } from './group-service'
 import { requireGroupSettings, updateGroupSettings } from './group-settings'
+import { readCommandAccess, writeCommandAccess } from './stored-command-access'
 import { publishPlayerProfile } from './player-profiles'
 
 const signal = new AbortController().signal
@@ -138,6 +139,7 @@ async function startGroup(kind: StorageKind) {
   const file = { name: 'caseiro.jar', sha1, size: MOD.length, url, isClientOnly: false }
   const listed = { ...file, name: 'site.jar', url: 'https://cdn.modrinth.com/site.jar' }
   await updateGroupSettings(group, { mods: { loader: 'forge', loaderVersion: '47.4.20', files: [file, listed] }, operators: ['bia'] }, credentials)
+  await writeCommandAccess(storage, 'bia', 'always')
   await ana.open()
   const bia = openApp('bia', { accounts: [kind] })
   bia.addGroup(group)
@@ -168,6 +170,7 @@ for (const [from, to] of [['github', 'google-drive'], ['google-drive', 'github']
     const settings = await requireGroupSettings(await ana.storage())
     expect(settings).toMatchObject({ minecraftVersion: '1.20.1' })
     expect(settings.operators).toBeUndefined()
+    expect(await readCommandAccess(await ana.storage())).toBeUndefined()
     const [homemade, listed] = settings.mods!.files
     expect(homemade.url).toContain(to === 'github' ? 'api.github.com/repos/ana/mundo' : 'googleapis.com')
     expect(listed.url).toBe('https://cdn.modrinth.com/site.jar')

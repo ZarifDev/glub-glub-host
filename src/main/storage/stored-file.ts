@@ -34,8 +34,21 @@ export async function readFileIfExists(path: string): Promise<Buffer | undefined
   }
 }
 
+const writing = new Map<string, Promise<void>>()
+
+/** Two writes of one file share its partial: at the same time, one would put in place what the other has half written. */
+function inTurn(path: string, write: () => Promise<void>): Promise<void> {
+  const turn = (writing.get(path) ?? Promise.resolve()).catch(() => undefined).then(write)
+  writing.set(path, turn)
+  return turn.finally(() => {
+    if (writing.get(path) === turn) writing.delete(path)
+  })
+}
+
 /** A crash or power cut mid-write leaves only the partial file behind, never a truncated target. */
-export async function writeFileAtomic(path: string, content: Buffer | string): Promise<void> {
+export const writeFileAtomic = (path: string, content: Buffer | string): Promise<void> => inTurn(path, () => writeThroughPartial(path, content))
+
+async function writeThroughPartial(path: string, content: Buffer | string): Promise<void> {
   const partialPath = path + PARTIAL_FILE_SUFFIX
   await mkdir(dirname(path), { recursive: true })
   // On disk before the rename, or a power cut could leave the new name with nothing in it.
@@ -55,7 +68,9 @@ async function flushToDisk(path: string): Promise<void> {
   }
 }
 
-export async function copyFileAtomic(source: string, target: string): Promise<void> {
+export const copyFileAtomic = (source: string, target: string): Promise<void> => inTurn(target, () => copyThroughPartial(source, target))
+
+async function copyThroughPartial(source: string, target: string): Promise<void> {
   const partialPath = target + PARTIAL_FILE_SUFFIX
   await mkdir(dirname(target), { recursive: true })
   // Copying into a leftover would write through any other name it has, such as a shared mod.

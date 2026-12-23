@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,7 +9,8 @@ import { ensureServerLoader, type LoaderSetup } from './mod-loader'
 let root: string
 const install = vi.hoisted(() => vi.fn())
 vi.mock('../app/app-paths', () => ({ getRuntimeDir: () => root }))
-vi.mock('./zip-entry', () => ({ readZipEntry: async () => '{}' }))
+const profile = vi.hoisted(() => ({ json: '{}' }))
+vi.mock('./zip-entry', async (original) => ({ ...(await original<typeof import('./zip-entry')>()), readZipEntry: async () => profile.json }))
 vi.mock('node:child_process', () => ({ execFile: install }))
 
 const build = '1.20.1-47.4.20'
@@ -47,4 +48,26 @@ it.each([
   await ensureServerLoader(setup, root, vi.fn())
   expect(await pathExists(log())).toBe(hadLog || !isComplete)
   expect(await pathExists(installer())).toBe(true)
+})
+
+it('installs again what was stopped halfway, without the jar cut short', async () => {
+  profile.json = JSON.stringify({ data: { PATCHED: { server: `[net.minecraftforge:forge:${build}:server]` } } })
+  const libraries = join(root, 'libraries')
+  const forge = join(libraries, 'net/minecraftforge/forge', build)
+  const cutJar = join(libraries, 'net/minecraft/server/1.20.1/server-1.20.1.jar')
+  const wholeZip = Buffer.alloc(22)
+  wholeZip.writeUInt32LE(0x06054b50)
+  for (const file of [join(forge, 'win_args.txt'), cutJar]) {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, 'cut')
+  }
+  install.mockReset()
+  install.mockImplementation((_java, _args, _options, done) => {
+    expect(existsSync(cutJar)).toBe(false)
+    writeFileSync(join(forge, `forge-${build}-server.jar`), wholeZip)
+    done(null)
+  })
+  await ensureServerLoader(setup, root, vi.fn())
+  await ensureServerLoader(setup, root, vi.fn())
+  expect(install).toHaveBeenCalledTimes(1)
 })

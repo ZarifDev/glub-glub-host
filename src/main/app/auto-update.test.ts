@@ -42,7 +42,8 @@ describe('a downloaded update', () => {
     vi.advanceTimersByTime(60 * 60_000)
     await vi.waitFor(() => expect(updater.quitAndInstall).toHaveBeenCalled())
     vi.useRealTimers()
-    await rm(folder, { recursive: true, force: true })
+    // The fake hours ask for the install many times at once, and the last ones may still be writing.
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 })
   })
 })
 

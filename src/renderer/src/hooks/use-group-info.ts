@@ -2,9 +2,10 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { GroupInfo, WorldRepo } from '../../../shared/contract'
 import { isSameRepo } from '../../../shared/world-repo'
 import { describeError, hostApi } from '../app/glub-glub-host'
+import { OptimisticValue } from './optimistic-value'
 
 export class CachedGroupInfo {
-  private info?: GroupInfo
+  private readonly info = new OptimisticValue<GroupInfo>(() => this.notify())
   private errorMessage?: string
   private loading?: Promise<void>
   private isOutdated = false
@@ -12,10 +13,10 @@ export class CachedGroupInfo {
 
   constructor(readonly repo: WorldRepo) {}
 
-  read = (): GroupInfo | undefined => this.info
+  read = (): GroupInfo | undefined => this.info.read()
 
   /** Only while nothing was ever read: after that the last answer stays on screen. */
-  readError = (): string | undefined => (this.info ? undefined : this.errorMessage)
+  readError = (): string | undefined => (this.read() ? undefined : this.errorMessage)
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -24,9 +25,9 @@ export class CachedGroupInfo {
 
   refresh = (): void => {
     if (this.loading) return
-    const previous = this.info
+    const previous = this.info.readConfirmed()
     this.loading = hostApi.getGroupInfo(this.repo).then((info) => {
-      if (previous === this.info) this.publish(info)
+      if (previous === this.info.readConfirmed()) this.info.confirm(info)
     }).catch((error: unknown) => {
       console.warn('Configuração do servidor não lida', error)
       this.errorMessage = describeError(error)
@@ -46,13 +47,12 @@ export class CachedGroupInfo {
   }
 
   update = (change: Partial<GroupInfo>): void => {
-    if (this.info) this.publish({ ...this.info, ...change })
+    const confirmed = this.info.readConfirmed()
+    if (confirmed) this.info.confirm({ ...confirmed, ...change })
   }
 
-  private publish(info: GroupInfo): void {
-    this.info = info
-    this.notify()
-  }
+  /** Shown at once and saved behind. */
+  save = (change: Partial<GroupInfo>, send: () => Promise<void>): Promise<void> => this.info.save((info) => ({ ...info, ...change }), send)
 
   private notify(): void {
     for (const listener of this.listeners) listener()
@@ -78,6 +78,7 @@ export interface GroupInfoState {
   errorMessage?: string
   refresh: () => void
   update: (change: Partial<GroupInfo>) => void
+  save: (change: Partial<GroupInfo>, send: () => Promise<void>) => Promise<void>
 }
 
 /** Read once by the main screen and handed down, so the screens it opens are born filled in. */
@@ -95,5 +96,5 @@ export function useGroupInfo({ owner, name }: WorldRepo, accountLogin: string, r
   const info = useSyncExternalStore(group.subscribe, group.read)
   const errorMessage = useSyncExternalStore(group.subscribe, group.readError)
   useEffect(() => group.refresh(), [group, refreshVersion])
-  return { repo: group.repo, info, errorMessage, refresh: group.refresh, update: group.update }
+  return { repo: group.repo, info, errorMessage, refresh: group.refresh, update: group.update, save: group.save }
 }

@@ -33,7 +33,7 @@ export function HomeScreen({ header, hasAccountFor, onChooseCode, onChooseCreate
     <ScreenFrame>
       <div className="home-screen">
         <header className="home-header">{header}</header>
-        <h1 className="screen-title">Por onde começamos?</h1>
+        <h1 className="screen-title">Começar</h1>
         <div className="home-screen-rest">
           <ErrorMessage message={errorMessage} />
           <LoadedContent value={nearbyGroups.length > 0 ? nearbyGroups : undefined}>

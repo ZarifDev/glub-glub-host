@@ -1,0 +1,80 @@
+/* A fade at each end that hides more. The scroll position drives it, so it goes away at that end
+   and never shows where nothing scrolls. */
+@property --scroll-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --scroll-fade-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+:is(.screen-body, .server-list, .step-screen-rest, .home-screen-rest, .main-screen-content > .screen-frame) {
+  mask-image: linear-gradient(transparent, black var(--scroll-fade-top), black calc(100% - var(--scroll-fade-bottom)), transparent);
+  animation: scroll-fade-mask-top linear both, scroll-fade-mask-bottom linear both;
+  animation-timeline: scroll(self), scroll(self);
+  animation-range: 0 var(--size-scroll-fade), calc(100% - var(--size-scroll-fade)) 100%;
+}
+
+/* The menu dims the screen with its own shadow, which a mask would cut, so its fades lie on top. */
+.field-row ::picker(select)::before,
+.field-row ::picker(select)::after {
+  content: '';
+  display: block;
+  flex: none;
+  position: sticky;
+  z-index: 1;
+  height: var(--size-scroll-fade);
+  opacity: 0;
+  pointer-events: none;
+  animation: scroll-fade-cover linear both;
+  animation-timeline: scroll(nearest);
+}
+
+.field-row ::picker(select)::before {
+  top: 0;
+  margin-bottom: calc(-1 * var(--size-scroll-fade));
+  background: linear-gradient(var(--surface-menu), transparent);
+  animation-direction: reverse;
+  animation-range: 0 var(--size-scroll-fade);
+}
+
+.field-row ::picker(select)::after {
+  bottom: 0;
+  margin-top: calc(-1 * var(--size-scroll-fade));
+  background: linear-gradient(transparent, var(--surface-menu));
+  animation-range: calc(100% - var(--size-scroll-fade)) 100%;
+}
+
+@keyframes scroll-fade-mask-top {
+  from {
+    --scroll-fade-top: 0px;
+  }
+
+  to {
+    --scroll-fade-top: var(--size-scroll-fade);
+  }
+}
+
+@keyframes scroll-fade-mask-bottom {
+  from {
+    --scroll-fade-bottom: var(--size-scroll-fade);
+  }
+
+  to {
+    --scroll-fade-bottom: 0px;
+  }
+}
+
+@keyframes scroll-fade-cover {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}

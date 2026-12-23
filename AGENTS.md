@@ -37,6 +37,7 @@ Estas regras valem para todo o projeto: código, arquivos, UI, testes e document
 ## Sem "cara de IA"
 
 - Nada de texto genérico, floreado ou explicativo demais em código, commits, README e UI.
+- Sem ponto no meio, travessão nem reticências, em texto algum do projeto. Usar vírgula, parênteses ou ponto.
 - Nada de emoji, adjetivos de marketing ou listas de funcionalidades infladas.
 - Documentação enxuta: só o que ajuda a usar ou manter.
 
@@ -48,13 +49,33 @@ Linguagem visual da Apple (HIG): títulos grandes, listas agrupadas, cantos arre
 - **Nada se move:** o que surge depois (erro, aviso, lista, progresso) ocupa um espaço que já existia e nunca empurra outro elemento.
 - **Lugar fixo:** em telas do mesmo tipo, título e botões ficam sempre no mesmo lugar e com o mesmo tamanho.
 - **Confirmação é pop-up:** nada que o usuário abre para confirmar empurra o conteúdo da tela.
+- **Margem proporcional:** o fim da página tem a mesma margem das laterais.
+- **Cartão é clicável:** o que só informa fica solto na página, apagado. Listas de itens (mods, backups) também ficam sem cartão, mesmo clicáveis: o ícone à direita mostra a ação.
+- **Seções:** a distância entre seções é maior que a do título para o conteúdo dele.
+- **Ordem no grupo:** primeiro as escolhas de valor, depois os interruptores, por último os botões; dentro de cada tipo, o mais usado antes e o parecido junto. O que só vale no servidor dedicado fica junto, depois do que vale também na LAN, na mesma ordem. Exceção: a ação principal do grupo, como abrir a pasta do mundo, vem em primeiro.
+- **Parte escondida da página:** quem abre e fecha é o próprio título da seção, pequeno, com uma setinha logo depois do texto (`SectionToggle`). Proibido usar linha, cartão ou botão largo com seta para isso.
+- **Alterar não trava:** a mudança aparece na hora e é salva em segundo plano. Se falhar, volta ao valor anterior e mostra o erro. Proibido travar a tela, esperar a nuvem ou sumir com ícones enquanto salva.
 - **Sem bordas** por padrão. Borda só em botão secundário ou elemento equivalente. Borda em tudo é o visual típico de IA e está proibido.
 - **Ícones:** Font Awesome, estilo preenchido (solid), um único conjunto. Não misturar estilos nem bibliotecas. Única exceção: logo de marca vem do conjunto de marcas do Font Awesome.
 - **Ícone sem fundo:** o ícone aparece sozinho, na cor do texto. Proibido card, círculo ou quadrado translúcido atrás dele. Cor só quando indica estado (sucesso, aviso, perigo).
 - **Área clicável inteira:** todo botão e ícone clicável ocupa o espaço que lhe cabe de borda a borda (a barra, a linha, a célula), sem folga nem envelope em volta; hover e clique valem a área toda. Proibido botão pequeno boiando numa barra ou card dentro de card, que encolhem a área clicável.
 - Mesmo tipo de elemento tem sempre a mesma aparência em todas as telas.
-- Ação negativa (cancelar, parar, recusar, tirar, apagar, sair) é sempre vermelha.
+- Ação negativa (cancelar, parar, recusar, tirar, apagar, sair) é sempre vermelha. Ícone sozinho fica neutro e vira vermelho no hover, sem fundo.
+- **Dicas:** toda opção e ação tem uma (`hint`): uma frase curta que diz o que acontece, sem repetir o rótulo. Se desligar apaga algo, a dica avisa.
 - **Textos curtos:** títulos, rótulos, botões, dicas e mensagens são curtos, enxutos e diretos. Nunca passam para a segunda linha dentro de botão, campo, aba ou rótulo; se não cabe, o texto é que encurta.
+
+### Padrões de componente
+
+Antes de desenhar algo, achar aqui o caso e usar o componente dele. Caso novo entra nesta lista.
+
+- **Ajuste ou navegação:** linha em grupo com cartão (`ActionRow`, `SelectRow`, `ToggleRow`), ícone à direita.
+- **Ação que muda ou tira algo (gerar, trocar, remover, expulsar, sair):** botão (`Button`, `ConfirmAction`) solto na página, nunca linha. Vermelho se for negativa.
+- **Ações principais da aba:** no topo, lado a lado, `size="prominent"`, com a divisão dos botões do servidor, à mesma distância do topo e com as duas cores da mesma família (cheia e contorno).
+- **Sem cartão, linha mais baixa:** a altura alta é do cartão. Solto na página, as linhas se juntam para a seção se ler como um bloco.
+- **O que só informa:** `InfoRow` solta, apagada, linhas juntas, texto à esquerda; o ícone, se houver, vai dentro do texto.
+- **Item de lista (mod, backup deste PC, membro):** ícone na cor e no tamanho do texto, nome e o ícone da ação à direita (`RemovableRow`).
+- **Menu (escolha ou botão direito):** um só visual, o do `SelectRow`.
+- **Ícones por sentido:** importar `faFileImport`, gerar de novo `faRotateRight`, voltar ao padrão `faRotateLeft`, abrir fora do app `faArrowUpRightFromSquare`, abrir pasta `faFolderOpen`, sair ou expulsar `faRightFromBracket`, apagar `faTrash`, tirar pessoa `faUserMinus`.
 
 ### Design tokens
 

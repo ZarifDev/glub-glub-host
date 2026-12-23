@@ -55,6 +55,10 @@
   color: var(--text-primary);
 }
 
+.group-navigation button:active {
+  opacity: var(--opacity-hover);
+}
+
 .main-screen[data-home] .screen-body {
   padding-top: var(--space-lg);
 }
@@ -67,28 +71,4 @@
   margin-top: var(--space-md);
   padding: 0;
   border: 0;
-}
-
-.server-advanced > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: var(--size-row);
-  border-radius: var(--radius-sm);
-  list-style: none;
-  cursor: pointer;
-}
-
-.server-advanced > summary:hover {
-  background: var(--surface-hover);
-}
-
-.server-advanced > summary svg {
-  color: var(--text-muted);
-  font-size: var(--size-icon-sm);
-  transition: rotate var(--duration-fast) var(--ease-standard);
-}
-
-.server-advanced[open] > summary svg {
-  rotate: 180deg;
 }

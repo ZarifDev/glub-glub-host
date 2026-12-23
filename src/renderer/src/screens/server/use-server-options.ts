@@ -5,15 +5,14 @@ import type { GroupInfoState } from '../../hooks/use-group-info'
 
 /** Saved in the group, so it holds for whoever hosts and takes effect when the server opens. */
 export function useServerOptions(groupInfo: GroupInfoState, canEdit: boolean, isSessionActive: boolean) {
-  const { isBusy, errorMessage, run } = useAsyncAction()
+  const { errorMessage, run } = useAsyncAction()
   const options = groupInfo.info?.serverOptions
-  const isDisabled = !canEdit || isSessionActive || !options || isBusy
+  const isDisabled = !canEdit || isSessionActive || !options
   const change = (changed: Partial<ServerOptions>) =>
     run(async () => {
       if (!options) return
       const serverOptions = { ...options, ...changed }
-      await hostApi.setServerOptions(serverOptions)
-      groupInfo.update({ serverOptions })
+      await groupInfo.save({ serverOptions }, () => hostApi.setServerOptions(groupInfo.repo, serverOptions))
     })
   return { options, isDisabled, change, errorMessage }
 }

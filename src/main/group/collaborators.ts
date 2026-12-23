@@ -1,4 +1,4 @@
-import type { PendingInvite, WorldRepo } from '../../shared/contract'
+import type { WorldRepo } from '../../shared/contract'
 import { isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { GitHubClient, hasStatus, type GitHubCredentials } from '../github/client'
 import type { MemberSummary } from '../group-storage/group-access'
@@ -9,7 +9,6 @@ const MEMBER_PERMISSION = 'push'
 const INVITATIONS_PER_PAGE = 100
 const COLLABORATORS_PER_PAGE = 100
 const OWNER_ONLY_MESSAGE = 'Só o dono do servidor pode aceitar'
-const NO_INVITE_MESSAGE = 'Convite não encontrado'
 
 interface RepositoryInvitation {
   id: number
@@ -20,13 +19,6 @@ interface Collaborator {
   login: string
 }
 
-interface SentInvitation {
-  id: number
-  invitee: { login: string } | null
-  created_at: string
-  expired?: boolean
-}
-
 export async function listMembers(repo: WorldRepo, credentials: GitHubCredentials): Promise<MemberSummary[]> {
   const client = GitHubClient.forRepo(repo, credentials)
   const members: MemberSummary[] = []
@@ -35,27 +27,6 @@ export async function listMembers(repo: WorldRepo, credentials: GitHubCredential
     for (const { login } of batch) members.push({ login, isOwner: isOwnedBy(repo, login) })
     if (batch.length < COLLABORATORS_PER_PAGE) return members
   }
-}
-
-async function listSentInvitations(repo: WorldRepo, credentials: GitHubCredentials): Promise<SentInvitation[]> {
-  const path = `/invitations?per_page=${INVITATIONS_PER_PAGE}`
-  return GitHubClient.forRepo(repo, credentials).requestJson<SentInvitation[]>('GET', path)
-}
-
-export async function listInvites(repo: WorldRepo, credentials: GitHubCredentials): Promise<PendingInvite[]> {
-  return (await listSentInvitations(repo, credentials)).flatMap(({ invitee, created_at, expired }) =>
-    invitee ? [{ login: invitee.login, createdAt: created_at, isExpired: expired === true }] : []
-  )
-}
-
-/** GitHub invitations expire, and adding someone already invited does nothing, so the old one goes first. */
-export async function reinvite(repo: WorldRepo, credentials: GitHubCredentials, login: string): Promise<void> {
-  const invitation = (await listSentInvitations(repo, credentials)).find(
-    ({ invitee }) => invitee?.login.toLowerCase() === login.toLowerCase()
-  )
-  if (!invitation) throw new Error(NO_INVITE_MESSAGE)
-  await GitHubClient.forRepo(repo, credentials).requestJson('DELETE', `/invitations/${invitation.id}`)
-  await addMember(repo, credentials, login)
 }
 
 export async function addMember(repo: WorldRepo, credentials: GitHubCredentials, login: string): Promise<void> {

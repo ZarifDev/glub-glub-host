@@ -1,8 +1,10 @@
+import { totalmem } from 'node:os'
 import { relative } from 'node:path'
 import type { LocalProfile, LocalSettings, WorldRepo } from '../../shared/contract'
 import { MAX_BACKUP_LIMIT, MAX_SYNC_INTERVAL_MINUTES, MIN_BACKUP_LIMIT, MIN_SYNC_INTERVAL_MINUTES } from '../../shared/initial-states'
 import type { ProfileStore } from '../account/profile-store'
 import { applyLoginItem } from '../app/login-item'
+import { isServerMemory } from '../session/minecraft/memory-budget'
 
 const INVALID_LIMIT_MESSAGE = `Escolha de ${MIN_BACKUP_LIMIT} a ${MAX_BACKUP_LIMIT}`
 const UNSENT_WORLD_MESSAGE = 'Envie os mundos pendentes antes'
@@ -58,4 +60,11 @@ export async function changeSyncInterval(profiles: ProfileStore, minutes: number
   const isValid = Number.isInteger(minutes) && minutes >= MIN_SYNC_INTERVAL_MINUTES && minutes <= MAX_SYNC_INTERVAL_MINUTES
   if (!isValid) throw new Error(INVALID_INTERVAL_MESSAGE)
   await updateSettings(profiles, { syncIntervalMinutes: minutes })
+}
+
+const INVALID_MEMORY_MESSAGE = 'Este PC não tem essa memória'
+
+export async function changeServerMemory(profiles: ProfileStore, serverMemoryMb: number | undefined): Promise<void> {
+  if (serverMemoryMb !== undefined && !isServerMemory(serverMemoryMb, totalmem())) throw new Error(INVALID_MEMORY_MESSAGE)
+  await updateSettings(profiles, { serverMemoryMb })
 }

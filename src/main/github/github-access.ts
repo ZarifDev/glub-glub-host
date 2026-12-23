@@ -1,6 +1,6 @@
-import type { PendingInvite, WorldRepo } from '../../shared/contract'
+import type { WorldRepo } from '../../shared/contract'
 import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/group-access'
-import { addMember, claimAccess, listInvites, listMembers, reinvite, removeMember } from '../group/collaborators'
+import { addMember, claimAccess, listMembers, removeMember } from '../group/collaborators'
 import { GitHubClient, type GitHubCredentials } from './client'
 import { fetchRepoSummary, type RepoResponse } from './repo-summary'
 
@@ -35,13 +35,5 @@ export class GitHubAccess implements GroupAccess {
 
   removeMember(login: string): Promise<void> {
     return removeMember(this.repo, this.credentials, login)
-  }
-
-  listInvites(): Promise<PendingInvite[]> {
-    return listInvites(this.repo, this.credentials)
-  }
-
-  reinvite(login: string): Promise<void> {
-    return reinvite(this.repo, this.credentials, login)
   }
 }

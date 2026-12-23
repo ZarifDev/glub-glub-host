@@ -11,32 +11,40 @@
   white-space: normal;
   opacity: 0;
   translate: 0 var(--motion-travel);
-  transition: opacity var(--duration-base) var(--ease-standard),
-    translate var(--duration-base) var(--ease-standard),
-    display var(--duration-base) allow-discrete,
-    overlay var(--duration-base) allow-discrete;
+  scale: var(--scale-popover-hidden);
+  transition: opacity var(--duration-fast) var(--ease-exit),
+    translate var(--duration-fast) var(--ease-exit),
+    scale var(--duration-fast) var(--ease-exit),
+    display var(--duration-fast) allow-discrete,
+    overlay var(--duration-fast) allow-discrete;
 }
 
 .confirm-dialog[open] {
   opacity: 1;
   translate: 0 0;
+  scale: 1;
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-standard);
 }
 
 .confirm-dialog::backdrop {
   background: transparent;
-  transition: background-color var(--duration-base) var(--ease-standard),
-    display var(--duration-base) allow-discrete,
-    overlay var(--duration-base) allow-discrete;
+  transition: background-color var(--duration-fast) var(--ease-exit),
+    display var(--duration-fast) allow-discrete,
+    overlay var(--duration-fast) allow-discrete;
 }
 
 .confirm-dialog[open]::backdrop {
   background: var(--surface-scrim);
+  transition-duration: var(--duration-base);
+  transition-timing-function: var(--ease-standard);
 }
 
 @starting-style {
   .confirm-dialog[open] {
     opacity: 0;
     translate: 0 var(--motion-travel);
+    scale: var(--scale-popover-hidden);
   }
 
   .confirm-dialog[open]::backdrop {
@@ -49,7 +57,21 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-lg);
+  padding: var(--space-xl) var(--space-lg) var(--space-md);
+  text-align: center;
+}
+
+.confirm-dialog-warning + .button {
+  margin-top: var(--space-lg);
+}
+
+.confirm-dialog .button[data-variant='danger-secondary'] {
+  box-shadow: none;
+}
+
+/* Opened with the dialog itself in focus, so no answer starts marked. */
+.confirm-dialog:focus-visible {
+  outline: none;
 }
 
 .confirm-dialog-title {

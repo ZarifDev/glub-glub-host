@@ -22,12 +22,10 @@ export function ProblemList({ checks, onRetry }: ProblemListProps) {
   const problems = checks.filter((check) => check.state === 'missing')
   if (problems.length === 0) return null
   return (
-    <div className="motion-reveal">
-      <ListGroup title="Atenção">
-        {problems.map((check) => (
-          <RecoveryRow key={check.id} message={describeCheckProblem(check)} recovery={check.recovery} onRetry={onRetry} />
-        ))}
-      </ListGroup>
-    </div>
+    <ListGroup title="Atenção">
+      {problems.map((check) => (
+        <RecoveryRow key={check.id} message={describeCheckProblem(check)} recovery={check.recovery} onRetry={onRetry} />
+      ))}
+    </ListGroup>
   )
 }

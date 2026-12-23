@@ -5,13 +5,16 @@ export function useAsyncAction() {
   const [isBusy, setIsBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string>()
 
-  async function run(action: () => Promise<void>): Promise<void> {
+  /** True when the action went through; a failure stays in the error message. */
+  async function run(action: () => Promise<void>): Promise<boolean> {
     setIsBusy(true)
     setErrorMessage(undefined)
     try {
       await action()
+      return true
     } catch (error) {
       setErrorMessage(describeError(error))
+      return false
     } finally {
       setIsBusy(false)
     }

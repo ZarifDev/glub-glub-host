@@ -16,7 +16,7 @@ const JAVA_CHECK_TIMEOUT_MS = 15_000
 const WINDOWS_TAR = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe')
 const ADOPTIUM_UNAVAILABLE_MESSAGE = 'Java indisponível para download'
 const JAVA_MISSING_MESSAGE = 'O Java baixado veio incompleto'
-const JAVA_IN_USE_MESSAGE = 'Não foi possível substituir o Java com segurança'
+const JAVA_IN_USE_MESSAGE = 'Java em uso, não substituído'
 
 interface AdoptiumAsset {
   binary: { package: { link: string; checksum: string } }

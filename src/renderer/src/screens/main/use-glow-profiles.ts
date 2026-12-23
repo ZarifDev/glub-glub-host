@@ -116,7 +116,7 @@ export function useGlowProfiles() {
       setSaveError(undefined)
     } catch (error) {
       console.warn('Ajustes do gradiente não salvos', error)
-      setSaveError('Não foi possível salvar os ajustes.')
+      setSaveError('Ajustes não salvos')
     }
   }, [settings])
 

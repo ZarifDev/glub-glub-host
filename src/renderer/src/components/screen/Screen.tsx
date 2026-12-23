@@ -9,16 +9,20 @@ interface ScreenProps {
   title?: ReactNode
   /** A tab or settings page, which opens with a hero. */
   page?: PageHeroProps
+  /** The main actions of a tab, as close to its hero as the ones of the server. */
+  heroActions?: ReactNode
   onBack?: () => void
+  /** A page of sections without a hero keeps their spacing. */
+  hasSections?: boolean
   onSubmit?: () => void
   footer?: ReactNode
   children?: ReactNode
 }
 
-export function Screen({ title, page, onBack, onSubmit, footer, children }: ScreenProps) {
+export function Screen({ title, page, heroActions, onBack, hasSections, onSubmit, footer, children }: ScreenProps) {
   return (
     <ScreenFrame>
-      <form className="screen" data-page={page ? '' : undefined} noValidate onSubmit={submitWith(onSubmit)}>
+      <form className="screen" data-page={page || hasSections ? '' : undefined} noValidate onSubmit={submitWith(onSubmit)}>
         {title != null && (
           <header className="screen-header">
             {onBack && (
@@ -31,13 +35,13 @@ export function Screen({ title, page, onBack, onSubmit, footer, children }: Scre
             </div>
           </header>
         )}
-        {page && onBack && (
-          <div className="screen-page-back">
-            <BackButton onBack={onBack} />
-          </div>
-        )}
         <div className="screen-body">
-          {page && <PageHero {...page} />}
+          {page && (
+            <div className="screen-lead">
+              <PageHero {...page} />
+              {heroActions}
+            </div>
+          )}
           {children}
         </div>
         {footer && <footer className="screen-footer">{footer}</footer>}

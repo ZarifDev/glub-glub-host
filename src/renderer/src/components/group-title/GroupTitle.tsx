@@ -8,7 +8,7 @@ interface GroupTitleProps {
   name: string
   isEditable: boolean
   isBusy: boolean
-  onRename: (name: string) => Promise<void>
+  onRename: (name: string) => Promise<unknown>
 }
 
 /** The title is where the group is renamed: click, type, Enter. */

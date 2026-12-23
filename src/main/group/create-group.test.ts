@@ -19,7 +19,7 @@ const settings = { minecraftVersion: '1.20.1', radminNetwork: 'servidor', radmin
 const custom = { ...DEFAULT_SERVER_OPTIONS, viewDistance: 12, simulationDistance: 8, isLanSimulationAdaptive: true }
 
 it.each([
-  [undefined, { ...DEFAULT_SERVER_OPTIONS, viewDistance: 20, simulationDistance: 12 }],
+  [undefined, { ...DEFAULT_SERVER_OPTIONS, viewDistance: 10, simulationDistance: 10 }],
   [settings, undefined],
   [{ ...settings, minecraftVersion: '1.19.4', isOnlineMode: false, serverOptions: custom }, custom]
 ] as const)('sets default distances only for a fresh group (%j)', async (previous, expected) => {

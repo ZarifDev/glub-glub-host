@@ -1,7 +1,7 @@
-import { setTimeout as delay } from 'node:timers/promises'
 import type { GroupSettings, StoredRepo } from '../../shared/contract'
 import type { GroupStorage } from '../group-storage/group-storage'
 import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
+import { rewriteFile } from '../group-storage/rewrite-file'
 import { assertNoActiveHost } from '../session/host-lease'
 import { readWorldVersion } from '../world/level-version'
 import { SETTINGS_FILE, WORLD_BRANCH } from './repo-layout'
@@ -9,12 +9,11 @@ import { SETTINGS_FILE, WORLD_BRANCH } from './repo-layout'
 const SETTINGS_LOCATION = { path: SETTINGS_FILE, branch: WORLD_BRANCH }
 const SETTINGS_COMMIT_MESSAGE = 'Configuração do servidor'
 const SETTINGS_MISSING_MESSAGE = 'Configuração do servidor não encontrada'
-// The storage can answer reads with the previous file for a moment after a write.
-const STALE_WRITE_ATTEMPTS = 4
-const STALE_WRITE_RETRY_DELAY_MS = 1_000
 
 export const encodeGroupSettings = (settings: GroupSettings): Buffer =>
   Buffer.from(`${JSON.stringify(settings, null, 2)}\n`)
+
+const decodeGroupSettings = (content: Buffer): GroupSettings => JSON.parse(content.toString('utf8')) as GroupSettings
 
 /** An imported world sets the group's version: a newer server would convert it for good. */
 export async function withWorldVersion(settings: GroupSettings, worldFolder: string): Promise<GroupSettings> {
@@ -23,7 +22,7 @@ export async function withWorldVersion(settings: GroupSettings, worldFolder: str
 
 export async function readGroupSettings(storage: GroupStorage, signal?: AbortSignal): Promise<GroupSettings | undefined> {
   const file = await storage.readFile(SETTINGS_LOCATION, signal)
-  return file && (JSON.parse(file.content.toString('utf8')) as GroupSettings)
+  return file && decodeGroupSettings(file.content)
 }
 
 export async function requireGroupSettings(storage: GroupStorage, signal?: AbortSignal): Promise<GroupSettings> {
@@ -39,17 +38,20 @@ export async function writeGroupSettings(storage: GroupStorage, content: Buffer)
   return written.commitSha
 }
 
-export async function updateGroupSettings(repo: StoredRepo, change: Partial<GroupSettings>, credentials: StorageCredentials): Promise<void> {
+export type SettingsChange = Partial<GroupSettings> | ((current: GroupSettings) => Partial<GroupSettings>)
+
+export async function updateGroupSettings(repo: StoredRepo, change: SettingsChange, credentials: StorageCredentials): Promise<GroupSettings> {
   const storage = openGroupStorage(repo, credentials)
-  await assertNoActiveHost(storage)
-  for (let attempt = 1; ; attempt++) {
-    const current = await requireGroupSettings(storage)
-    try {
-      await writeGroupSettings(storage, encodeGroupSettings({ ...current, ...change }))
-      return
-    } catch (error) {
-      if (!storage.isWriteConflict(error) || attempt === STALE_WRITE_ATTEMPTS) throw error
-      await delay(STALE_WRITE_RETRY_DELAY_MS)
-    }
-  }
+  const content = await rewriteFile(storage, {
+    location: SETTINGS_LOCATION,
+    message: SETTINGS_COMMIT_MESSAGE,
+    compose: (file) => {
+      if (!file) throw new Error(SETTINGS_MISSING_MESSAGE)
+      const current = decodeGroupSettings(file)
+      return encodeGroupSettings({ ...current, ...(typeof change === 'function' ? change(current) : change) })
+    },
+    // Whoever hosts sends the world to this same branch, and could not if it moved.
+    assertAllowed: () => assertNoActiveHost(storage)
+  })
+  return decodeGroupSettings(content)
 }

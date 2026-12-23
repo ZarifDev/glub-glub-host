@@ -11,12 +11,6 @@
   border-radius: var(--button-radius, var(--radius-md));
   font-weight: var(--font-weight-semibold);
   text-align: center;
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard),
-    opacity var(--duration-fast) var(--ease-standard),
-    outline-color var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-standard);
 }
 
 .button-icon {
@@ -89,7 +83,7 @@
 }
 
 .button[data-variant='surface']:hover:not(:disabled) {
-  background: linear-gradient(var(--surface-hover), var(--surface-hover)), var(--surface-action-primary);
+  background: var(--surface-action-primary-hover);
 }
 
 .button[data-variant='success'] {
@@ -124,7 +118,6 @@
 .button[data-variant='success-secondary'] {
   --button-outline: var(--success);
   --button-text: var(--text-success-action);
-  --button-hover-text: var(--text-on-accent);
 }
 
 .button[data-variant='neutral-secondary'] {
@@ -140,7 +133,7 @@
 
 .button[data-variant$='secondary']:hover:not(:disabled) {
   background: var(--button-outline);
-  color: var(--button-hover-text, var(--text-on-bright-action));
+  color: var(--button-hover-text, var(--text-on-accent));
 }
 
 .button[data-variant$='secondary']:focus-visible {

@@ -1,0 +1,26 @@
+@media (prefers-reduced-motion: no-preference) {
+  :is(.screen-frame, .screen-body):has(.section-toggle) {
+    scroll-behavior: smooth;
+  }
+}
+
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  scroll-margin-block-end: var(--size-reveal-peek);
+  padding: var(--space-sm) var(--space-row-inset);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.section-toggle:hover,
+.section-toggle[aria-expanded='true'] {
+  color: var(--text-primary);
+}
+
+.section-toggle-chevron {
+  font-size: var(--size-icon-caret);
+}

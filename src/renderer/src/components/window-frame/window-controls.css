@@ -16,7 +16,6 @@
   width: var(--size-window-control-width);
   height: var(--size-window-control-height);
   color: var(--text-window-control);
-  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .window-control:hover {

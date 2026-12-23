@@ -6,6 +6,11 @@
   background: var(--surface-track);
 }
 
+.avatar[data-size='medium'] {
+  width: var(--size-avatar-medium);
+  height: var(--size-avatar-medium);
+}
+
 .avatar[data-size='large'] {
   width: var(--size-avatar-large);
   height: var(--size-avatar-large);

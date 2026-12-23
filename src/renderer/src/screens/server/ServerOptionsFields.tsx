@@ -1,25 +1,16 @@
-import type { Difficulty } from '../../../../shared/contract'
-import { MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE } from '../../../../shared/initial-states'
-import { faCaretDown } from '@fortawesome/free-solid-svg-icons'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { ReactNode } from 'react'
+import { canCarryAgent } from '../../../../shared/agent-support'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { OnlineModeRow } from '../../components/online-mode-row/OnlineModeRow'
-import { SelectRow } from '../../components/select-row/SelectRow'
 import { ToggleRow } from '../../components/toggle-row/ToggleRow'
-import { rangeOptions } from '../../format/range-options'
-import type { GroupInfoState } from '../../hooks/use-group-info'
 import { VersionSelect } from '../../components/version-select/VersionSelect'
+import type { GroupInfoState } from '../../hooks/use-group-info'
+import { DedicatedServerFields } from './DedicatedServerFields'
+import { PLAYER_ROWS } from './property-rows'
+import { PropertyRows } from './PropertyRows'
+import { RulesGroup } from './RulesGroup'
 import { useServerOptions } from './use-server-options'
-
-const DIFFICULTY_OPTIONS: { value: Difficulty; label: string }[] = [
-  { value: 'peaceful', label: 'Pacífico' },
-  { value: 'easy', label: 'Fácil' },
-  { value: 'normal', label: 'Normal' },
-  { value: 'hard', label: 'Difícil' }
-]
-const DISTANCE_OPTIONS = rangeOptions(MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE, (chunks) => `${chunks} chunks`)
 
 interface ServerOptionsFieldsProps {
   groupInfo: GroupInfoState
@@ -27,63 +18,43 @@ interface ServerOptionsFieldsProps {
   isSessionActive: boolean
   versions?: string[]
   isVersionEditable: boolean
-  /** Groups that come before the advanced one. */
+  chosenMemoryMb?: number
+  /** Groups that come before the rules. */
   children: ReactNode
 }
 
-/** What the game is like and what it costs the host. */
-export function ServerOptionsFields({ groupInfo, canEdit, isSessionActive, versions, isVersionEditable, children }: ServerOptionsFieldsProps) {
+/** What the group chooses for its server, whoever hosts. */
+export function ServerOptionsFields({ groupInfo, canEdit, isSessionActive, versions, isVersionEditable, chosenMemoryMb, children }: ServerOptionsFieldsProps) {
   const { options, isDisabled, change, errorMessage } = useServerOptions(groupInfo, canEdit, isSessionActive)
 
   return (
     <>
-      <ListGroup title="Jogo" hasFields>
+      <ListGroup title="Jogo">
         <VersionSelect groupInfo={groupInfo} versions={versions} isEditable={isVersionEditable} />
         <OnlineModeRow groupInfo={groupInfo} isEditable={canEdit && !isSessionActive} />
-        <SelectRow
-          label="Dificuldade"
-          value={options?.difficulty}
-          options={DIFFICULTY_OPTIONS}
-          isDisabled={isDisabled}
-          onChange={(difficulty) => void change({ difficulty: difficulty as Difficulty })}
-        />
-        <ToggleRow label="PvP" isOn={options?.isPvpAllowed ?? false} isDisabled={isDisabled} onChange={(isPvpAllowed) => void change({ isPvpAllowed })} />
+        <PropertyRows rows={PLAYER_ROWS} info={groupInfo.info} isDisabled={isDisabled} change={change} />
       </ListGroup>
       {children}
-      <details className="server-advanced">
-        <summary className="list-group-title">
-          Desempenho
-          <FontAwesomeIcon icon={faCaretDown} aria-hidden="true" />
-        </summary>
-        <ListGroup hasFields>
-          <SelectRow
-            label="Visão"
-            value={options && String(options.viewDistance)}
-            options={DISTANCE_OPTIONS}
-            isDisabled={isDisabled}
-            onChange={(chunks) => void change({ viewDistance: Number(chunks), areDistancesChosen: true })}
-          />
-          <SelectRow
-            label="Simulação"
-            value={options && String(options.simulationDistance)}
-            options={DISTANCE_OPTIONS}
-            isDisabled={isDisabled}
-            onChange={(chunks) => void change({ simulationDistance: Number(chunks), areDistancesChosen: true })}
-          />
+      <RulesGroup title="Regras" info={groupInfo.info} isDisabled={isDisabled} change={change} />
+      {(!groupInfo.info || canCarryAgent(groupInfo.info)) && (
+        <ListGroup title="Desempenho">
           <ToggleRow
-            label="Simulação adaptativa na LAN"
-            isOn={options?.isLanSimulationAdaptive === true && options.simulationDistance > MIN_CHUNK_DISTANCE}
-            isDisabled={isDisabled || options?.simulationDistance === MIN_CHUNK_DISTANCE}
+            label="Simulação adaptativa"
+            hint="Diminui a simulação quando o servidor pesa e depois volta"
+            isOn={options?.isLanSimulationAdaptive === true}
+            isDisabled={isDisabled}
             onChange={(isLanSimulationAdaptive) => void change({ isLanSimulationAdaptive })}
           />
           <ToggleRow
-            label="Antecipar terreno na LAN"
+            label="Antecipar terreno"
+            hint="Prepara o terreno antes de alguém chegar nele"
             isOn={options?.isLanTerrainPrefetchEnabled === true}
             isDisabled={isDisabled}
             onChange={(isLanTerrainPrefetchEnabled) => void change({ isLanTerrainPrefetchEnabled })}
           />
         </ListGroup>
-      </details>
+      )}
+      <DedicatedServerFields groupInfo={groupInfo} isDisabled={isDisabled} isSessionActive={isSessionActive} chosenMemoryMb={chosenMemoryMb} change={change} />
       <ErrorMessage message={errorMessage} />
     </>
   )

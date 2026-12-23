@@ -1,3 +1,4 @@
+import { chosenCommandAccess, isCommandAccess, type CommandAccess } from '../../shared/command-access'
 import type {
   BackupEntry,
   CreateGroupRequest,
@@ -6,7 +7,6 @@ import type {
   GroupSettings,
   JoinState,
   LocalProfile,
-  PendingInvite,
   ServerOptions,
   StorageKind,
   StoredRepo,
@@ -28,7 +28,8 @@ import { pictureOf } from '../../shared/picture'
 import { SerialQueue } from '../storage/serial-queue'
 import { publishPlayerProfile, readPlayerProfile, type PlayerProfile } from './player-profiles'
 import { createGroup } from './create-group'
-import { readGroupSettings, requireGroupSettings, updateGroupSettings } from './group-settings'
+import { readGroupSettings, requireGroupSettings, updateGroupSettings, type SettingsChange } from './group-settings'
+import { readCommandAccess, writeCommandAccess } from './stored-command-access'
 import { decodeInvite, encodeInvite } from './invite-code'
 import { JoinFlow } from './join-flow'
 import { earlierPlacesOf, moveGroup } from './move-group'
@@ -42,10 +43,11 @@ const GROUP_IN_USE_MESSAGE = 'Servidor em uso'
 const REPO_REFERENCE = /^([a-z\d-]+)\/([a-z\d_-][a-z\d_.-]*)$/i
 const MANUAL_PASSWORD_MESSAGE = 'Não mudei a senha no Radmin'
 const MANAGE_OWNER_ONLY_MESSAGE = 'Só o dono do servidor pode fazer isso'
+const INVALID_COMMAND_ACCESS_MESSAGE = 'Escolha inválida'
 const NAME_REQUIRED_MESSAGE = 'Digite um nome'
+const STILL_IN_NETWORK_MESSAGE = 'Saia da rede no Radmin'
 const OWNER_STAYS_MESSAGE = 'O dono não sai do servidor'
 const UNSENT_WORLD_MESSAGE = 'Envie o mundo pendente antes'
-const LOGIN_REQUIRED_FOR_INVITE_MESSAGE = 'Diga quem convidar'
 const MODS_PIN_VERSION_MESSAGE = 'Remova os mods antes'
 const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
 const MOVE_START: TransferProgress = { doneBytes: 0, totalBytes: 0 }
@@ -99,6 +101,8 @@ export class GroupService {
   // In order, so an older picture never lands after a newer one.
   private readonly profileQueue = new SerialQueue()
   private readonly saved: SavedGroups
+  // The screen does not wait for a save, so the last one asked for must also be the last one written.
+  private readonly settingsWrites = new SerialQueue()
   readonly mods: ModPublishing
   readonly overview: GroupOverview
 
@@ -106,7 +110,7 @@ export class GroupService {
     this.saved = new SavedGroups(deps)
     this.mods = new ModPublishing(deps, this.saved, {
       assertNoActiveSession: () => this.assertNoActiveSession(),
-      change: (change, expected) => this.changeGroupSettings(change, expected)
+      change: (change, repo) => this.changeGroupSettings(change, repo)
     })
     this.overview = new GroupOverview(deps, this.saved)
   }
@@ -369,6 +373,14 @@ export class GroupService {
     })
   }
 
+  /** The owner stays: leaving would delete the network for everyone. So does a network another server uses. */
+  private async leaveNetwork(group: Group, login: string): Promise<void> {
+    const { groups, ...profile } = await this.deps.profiles.load()
+    if (findActiveGroup({ groups, ...profile }) !== group) throw new Error(GROUP_CHANGED_MESSAGE)
+    if (isOwnedBy(group, login) || groups.some((known) => known !== group && known.radminNetwork === group.radminNetwork)) return
+    if (!(await this.deps.radmin.leave(group, false))) throw new Error(STILL_IN_NETWORK_MESSAGE)
+  }
+
   async leaveGroup(repo: WorldRepo): Promise<void> {
     const { group, credentials, profile } = await this.saved.requireSignedIn()
     if (!repo || !group || !isSameRepo(group, repo)) throw new Error(GROUP_CHANGED_MESSAGE)
@@ -377,6 +389,7 @@ export class GroupService {
     // Even a stale heartbeat can belong to a host that lost the storage while still playing.
     const found = group.awaitsAccess ? undefined : await readLock(openGroupStorage(group, credentials))
     if (found && !found.lock?.movedTo) throw new Error(GROUP_IN_USE_MESSAGE)
+    await this.leaveNetwork(group as Group, profile.account.login)
     await this.deps.profiles.update((current) => {
       this.assertGroupUnused()
       if (accountOf(current, group)?.login !== profile.account.login || findActiveGroup(current) !== group) throw new Error(GROUP_CHANGED_MESSAGE)
@@ -406,9 +419,11 @@ export class GroupService {
   async removeMember(repo: WorldRepo, login: string): Promise<void> {
     const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
     if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
-    const { operators = [] } = await requireGroupSettings(openGroupStorage(group, credentials))
-    await assertNoActiveHost(openGroupStorage(group, credentials))
+    const storage = openGroupStorage(group, credentials)
+    const [{ operators = [] }, commandAccess] = await Promise.all([requireGroupSettings(storage), readCommandAccess(storage), assertNoActiveHost(storage)])
     if (operators.includes(login.toLowerCase())) await this.setOperator(group, login, false)
+    // Kept as a choice, not dropped: a server that already gave the commands takes them back.
+    if (chosenCommandAccess(commandAccess, login) === 'always') await this.setCommandAccess(group, login, 'hosting')
     await openGroupAccess(group, credentials).removeMember(login)
   }
 
@@ -436,8 +451,9 @@ export class GroupService {
     const playerNames = this.deps.beacon.onlinePlayerNames(group)
     if (isActive) playerNames.set(profile.account.login.toLowerCase(), profile.playerName || profile.account.login)
     const storage = openGroupStorage(group, credentials)
-    const [settings, members] = await Promise.all([
+    const [settings, accesses, members] = await Promise.all([
       readGroupSettings(storage).catch((error: unknown) => void console.warn('Operadores não lidos', error)),
+      readCommandAccess(storage).catch((error: unknown) => void console.warn('Permissões de comandos não lidas', error)),
       openGroupAccess(group, credentials).listMembers()
     ])
     const operators = settings?.operators ?? []
@@ -449,52 +465,56 @@ export class GroupService {
           ? { nick: profile.playerName, ...pictureOf(profile) }
           : await readPlayerProfile(storage, member.login).catch((error: unknown) => void console.warn('Perfil de membro não lido', error))
         const isOperator = operators.includes(member.login.toLowerCase())
-        return { ...member, isOperator, isOnline: announced !== undefined, playerName: announced ?? shared?.nick, photo: shared?.photo, isGitHubPhoto: shared?.isGitHubPhoto }
+        const commandAccess = chosenCommandAccess(accesses, member.login) ?? 'hosting'
+        return { ...member, isOperator, commandAccess, isOnline: announced !== undefined, playerName: announced ?? shared?.nick, photo: shared?.photo, isGitHubPhoto: shared?.isGitHubPhoto }
       })
     )
   }
 
-  async addMember(login: string): Promise<void> {
-    const trimmed = login.trim()
-    if (trimmed === '') throw new Error(LOGIN_REQUIRED_FOR_INVITE_MESSAGE)
-    const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
-    await openGroupAccess(group, credentials).addMember(trimmed)
+  setOperator(repo: WorldRepo, login: string, isOperator: boolean): Promise<void> {
+    const changed = login.toLowerCase()
+    return this.settingsWrites.run(async () => {
+      const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
+      if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
+      const withRole = ({ operators = [] }: GroupSettings) => {
+        const others = operators.filter((operator) => operator !== changed)
+        return { operators: isOperator ? [...others, changed] : others }
+      }
+      const { operators } = await updateGroupSettings(group, withRole, credentials)
+      await this.saved.update(group, { operators })
+    })
   }
 
-  async listInvites(): Promise<PendingInvite[]> {
-    const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
-    return openGroupAccess(group, credentials).listInvites()
-  }
-
-  async reinvite(login: string): Promise<void> {
-    const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE)
-    await openGroupAccess(group, credentials).reinvite(login)
-  }
-
-  async setOperator(repo: WorldRepo, login: string, isOperator: boolean): Promise<void> {
-    const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
-    if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
-    const { operators = [] } = await requireGroupSettings(openGroupStorage(group, credentials))
-    const others = operators.filter((operator) => operator !== login.toLowerCase())
-    const next = isOperator ? [...others, login.toLowerCase()] : others
-    await updateGroupSettings(group, { operators: next }, credentials)
-    await this.saved.update(group, { operators: next })
+  async setCommandAccess(repo: WorldRepo, login: string, access: CommandAccess): Promise<void> {
+    if (!isCommandAccess(access)) throw new Error(INVALID_COMMAND_ACCESS_MESSAGE)
+    await this.settingsWrites.run(async () => {
+      const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
+      await writeCommandAccess(openGroupStorage(group, credentials), login, access)
+    })
   }
 
   /** Mods are built for one game version, so it only changes without them. */
-  async setMinecraftVersion(minecraftVersion: string): Promise<void> {
-    const { credentials, group } = await this.saved.requireActiveGroup()
-    const { mods } = await requireGroupSettings(openGroupStorage(group, credentials))
-    if (mods) throw new Error(MODS_PIN_VERSION_MESSAGE)
-    return this.changeGroupSettings({ minecraftVersion }, group)
+  setMinecraftVersion(repo: WorldRepo, minecraftVersion: string): Promise<void> {
+    return this.changeGroupSettings(({ mods }) => {
+      if (mods) throw new Error(MODS_PIN_VERSION_MESSAGE)
+      return { minecraftVersion }
+    }, repo)
   }
 
-  setOnlineMode(isOnlineMode: boolean): Promise<void> {
-    return this.changeGroupSettings({ isOnlineMode })
+  setOnlineMode(repo: WorldRepo, isOnlineMode: boolean): Promise<void> {
+    return this.changeGroupSettings({ isOnlineMode }, repo)
   }
 
-  setServerOptions(serverOptions: ServerOptions): Promise<void> {
-    return this.changeGroupSettings({ serverOptions })
+  setServerOptions(repo: WorldRepo, serverOptions: ServerOptions): Promise<void> {
+    return this.changeGroupSettings({ serverOptions }, repo)
+  }
+
+  get isSavingSettings(): boolean {
+    return this.settingsWrites.isBusy
+  }
+
+  whenSettingsSaved(): Promise<void> {
+    return this.settingsWrites.whenIdle()
   }
 
   async listBackups(): Promise<BackupEntry[]> {
@@ -520,10 +540,12 @@ export class GroupService {
     await this.deps.logout(requestedKind ?? (group ? storageKindOf(group) : 'github'))
   }
 
-  private async changeGroupSettings(change: Partial<GroupSettings>, expected?: WorldRepo): Promise<void> {
+  private async changeGroupSettings(change: SettingsChange, repo?: WorldRepo): Promise<void> {
     this.assertNoActiveSession()
-    const { credentials, group } = await this.saved.requireManagedGroup(expected)
-    await updateGroupSettings(group, change, credentials)
+    await this.settingsWrites.run(async () => {
+      const { credentials, group } = await this.saved.requireManagedRepo(repo)
+      await updateGroupSettings(group, change, credentials)
+    })
   }
 
   private async startJoin(repo: StoredRepo, inviteGroup?: Group): Promise<void> {

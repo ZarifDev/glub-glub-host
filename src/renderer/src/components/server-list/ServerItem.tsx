@@ -1,9 +1,10 @@
-import type { Group, GroupActivity } from '../../../../shared/contract'
+import type { Group, GroupActivity, GroupMember } from '../../../../shared/contract'
 import { describeServerActivity, type ServerActivity } from '../../../../shared/session-phases'
 import { useGroupActivity } from '../../hooks/use-group-activity'
 import { useSessionSnapshot, withAnnouncedActivity } from '../../hooks/use-session-status'
 import { useSyncStatus } from '../../hooks/use-sync-status'
 import { useServerSummary } from '../../hooks/use-server-summary'
+import type { MenuPosition } from '../context-menu/ContextMenu'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
 import { ServerAvatars } from './ServerAvatars'
 import './server-item.css'
@@ -26,6 +27,7 @@ interface ServerItemProps {
   server: Group
   accountLogin: string
   isActive: boolean
+  isHighlighted: boolean
   activity?: ServerActivity
   observed?: GroupActivity
   activityRefresh: number
@@ -35,9 +37,11 @@ interface ServerItemProps {
   pictureKey: string
   isDisabled: boolean
   onSelect: () => void
+  onOpenMember: (login?: string) => void
+  onMemberMenu: (member: GroupMember, position: MenuPosition) => void
 }
 
-export function ServerItem({ server, accountLogin, isActive, activity, observed, activityRefresh, summaryRefresh, loginsInGame, pictureKey, isDisabled, onSelect }: ServerItemProps) {
+export function ServerItem({ server, accountLogin, isActive, isHighlighted, activity, observed, activityRefresh, summaryRefresh, loginsInGame, pictureKey, isDisabled, onSelect, onOpenMember, onMemberMenu }: ServerItemProps) {
   const groupActivity = useGroupActivity(server, !isActive, activityRefresh, observed?.activity)
   const status = withAnnouncedActivity(useSessionSnapshot(server), observed)
   const sync = useSyncStatus(server)
@@ -46,21 +50,22 @@ export function ServerItem({ server, accountLogin, isActive, activity, observed,
   const { info, members } = useServerSummary(server, accountLogin, pictureKey, summaryRefresh)
   const hasMods = info ? info.mods !== undefined : server.hasMods
   const kind = hasMods ? MODPACK_LABEL : VANILLA_LABEL
+  const detail = info ? `${info.minecraftVersion} - ${kind}` : kind
   return (
     <button
-      className={`server-item${isActive ? ' server-item-active' : ''}`}
+      className={`server-item${isHighlighted ? ' server-item-active' : ''}`}
       type="button"
       aria-current={isActive || undefined}
       disabled={isDisabled}
       onMouseDown={skipMouseFocus}
-      onClick={isActive ? undefined : onSelect}
+      onClick={isHighlighted ? undefined : onSelect}
     >
       <span className="server-item-title">
         <span className="server-item-name">{server.name}</span>
         <span className="server-item-status" data-activity={shownActivity} role="img" aria-label={ACTIVITY_LABEL[shownActivity]} />
       </span>
-      <span className="server-item-detail">{info ? `${info.minecraftVersion} - ${kind}` : kind}</span>
-      {members && <ServerAvatars members={members} loginsInGame={loginsInGame} />}
+      <span className="server-item-detail">{detail}</span>
+      {members && <ServerAvatars members={members} loginsInGame={loginsInGame} onOpenMember={onOpenMember} onMemberMenu={onMemberMenu} />}
     </button>
   )
 }

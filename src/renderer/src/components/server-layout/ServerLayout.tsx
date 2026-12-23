@@ -1,9 +1,9 @@
 import { faPlus, faRightToBracket } from '@fortawesome/free-solid-svg-icons'
-import { useEffect, useState, ViewTransition } from 'react'
+import { startTransition, useEffect, useState, ViewTransition } from 'react'
 import type { ReactNode } from 'react'
 import type { Group, Picture, UpdateState, WorldRepo } from '../../../../shared/contract'
 import { describeServerActivity, isActivePhase } from '../../../../shared/session-phases'
-import { isSameRepo } from '../../../../shared/world-repo'
+import { isSameRepo, repoKey } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import type { GroupStep } from '../../app/group-step'
 import { useAsyncAction } from '../../hooks/use-async-action'
@@ -11,6 +11,7 @@ import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSyncStatus } from '../../hooks/use-sync-status'
 import { canPreviewSession } from '../../screens/main/preview-states'
 import { AppUpdate } from '../app-update/AppUpdate'
+import { ServerMemberMenu, type MemberMenuTarget } from '../member-menu/ServerMemberMenu'
 import { ProfileButton } from '../profile-button/ProfileButton'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { Button } from '../button/Button'
@@ -27,13 +28,15 @@ interface ServerLayoutProps {
   update: UpdateState
   onChooseGroupStep: (step: GroupStep) => void
   onOpenSettings: () => void
-  onProfileChanged: () => void
+  onOpenMember: (server: WorldRepo, login?: string) => void
+  onProfileChanged: () => Promise<string | undefined>
   devMode?: { isOn: boolean; onChange: (enabled: boolean) => void }
   children: ReactNode
 }
 
-export function ServerLayout({ accountLogin, playerName, picture, servers, activeServer, update, onChooseGroupStep, onOpenSettings, onProfileChanged, devMode, children }: ServerLayoutProps) {
+export function ServerLayout({ accountLogin, playerName, picture, servers, activeServer, update, onChooseGroupStep, onOpenSettings, onOpenMember, onProfileChanged, devMode, children }: ServerLayoutProps) {
   const [pendingServer, setPendingServer] = useState<WorldRepo>()
+  const [memberMenu, setMemberMenu] = useState<MemberMenuTarget>()
   const { isBusy, errorMessage, run } = useAsyncAction()
   const status = useSessionStatus(activeServer)
   const sync = useSyncStatus(activeServer)
@@ -44,21 +47,24 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
     if (import.meta.env.DEV && devMode?.isOn && !canPreview) devMode.onChange(false)
   }, [canPreview, devMode])
 
-  useEffect(() => {
-    if (pendingServer && isSameRepo(pendingServer, activeServer)) setPendingServer(undefined)
-  }, [pendingServer, activeServer])
-
   const switchServer = (server: WorldRepo) => {
     setPendingServer(server)
     void run(async () => {
+      let failure: string | undefined
       try {
         await hostApi.switchGroup(server)
-      } catch (error) {
-        setPendingServer(undefined)
-        throw error
+        failure = await onProfileChanged()
+      } finally {
+        // With the new profile, so the highlight does not step back to the old server in between.
+        startTransition(() => setPendingServer(undefined))
       }
-      onProfileChanged()
+      if (failure) throw new Error(failure)
     })
+  }
+
+  const openMember = (server: WorldRepo, login?: string) => {
+    onOpenMember(server, login)
+    if (!isSameRepo(server, activeServer)) switchServer(server)
   }
 
   return (
@@ -79,16 +85,27 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
             pictureKey={JSON.stringify(picture)}
             servers={servers}
             selectedServer={activeServer}
+            pendingServer={pendingServer}
             selectedActivity={describeServerActivity(status, sync.phase)}
             isLocalSession={isActivePhase(status.phase)}
             loginsInGame={status.loginsInGame}
             isDisabled={isLocked}
             onSelect={switchServer}
+            onOpenMember={openMember}
+            onMemberMenu={(server, member, position) => setMemberMenu({ server, member, position })}
           />
           <footer className="server-sidebar-footer">
             <ErrorMessage message={errorMessage} />
-            <Button label="Entrar" icon={faRightToBracket} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('code')} />
-            <Button label="Criar" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('create')} />
+            {memberMenu && (
+              <ServerMemberMenu
+                key={`${repoKey(memberMenu.server)}/${memberMenu.member.login}/${memberMenu.position.x}/${memberMenu.position.y}`}
+                target={memberMenu}
+                selfLogin={accountLogin}
+                onOpen={() => openMember(memberMenu.server, memberMenu.member.login)}
+              />
+            )}
+            <Button label="Entrar" hint="Entra em um servidor com convite" icon={faRightToBracket} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('code')} />
+            <Button label="Criar" hint="Cria um servidor novo" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('create')} />
           </footer>
         </aside>
         <main className="server-stage" inert={Boolean(pendingServer)}>{children}</main>

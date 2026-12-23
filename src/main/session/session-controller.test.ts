@@ -80,6 +80,29 @@ describe('switching servers', () => {
     expect(publishStatus.mock.lastCall?.[0].isHostStatusUnavailable).toBeUndefined()
   })
 
+  it('hands out the saved state of every server before one is chosen', async () => {
+    const publishStatus = vi.fn<(status: SessionStatus) => void>()
+    const read = vi.fn(async ({ name }: { name: string }) => (name === 'mundo' ? { availability: 'open' as const } : undefined))
+    const controller = new SessionController({
+      availability: { read, save: vi.fn(async () => undefined) },
+      publishStatus,
+      publishSyncStatus: vi.fn(),
+      createSession: () => ({ isBusy: false, open: vi.fn(), close: vi.fn() }) as unknown as PlaySession
+    })
+    const saved = { owner: 'ana', name: 'mundo' }
+    await controller.restoreAvailability([saved, { owner: 'ana', name: 'novo' }])
+    expect(publishStatus).toHaveBeenCalledOnce()
+    expect(publishStatus.mock.lastCall?.[0]).toMatchObject({ repo: saved, isLookingForHost: true, lastKnownAvailability: 'open' })
+
+    const account = { login: 'ana', avatarUrl: '' }
+    controller.attach({
+      profile: { ...EMPTY_PROFILE, account }, account,
+      credentials: { token: 'token', onUnauthorized: vi.fn() },
+      group: { ...saved, radminNetwork: 'rede', radminPassword: '' }
+    })
+    for (const [status] of publishStatus.mock.calls) expect(status.lastKnownAvailability).toBe('open')
+  })
+
   it('keeps a local error visible after switching away and finding no remote host', () => {
     const account = { login: 'ana', avatarUrl: '' }
     const profile = { ...EMPTY_PROFILE, account }

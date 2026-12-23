@@ -15,21 +15,19 @@ interface OnlineModeRowProps {
 }
 
 /** Goes to every host through the group settings. */
-export function OnlineModeRow({ groupInfo: { info, update }, isEditable }: OnlineModeRowProps) {
-  const { isBusy, errorMessage, run } = useAsyncAction()
+export function OnlineModeRow({ groupInfo: { repo, info, save }, isEditable }: OnlineModeRowProps) {
+  const { errorMessage, run } = useAsyncAction()
   const change = (isOnlineMode: boolean) =>
-    run(async () => {
-      await hostApi.setOnlineMode(isOnlineMode)
-      update({ isOnlineMode })
-    })
+    run(() => save({ isOnlineMode }, () => hostApi.setOnlineMode(repo, isOnlineMode)))
 
   return (
     <>
       <SelectRow
         label="Quem entra"
+        hint="Contas oficiais: só Minecraft original. Por nick: qualquer conta"
         value={info ? String(info.isOnlineMode) : undefined}
         options={ONLINE_MODE_OPTIONS}
-        isDisabled={!isEditable || isBusy}
+        isDisabled={!isEditable}
         onChange={(chosen) => void change(chosen === 'true')}
       />
       <ErrorMessage message={errorMessage} />

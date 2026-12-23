@@ -1,6 +1,8 @@
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { mkdir } from 'node:fs/promises'
+import { totalmem } from 'node:os'
 import { dirname } from 'node:path'
+import type { CommandAccess } from '../../shared/command-access'
 import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, MinecraftLauncher, PhotoSource, ServerOptions, StorageKind, StoredRepo, WorldRepo } from '../../shared/contract'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
@@ -17,8 +19,9 @@ import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
 import { listLauncherShortcuts, openLauncher } from '../launcher/launcher-service'
 import { listInstalledPacks } from '../mods/installed-packs'
+import { describeServerMemory } from '../session/minecraft/memory-budget'
 import type { SessionController } from '../session/session-controller'
-import { changeAutoSync, changeBackupLimit, changeBackupsDir, changeOpensAtLogin, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
+import { changeAutoSync, changeBackupLimit, changeBackupsDir, changeOpensAtLogin, changeServerMemory, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
 import { runChecks } from '../setup/checks'
 import { openRadmin } from '../setup/radmin'
 import { downloadAndRunRadminInstaller } from '../setup/radmin-installer'
@@ -175,8 +178,12 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   })
   handle(IpcChannel.listPendingMods, () => groups.mods.listPendingMods())
   handle(IpcChannel.removePendingMod, (_event, path: string) => groups.mods.removePendingMod(path))
-  handle(IpcChannel.setModGameOnly, async (_event, sha1: string, isGameOnly: boolean) => {
-    await groups.mods.setModGameOnly(sha1, isGameOnly)
+  handle(IpcChannel.setModGameOnly, async (_event, repo: WorldRepo, sha1: string, isGameOnly: boolean) => {
+    await groups.mods.setModGameOnly(repo, sha1, isGameOnly)
+  })
+
+  handle(IpcChannel.setPackGameOnly, async (_event, repo: WorldRepo, isGameOnly: boolean) => {
+    await groups.mods.setPackGameOnly(repo, isGameOnly)
   })
 
   handle(IpcChannel.removeAddedMod, async (_event, sha1: string) => {
@@ -197,13 +204,15 @@ export function registerIpc(deps: IpcDeps): () => boolean {
     groups.updateRadmin(repo, network, password)
   )
 
-  handle(IpcChannel.addMember, (_event, login: string) => groups.addMember(login))
-  handle(IpcChannel.listInvites, () => groups.listInvites())
-  handle(IpcChannel.reinvite, (_event, login: string) => groups.reinvite(login))
   handle(IpcChannel.setOperator, (_event, repo: WorldRepo, login: string, isOperator: boolean) => groups.setOperator(repo, login, isOperator))
-  handle(IpcChannel.setMinecraftVersion, (_event, version: string) => groups.setMinecraftVersion(version))
-  handle(IpcChannel.setOnlineMode, (_event, isOnlineMode: boolean) => groups.setOnlineMode(isOnlineMode))
-  handle(IpcChannel.setServerOptions, (_event, options: ServerOptions) => groups.setServerOptions(options))
+  handle(IpcChannel.setCommandAccess, async (_event, repo: WorldRepo, login: string, access: CommandAccess) => {
+    await groups.setCommandAccess(repo, login, access)
+    sessions.refreshCommandAccess(repo)
+  })
+  handle(IpcChannel.kickMember, (_event, repo: WorldRepo, login: string) => sessions.kickMember(repo, login))
+  handle(IpcChannel.setMinecraftVersion, (_event, repo: WorldRepo, version: string) => groups.setMinecraftVersion(repo, version))
+  handle(IpcChannel.setOnlineMode, (_event, repo: WorldRepo, isOnlineMode: boolean) => groups.setOnlineMode(repo, isOnlineMode))
+  handle(IpcChannel.setServerOptions, (_event, repo: WorldRepo, options: ServerOptions) => groups.setServerOptions(repo, options))
   handle(IpcChannel.listBackups, () => groups.listBackups())
   handle(IpcChannel.deleteLocalBackup, (_event, repo: WorldRepo, name: string) => groups.deleteLocalBackup(repo, name))
 
@@ -211,7 +220,11 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.listLauncherShortcuts, () => listLauncherShortcuts())
   handle(IpcChannel.returnToGame, (_event, repo: WorldRepo) => sessions.returnToGame(repo))
   handle(IpcChannel.openLauncher, (_event, launcher: MinecraftLauncher) => openLauncher(launcher, sessions.gameDirs))
-  handle(IpcChannel.play, (_event, repo: WorldRepo, mode?: HostingMode) => sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server'))
+  handle(IpcChannel.play, async (_event, repo: WorldRepo, mode?: HostingMode) => {
+    // Settings share the world's branch: one written after the server opens would keep its world from being sent.
+    await groups.whenSettingsSaved()
+    await sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server')
+  })
   handle(IpcChannel.diagnoseChunks, (_event, repo: WorldRepo) =>
     deps.diagnostics.record(() => sessions.diagnosticPid(repo), sessions.diagnosticSources(repo)))
   handle(IpcChannel.markStall, (_event, id: string) => deps.diagnostics.markStall(id))
@@ -235,6 +248,8 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   })
   handle(IpcChannel.resetBackupsFolder, () => changeBackupsDir(profiles, undefined))
   handle(IpcChannel.setBackupLimit, (_event, limit: number) => changeBackupLimit(profiles, limit))
+  handle(IpcChannel.getServerMemory, () => describeServerMemory(totalmem()))
+  handle(IpcChannel.setServerMemory, (_event, memoryMb?: number) => changeServerMemory(profiles, memoryMb))
   handle(IpcChannel.setAutoSync, async (_event, isEnabled: boolean) => {
     await changeAutoSync(profiles, isEnabled)
     sessions.wakeSync()

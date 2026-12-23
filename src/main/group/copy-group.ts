@@ -139,7 +139,7 @@ export async function copyGroup(request: GroupCopyRequest): Promise<string> {
   const { from, to, onProgress, signal } = request
   const source = openGroupStorage(from.repo, from.credentials)
   const target = openGroupStorage(to.repo, to.credentials)
-  // Operators are logins of the old place, which name nobody in the new one.
+  // These name logins of the old place, which are nobody in the new one.
   const { operators: _operators, mods, ...settings } = await requireGroupSettings(source, signal)
   const world = await readBranch(source, WORLD_BRANCH, signal)
   const backups: StoredBranch[] = []

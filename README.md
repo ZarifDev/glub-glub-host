@@ -6,10 +6,10 @@ Jogue o mesmo mundo de Minecraft Java com amigos, sem alugar servidor: quem esti
 
 ## Instalar
 
-Você precisa de Windows 10 ou 11, Minecraft Java e uma conta no GitHub ou no [Google](#google-drive) (gratuitas).
+Você precisa de Windows 10 ou 11, Minecraft Java e uma conta no GitHub (gratuita).
 
 1. Abra o arquivo baixado. Se o Windows avisar que o editor é desconhecido, clique em **Mais informações** e **Executar assim mesmo**.
-2. No app, clique em **Entrar com GitHub** (ao continuar, você aceita o EULA do Minecraft), depois em **Entrar**, e confirme no GitHub o código mostrado. Com o Google, permita o acesso no navegador.
+2. No app, clique em **Entrar com GitHub** (ao continuar, você aceita o EULA do Minecraft), depois em **Entrar**, e confirme no GitHub o código mostrado.
 3. Escolha o seu nick do Minecraft.
 4. Se o app pedir o Radmin VPN, clique em **Baixar Radmin**. É ele que liga os PCs do servidor.
 
@@ -27,14 +27,14 @@ Cada servidor aparece na barra lateral, onde também ficam os botões **Criar** 
 - **Entrar com código:** cole o código recebido.
 - **Servidor na lista:** se o dono estiver online na rede do Radmin, o servidor aparece na própria tela.
 
-O dono aceita o pedido. Ele também pode convidar em **Membros**, pelo login do GitHub ou pelo e-mail do Google.
+O dono aceita o pedido.
 
 ## Google Drive
 
-O mundo, os backups e os mods podem ficar no Google Drive em vez do GitHub. A opção só aparece nas versões do app com o Google ativado.
+**Em breve.** O mundo, os backups e os mods vão poder ficar no Google Drive em vez do GitHub. Por enquanto a opção aparece desativada. Quando estiver ativa:
 
 - **Servidor novo:** escolha em **Guardar em**, ao criar.
-- **Servidor que já existe:** o dono muda em **Servidor > Guardar em**. Cada membro precisa de uma conta de lá e de um novo aceite, e os operadores são escolhidos de novo. O lugar antigo continua com a cópia daquele dia.
+- **Servidor que já existe:** o dono muda em **Mundo > Guardar em**. Cada membro precisa de uma conta de lá e de um novo aceite, e os operadores são escolhidos de novo. O lugar antigo continua com a cópia daquele dia.
 - **Acesso:** o app pede o Drive inteiro, porque com menos um amigo não lê o que o outro enviou. Se o Google mostrar um aviso, clique em **Avançado**.
 
 ## Jogar
@@ -58,7 +58,14 @@ Na LAN, aguarde o app mostrar **Abra Multijogador**. Se a tela já estava aberta
 
 ## Desempenho
 
-Servidores novos começam com **20 chunks de visão e 12 de simulação**. Mobs fora da simulação ficam parados, mesmo visíveis. Mude os dois valores em **Servidor > Desempenho**: menos chunks pesam menos no PC de quem hospeda. A mudança vale na próxima abertura do servidor ou da LAN.
+Sem escolha sua, o servidor dedicado abre com o padrão do Minecraft: **10 chunks de visão e 10 de simulação**. O valor certo depende do PC e de quantas pessoas jogam: menos chunks pesam menos para quem hospeda, e mobs fora da simulação ficam parados, mesmo visíveis.
+
+- **Servidor > Avançado:** o que só o dedicado tem, como visão, simulação, memória e rede. A memória vale só para o seu PC; o restante, para quem hospedar.
+- **Vagas e regras:** valem para a LAN e o dedicado; as marcadas com "(Servidor dedicado)", só para ele. Na LAN, regra que ninguém escolheu fica como o jogo já faz.
+- **Membros:** o dono escolhe quem pode usar comandos no jogo, também com o servidor aberto.
+- **Na LAN:** valem a visão, a simulação e a dificuldade do jogo de quem hospeda.
+
+As outras mudanças são feitas com o servidor fechado e valem na próxima abertura.
 
 ## Deu errado?
 
@@ -79,4 +86,4 @@ Verificação: `npm test`, `npm run typecheck`, `npm run build`. Instalador loca
 
 Em um fork, ponha o Client ID de um OAuth App com **Device Flow** em `src/main/github/oauth-app.ts`. Para o Google Drive, ponha o Client ID de um app do tipo "Desktop app" em `src/shared/google-oauth-app.ts` e passe o segredo dele em `MAIN_VITE_GOOGLE_CLIENT_SECRET` no build; no GitHub Actions, é o segredo `GOOGLE_CLIENT_SECRET`.
 
-[Arquitetura](CONTEXTO.md) · [Regras](AGENTS.md)
+[Arquitetura](CONTEXTO.md) e [Regras](AGENTS.md)

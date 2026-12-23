@@ -1,6 +1,9 @@
-import { faBoxArchive, faHardDrive } from '@fortawesome/free-solid-svg-icons'
-import type { BackupEntry, WorldRepo } from '../../../../shared/contract'
+import { faBoxArchive, faCloud, faFloppyDisk, faFolderOpen, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { BackupEntry, LocalSettings, WorldRepo } from '../../../../shared/contract'
+import { repoKey } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
+import { ActionRow } from '../action-row/ActionRow'
 import { BackupLimitSelect } from '../backup-limit-select/BackupLimitSelect'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { InfoRow } from '../info-row/InfoRow'
@@ -17,23 +20,25 @@ import { useLoadedValue } from '../../hooks/use-loaded-value'
 
 const loadBackups = () => hostApi.listBackups()
 
-const backupLabel = (backup: BackupEntry): string => (backup.createdAt ? formatMoment(backup.createdAt) : backup.name)
-const backupSize = (backup: BackupEntry): string => `${formatMegabytes(backup.bytes)} MB`
+const backupLabel = ({ createdAt, name, bytes }: BackupEntry): string =>
+  `${createdAt ? `Cópia de ${formatMoment(createdAt)}` : name} (${formatMegabytes(bytes)} MB)`
 
-export function BackupsSection({ group, limit }: { group: WorldRepo; limit: number }) {
+export function BackupsSection({ group, settings }: { group: WorldRepo; settings: LocalSettings }) {
   const { value, errorMessage } = useLoadedValue(loadBackups, { cacheKey: backupsKey(group) })
   const deletion = useAsyncAction()
+  const folder = useAsyncAction()
 
-  const remove = (name: string) =>
-    deletion.run(async () => {
-      await hostApi.deleteLocalBackup(group, name)
-      updateCached<BackupEntry[]>(backupsKey(group), (backups) => backups.filter((backup) => backup.location !== 'local' || backup.name !== name))
-    })
+  const drop = (name: string) =>
+    updateCached<BackupEntry[]>(backupsKey(group), (backups) => backups.filter((backup) => backup.location !== 'local' || backup.name !== name))
+  const remove = async (name: string) => ((await deletion.run(() => hostApi.deleteLocalBackup(group, name))) ? () => drop(name) : undefined)
 
   return (
     <>
-      <ListGroup title="Backups" hasFields>
-        <BackupLimitSelect limit={limit} />
+      <ListGroup title="Backups">
+        <BackupLimitSelect limit={settings.backupLimit} />
+        <ActionRow label="Pasta dos backups" hint="Escolhe onde os backups ficam neste PC" trailingIcon={faFolderOpen} detail={settings.backupsDir ?? 'Padrão'} isDisabled={folder.isBusy} onClick={() => void folder.run(() => hostApi.pickBackupsFolder())} />
+        {settings.backupsDir && <ActionRow label="Usar a pasta padrão" hint="Volta a guardar na pasta do servidor" trailingIcon={faRotateLeft} isDisabled={folder.isBusy} onClick={() => void folder.run(() => hostApi.resetBackupsFolder())} />}
+        <ErrorMessage message={folder.errorMessage} />
       </ListGroup>
       <LoadedContent value={value} errorMessage={errorMessage}>
         {(backups) => {
@@ -43,26 +48,26 @@ export function BackupsSection({ group, limit }: { group: WorldRepo; limit: numb
           return (
             <>
               {local.length > 0 && (
-                <ListGroup title="Neste PC">
+                <ListGroup title="Neste PC" isPlain>
                   {local.map((backup) => (
                     <RemovableRow
                       key={backup.name}
+                      removalKey={`${repoKey(group)}/${backup.name}`}
                       name={backupLabel(backup)}
-                      detail={backupSize(backup)}
-                      icon={faHardDrive}
-                      tone="muted"
-                      warning="O backup é apagado deste PC e não dá para recuperar."
+                      icon={faFloppyDisk}
+                      tone="accent"
+                      warning="Não dá para recuperar."
                       confirmLabel="Apagar backup"
                       isDisabled={deletion.isBusy}
-                      onRemove={() => void remove(backup.name)}
+                      onRemove={() => remove(backup.name)}
                     />
                   ))}
                 </ListGroup>
               )}
               {cloud.length > 0 && (
-                <ListGroup title="Na nuvem">
+                <ListGroup title="Na nuvem" isPlain>
                   {cloud.map((backup) => (
-                    <InfoRow key={backup.name} label={backupLabel(backup)} value={backupSize(backup)} />
+                    <InfoRow key={backup.name} label={<><FontAwesomeIcon icon={faCloud} />{backupLabel(backup)}</>} />
                   ))}
                 </ListGroup>
               )}

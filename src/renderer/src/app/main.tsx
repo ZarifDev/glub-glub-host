@@ -8,6 +8,7 @@ import '../styles/tokens.css'
 import '../styles/base.css'
 import '../styles/motion.css'
 import '../styles/list-row.css'
+import '../styles/scroll-fade.css'
 import { App } from './App'
 
 config.autoAddCss = false

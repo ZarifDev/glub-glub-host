@@ -13,7 +13,7 @@ interface AvatarProps {
   nick?: string
   photo?: string
   isGitHubPhoto?: boolean
-  size?: 'compact' | 'large'
+  size?: 'compact' | 'medium' | 'large'
 }
 
 export function Avatar({ login, nick, photo, isGitHubPhoto, size }: AvatarProps) {

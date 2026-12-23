@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { backUpWorldBranch } from '../group/backup-branches'
 import { updateGroupSettings, writeGroupSettings, readGroupSettings } from '../group/group-settings'
+import { readCommandAccess, writeCommandAccess } from '../group/stored-command-access'
 import { publishPlayerProfile, readPlayerProfile } from '../group/player-profiles'
 import { listCloudBackups } from '../group/world-backups'
 import { BranchMovedError } from '../group-storage/group-storage'
@@ -220,6 +221,17 @@ describe('settings, players and copies in Google Drive', () => {
     expect(await readGroupSettings(storageOf(BIA))).toMatchObject({ minecraftVersion: '1.21', radminNetwork: 'rede' })
     const storage = storageOf(BIA)
     expect((await storage.readSnapshot((await storage.readHead('main', signal))!, signal)).blobs.has('world/level.dat')).toBe(true)
+  })
+
+  it('changes who may use commands without moving the world, even while a server is open', async () => {
+    await shareFirstWorld()
+    const storage = storageOf(ANA)
+    const head = await storage.readHead('main', signal)
+    await writeCommandAccess(storage, 'ana', 'hosting')
+    // Two PCs at once: the one that lost the race reads again instead of undoing the other.
+    await Promise.all([writeCommandAccess(storage, 'Bia', 'always'), writeCommandAccess(storageOf(BIA), 'caio', 'never')])
+    expect(await readCommandAccess(storage)).toEqual({ ana: 'hosting', bia: 'always', caio: 'never' })
+    expect(await storage.readHead('main', signal)).toBe(head)
   })
 
   it('asks for one thing only when nothing changed', async () => {

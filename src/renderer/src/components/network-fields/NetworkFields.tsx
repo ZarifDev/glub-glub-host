@@ -66,7 +66,7 @@ export function NetworkFields({ group, isEditable, isEditDisabled, onSaved }: Ne
           onCancel={cancel}
         />
       ))}
-      {note && <p className="network-fields-note">{note}</p>}
+      {note && <p className="network-fields-note motion-reveal">{note}</p>}
       <ErrorMessage message={errorMessage} />
     </div>
   )

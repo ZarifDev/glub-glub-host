@@ -1,3 +1,4 @@
+import { Button } from '../button/Button'
 import { faCamera, faShirt, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { LocalProfile, PhotoSource } from '../../../../shared/contract'
@@ -41,16 +42,17 @@ export function ProfileSection({ profile, login }: ProfileSectionProps) {
         </button>
         <span className="profile-nick">{profile.playerName || login}</span>
       </div>
-      <ListGroup hasFields>
+      <ListGroup title="Perfil">
         <SelectRow
           label="Foto"
+          hint="Imagem que os outros veem no app"
           value={photoSourceOf(profile)}
           options={sources.map((source) => ({ value: source, label: SOURCE_LABELS[source] }))}
           onChange={(source) => void run(() => hostApi.setPhotoSource(source as PhotoSource))}
         />
-        <ActionRow label="Skin no jogo" detail={profile.skin ? 'Trocar' : 'Escolher'} icon={faShirt} isDisabled={isBusy} onClick={() => void run(() => hostApi.chooseSkin())} />
-        {profile.skin && <ActionRow label="Tirar skin" icon={faTrash} tone="danger" isDisabled={isBusy} onClick={() => void run(() => hostApi.removeSkin())} />}
+        <ActionRow label="Skin no jogo" hint="Skin que os outros veem no jogo, com o mod OfflineSkins" trailingIcon={faShirt} detail={profile.skin ? 'Trocar' : 'Escolher'} isDisabled={isBusy} onClick={() => void run(() => hostApi.chooseSkin())} />
       </ListGroup>
+      {profile.skin && <Button label="Remover skin" hint="Tira a skin que você escolheu" variant="danger-secondary" icon={faTrash} isDisabled={isBusy} onClick={() => void run(() => hostApi.removeSkin())} />}
       <ErrorMessage message={errorMessage} />
     </>
   )

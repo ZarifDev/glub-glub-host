@@ -6,8 +6,8 @@ import type { ModLoader, ModPack } from '../../shared/contract'
 import { getRuntimeDir } from '../app/app-paths'
 import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { pathExists, writeFileAtomic } from '../storage/stored-file'
-import { forgeClientReady } from './forge-client'
-import { readZipEntry } from './zip-entry'
+import { forgeClientReady, generatedJarPath, type ForgeProfile } from './forge-client'
+import { isWholeZip, readZipEntry } from './zip-entry'
 
 const execFileAsync = promisify(execFile)
 
@@ -102,16 +102,37 @@ async function ensureFabricServerJar({ pack, minecraftVersion, signal }: LoaderS
   return jar
 }
 
+/** The arguments file is the first thing the installer writes and the patched server the last: one stopped halfway has only the first. */
+async function hasForgeServer(setup: LoaderSetup, serverDir: string, argumentsFile: string): Promise<boolean> {
+  if (!(await pathExists(join(serverDir, argumentsFile)))) return false
+  const installer = await ensureForgeInstaller(setup).catch((error: unknown) => {
+    if (setup.signal.aborted) throw error
+    console.warn('Sem instalador para conferir o Forge do servidor', error)
+    return undefined
+  })
+  const profile = installer && (await readZipEntry(installer, 'install_profile.json'))
+  const patched = profile && (JSON.parse(profile) as ForgeProfile).data?.PATCHED?.server
+  const jar = patched && generatedJarPath(serverDir, patched)
+  return !jar || isWholeZip(jar)
+}
+
+/** The installer keeps the game's jar it finds, even one whose download was cut short, and then fails on it every time. */
+async function discardCutServerJar(serverDir: string, minecraftVersion: string): Promise<void> {
+  const jar = join(serverDir, 'libraries', 'net', 'minecraft', 'server', minecraftVersion, `server-${minecraftVersion}.jar`)
+  if (!(await isWholeZip(jar))) await rm(jar, { force: true })
+}
+
 /** The arguments that start the modded server from inside its folder, installing it the first time. */
 export async function ensureServerLoader(setup: LoaderSetup, serverDir: string, onInstall: () => void): Promise<string[]> {
   const { pack, minecraftVersion } = setup
   if (pack.loader === 'fabric') return ['-jar', await ensureFabricServerJar(setup)]
   const argumentsFile = `libraries/net/minecraftforge/forge/${minecraftVersion}-${pack.loaderVersion}/win_args.txt`
-  if (!(await pathExists(join(serverDir, argumentsFile)))) {
+  if (!(await hasForgeServer(setup, serverDir, argumentsFile))) {
     await ensureForgeInstaller(setup)
+    await discardCutServerJar(serverDir, minecraftVersion)
     onInstall()
     const log = await runForgeInstaller(setup, setup.javaExecutable, ['--installServer', serverDir])
-    if (await pathExists(join(serverDir, argumentsFile))) await discardForgeLog(log)
+    if (await hasForgeServer(setup, serverDir, argumentsFile)) await discardForgeLog(log)
   }
   return [`@${argumentsFile}`]
 }

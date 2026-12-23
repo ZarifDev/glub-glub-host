@@ -16,9 +16,9 @@ const run = (name, args) => execFileSync(tool(name), args, { stdio: 'inherit' })
 rmSync(OUTPUT, { recursive: true, force: true })
 mkdirSync(CLASSES, { recursive: true })
 // The agent runs inside whatever Java the game has; the attacher inside one with jdk.attach.
-const agentSources = ['LanAgentLoader', 'GlubLanAgent', 'GameLoop', 'LanStay', 'LanHide', 'LauncherWatch', 'WindowsDesktop', 'ModListeners', 'LanDoor', 'LanListing', 'LanLoad', 'LanCombat', 'LanSimulation', 'LanTerrain', 'LanWorkers', 'ForgeTerrain']
+const agentSources = ['LanAgentLoader', 'GlubLanAgent', 'GameLoop', 'LanStay', 'LanHide', 'LauncherWatch', 'WindowsDesktop', 'ModListeners', 'LanDoor', 'LanListing', 'LanLoad', 'LanCombat', 'LanSimulation', 'LanTerrain', 'LanRules', 'LanWorkers', 'ForgeTerrain']
 run('javac', ['--release', '8', '-encoding', 'UTF-8', '-Xlint:-options', '-d', CLASSES, ...agentSources.map((name) => `agent/${name}.java`)])
-const tests = ['LanAgentLoaderTest', 'LanViewTest', 'LanStayTest', 'LanHideTest', 'LauncherWatchTest', 'ModListenersTest', 'LanDoorTest', 'LanListingTest', 'LanSimulationTest', 'LanTerrainTest']
+const tests = ['LanAgentLoaderTest', 'LanStayTest', 'LanHideTest', 'LauncherWatchTest', 'ModListenersTest', 'LanDoorTest', 'LanListingTest', 'LanSimulationTest', 'LanTerrainTest', 'LanRulesTest']
 run('javac', ['--release', '17', '-encoding', 'UTF-8', '-cp', CLASSES, '-sourcepath', 'agent/fakes', '-d', TEST_CLASSES, ...tests.map((test) => `agent/${test}.java`)])
 for (const test of tests) run('java', ['-ea', '-cp', [CLASSES, TEST_CLASSES].join(delimiter), test])
 run('javac', ['--release', '17', '-encoding', 'UTF-8', '--add-modules', 'jdk.attach', '-d', CLASSES, 'agent/Attach.java'])

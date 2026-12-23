@@ -1,17 +1,16 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import type { ServerOptions } from '../../../shared/contract'
+import { resolveDedicatedProperties, type DedicatedProperties } from '../../../shared/server-properties'
 import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE, withoutLegacyDistances } from '../../../shared/initial-states'
 import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
-import { protectEntityTicks } from './entity-ticks'
+import { readDifficulty, readGameMode } from '../../world/level-data'
+import { LEVEL_FILE } from '../../world/world-files'
+import { restoreEntityTicks } from './entity-ticks'
 
 export const MINECRAFT_PORT = 25565
-const COMPRESSION_THRESHOLD = 'network-compression-threshold'
-const DEFAULT_COMPRESSION_BYTES = 256
-const MAX_JAVA_INTEGER = 2_147_483_647
-// The game ends a server stuck for this long, cutting its save short. Its usual minute is less than a busy hard disk
-// may take to read the map; a server that never comes back still ends by itself.
-const MAX_STUCK_MS = 5 * 60_000
+const PROPERTIES_FILE = 'server.properties'
 
 /**
  * The EULA was accepted in the UI; an empty server-ip listens on every interface, Radmin included.
@@ -20,10 +19,7 @@ const MAX_STUCK_MS = 5 * 60_000
 const FORCED_PROPERTIES: Record<string, string> = {
   'server-port': String(MINECRAFT_PORT),
   'server-ip': '',
-  'broadcast-console-to-ops': 'false',
-  // Map files are written off the game's thread, so saving does not freeze it.
-  'sync-chunk-writes': 'false',
-  'max-tick-time': String(MAX_STUCK_MS)
+  'broadcast-console-to-ops': 'false'
 }
 
 const propertyPattern = (key: string) => new RegExp('^[ \\t]*' + key + '(?:[ \\t]*[=:][ \\t]*|[ \\t]+|$)(.*)$', 'gm')
@@ -36,15 +32,35 @@ export function withServerProperty(properties: string, key: string, value: strin
   return `${properties}${separator}${line}\n`
 }
 
+const readServerProperty = (properties: string, key: string): string | undefined => [...properties.matchAll(propertyPattern(key))].at(-1)?.[1].trim()
+
+const readProperties = async (serverDir: string): Promise<string> => (await readFileIfExists(join(serverDir, PROPERTIES_FILE)))?.toString('utf8') ?? ''
+
+const resolvePropertiesIn = (properties: string, options: ServerOptions | undefined): DedicatedProperties =>
+  resolveDedicatedProperties(options?.chosenProperties, (name) => readServerProperty(properties, name))
+
+/** What a dedicated server opens with on this PC. */
+export const readDedicatedProperties = async (serverDir: string, options: ServerOptions | undefined): Promise<DedicatedProperties> =>
+  resolvePropertiesIn(await readProperties(serverDir), options)
+
+// In the order the game numbers them.
 const DIFFICULTIES = ['peaceful', 'easy', 'normal', 'hard']
+const GAME_MODES = ['survival', 'creative', 'adventure', 'spectator']
 const isChunkDistance = (value: number): boolean => Number.isInteger(value) && value >= MIN_CHUNK_DISTANCE && value <= MAX_CHUNK_DISTANCE
 
-/** The list is written by whoever can push to the group, so only known values reach the file. */
-function serverOptionProperties(options: ServerOptions | undefined): Record<string, string> {
-  const properties: Record<string, string> = {}
-  if (options && DIFFICULTIES.includes(options.difficulty)) properties.difficulty = options.difficulty
-  if (typeof options?.isPvpAllowed === 'boolean') properties.pvp = String(options.isPvpAllowed)
-  return properties
+/** The dedicated server sets the world to its own file's values at every start, undoing what was chosen in the game. */
+async function worldProperties(worldDir: string): Promise<Record<string, string>> {
+  try {
+    const file = await readFileIfExists(join(worldDir, LEVEL_FILE))
+    if (!file) return {}
+    const level = gunzipSync(file)
+    const difficulty = DIFFICULTIES[readDifficulty(level) ?? -1]
+    const gamemode = GAME_MODES[readGameMode(level) ?? -1]
+    return { ...(difficulty && { difficulty }), ...(gamemode && { gamemode }) }
+  } catch (error) {
+    console.warn('Dificuldade e modo do mundo não lidos', error)
+    return {}
+  }
 }
 
 /** Always written, chosen or not, so a value left by an earlier run never outlives the group's choice. */
@@ -57,23 +73,20 @@ export function chunkDistances(options: ServerOptions | undefined): Pick<ServerO
 }
 
 /** online-mode comes from the group: player UUIDs, and so inventories, only match across hosts that agree on it. */
-export async function prepareServerFiles(serverDir: string, isOnlineMode: boolean, options?: ServerOptions): Promise<void> {
+export async function prepareServerFiles(serverDir: string, worldDir: string, isOnlineMode: boolean, options?: ServerOptions): Promise<void> {
   await writeFile(join(serverDir, 'eula.txt'), 'eula=true\n')
-  const propertiesPath = join(serverDir, 'server.properties')
-  let properties = (await readFileIfExists(propertiesPath))?.toString('utf8') ?? ''
-  // Even a loopback connection can carry a remote player through the bridge.
-  const compression = [...properties.matchAll(propertyPattern(COMPRESSION_THRESHOLD))].at(-1)?.[1].trim() ?? ''
-  const threshold = /^\+?\d+$/.test(compression) && Number(compression) <= MAX_JAVA_INTEGER ? Number(compression) : DEFAULT_COMPRESSION_BYTES
+  let properties = await readProperties(serverDir)
   const distances = chunkDistances(options)
-  const forced = {
-    ...serverOptionProperties(options),
-    [COMPRESSION_THRESHOLD]: String(threshold),
+  const written = {
+    ...(await worldProperties(worldDir)),
+    ...resolvePropertiesIn(properties, options),
+    ...(typeof options?.isPvpAllowed === 'boolean' && { pvp: String(options.isPvpAllowed) }),
     'view-distance': String(distances.viewDistance),
     'simulation-distance': String(distances.simulationDistance),
     ...FORCED_PROPERTIES,
     'online-mode': String(isOnlineMode)
   }
-  for (const [key, value] of Object.entries(forced)) properties = withServerProperty(properties, key, value)
-  await writeFileAtomic(propertiesPath, properties)
-  await protectEntityTicks(serverDir)
+  for (const [key, value] of Object.entries(written)) properties = withServerProperty(properties, key, value)
+  await writeFileAtomic(join(serverDir, PROPERTIES_FILE), properties)
+  await restoreEntityTicks([serverDir])
 }

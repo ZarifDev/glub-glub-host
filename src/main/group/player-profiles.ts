@@ -40,7 +40,7 @@ export async function readPlayerProfile(storage: GroupStorage, login: string): P
 }
 
 /** Starts from the lock branch, which every group has and which holds no world files. */
-async function ensurePlayersBranch(storage: GroupStorage, signal: AbortSignal): Promise<void> {
+export async function ensurePlayersBranch(storage: GroupStorage, signal: AbortSignal): Promise<void> {
   if (await storage.readHead(PLAYERS_BRANCH, signal)) return
   const start = await storage.readHead(LOCK_BRANCH, signal)
   if (start) await storage.createBranch(PLAYERS_BRANCH, start, signal)

@@ -18,7 +18,7 @@ export function ServerNotices({ status, sync, onCopyAddress }: ServerNoticesProp
   return (
     <div className="server-notices">
       {syncNotice && <p className="server-sync-notice motion-reveal">{syncNotice}</p>}
-      {address && <CopyRow label="Copiar endereço" value={address} isDisabled={isPending} onCopy={onCopyAddress} />}
+      {address && <CopyRow label="Copiar endereço" hint="Endereço para entrar pelo Multijogador" value={address} isDisabled={isPending} onCopy={onCopyAddress} />}
     </div>
   )
 }

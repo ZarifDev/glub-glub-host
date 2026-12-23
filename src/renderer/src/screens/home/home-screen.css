@@ -51,7 +51,6 @@
   font-size: var(--font-size-subheadline);
   font-weight: var(--font-weight-semibold);
   white-space: nowrap;
-  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .choice-tile .morph-icon {

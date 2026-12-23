@@ -1,0 +1,35 @@
+.removal-slot {
+  position: relative;
+  interpolate-size: allow-keywords;
+  transition: block-size var(--duration-screen) var(--ease-standard),
+    opacity var(--duration-screen) var(--ease-standard);
+}
+
+.removal-slot > :not(dialog, .removal-slot-status) {
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.removal-slot[data-removing] > :not(dialog, .removal-slot-status) {
+  opacity: var(--opacity-disabled);
+}
+
+/* The status takes the place of what the row had at its end. */
+.removal-slot[data-removing] :is(.removable-row-detail, .removable-row-remove, .field-row-control) {
+  visibility: hidden;
+}
+
+.removal-slot-status {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-row-inset);
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+}
+
+.removal-slot[data-leaving] {
+  block-size: 0;
+  overflow: clip;
+  opacity: 0;
+}

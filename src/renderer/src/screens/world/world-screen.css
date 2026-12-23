@@ -1,0 +1,7 @@
+/* Sized and split like the actions of the server. */
+.world-actions {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
+  gap: var(--space-md);
+}

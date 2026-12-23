@@ -1,4 +1,4 @@
-import type { ModDownload, PendingInvite, WorldRepo } from '../../shared/contract'
+import type { ModDownload, WorldRepo } from '../../shared/contract'
 import { HttpStatus } from '../github/http-status'
 import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/group-access'
 import { encodeGroupSettings, readGroupSettings, writeGroupSettings } from '../group/group-settings'
@@ -80,14 +80,6 @@ export class DriveAccess implements GroupAccess {
     await storage.adoptFilesOf(login, new AbortController().signal)
     await this.adoptModsOf(login, storage)
     await this.client.requestJson('DELETE', driveFileUrl(this.folderId, `/permissions/${encodeURIComponent(member.id)}`))
-  }
-
-  async listInvites(): Promise<PendingInvite[]> {
-    return []
-  }
-
-  reinvite(login: string): Promise<void> {
-    return this.addMember(login)
   }
 
   /** Mods are outside the versions, named by address in the settings, so theirs are copied and the list follows. */

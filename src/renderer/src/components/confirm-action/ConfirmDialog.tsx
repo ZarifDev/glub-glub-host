@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { MouseEvent, SyntheticEvent } from 'react'
 import { Button } from '../button/Button'
 import './confirm-dialog.css'
+import { settleAnimations } from './settle-animations'
 
 interface ConfirmDialogProps {
   title: string
@@ -16,13 +17,14 @@ export function ConfirmDialog({ title, warning, confirmLabel, onConfirm, onCance
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
+    dialog.current?.focus()
   }, [])
 
   const finish = async (action: () => void) => {
     const element = dialog.current
     if (!element?.open) return
     element.close()
-    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
+    await settleAnimations(element)
     if (dialog.current === element) action()
   }
 

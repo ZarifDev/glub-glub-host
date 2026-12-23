@@ -31,7 +31,7 @@ describe('describeSession', () => {
 
   it('quando outro hospeda, mostra o nick e quantos estão online', () => {
     const view = describeWith({ phase: 'remote-host', host, players: ['a', 'b'] })
-    expect(view).toMatchObject({ title: 'Servidor aberto', detail: 'Servidor de Ana · 2 online' })
+    expect(view).toMatchObject({ title: 'Servidor aberto', detail: 'Servidor de Ana, 2 online' })
   })
 
   it('sem resposta do anfitrião avisa', () => {

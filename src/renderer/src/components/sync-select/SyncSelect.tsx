@@ -30,6 +30,7 @@ export function SyncSelect({ settings }: SyncSelectProps) {
     <div>
       <SelectRow
         label="Sincronização"
+        hint="Quando o app confere se há um mundo mais novo na nuvem"
         value={settings.isAutoSyncEnabled ? String(settings.syncIntervalMinutes) : DISABLED_VALUE}
         options={SYNC_OPTIONS}
         onChange={(value) => void change(value)}

@@ -1,5 +1,4 @@
-/** Made by the owner in Google Cloud, type "Desktop app", and public. While empty, released builds do not offer Google Drive. */
+/** Made by the owner in Google Cloud, type "Desktop app", and public. While empty, Google Drive is shown as coming soon. */
 export const GOOGLE_OAUTH_CLIENT_ID: string = ''
 
-// `npm run dev` shows the screens before the client exists; signing in still needs it.
-export const isDriveOffered = GOOGLE_OAUTH_CLIENT_ID !== '' || import.meta.env.MODE === 'development'
+export const isDriveOffered = GOOGLE_OAUTH_CLIENT_ID !== ''

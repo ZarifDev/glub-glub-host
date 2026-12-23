@@ -9,6 +9,8 @@
   position: relative;
   display: flex;
   overflow: hidden;
+  /* The button default would leave the hover wider than the picture. */
+  padding: 0;
   border-radius: var(--radius-pill);
 }
 
@@ -22,7 +24,7 @@
   color: var(--text-on-accent);
   font-size: var(--size-photo-hint);
   opacity: 0;
-  transition: opacity var(--duration-fast);
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .profile-photo:hover .profile-photo-hint,

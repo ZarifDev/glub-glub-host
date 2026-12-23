@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { KeyboardEvent } from 'react'
 import { useCopy } from '../../hooks/use-copy'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
+import { CopyFeedback } from '../copy-feedback/CopyFeedback'
 import { MorphIcon } from '../morph-icon/MorphIcon'
 
 interface NetworkRowProps {
@@ -31,37 +32,36 @@ export function NetworkRow({ label, value, shown, draft, isBusy, isEditDisabled,
 
   if (draft !== undefined) {
     return (
-      <div className="network-line">
-        <span className="network-line-label">{label}</span>
-        <div className="network-row">
-          <input
-            className="network-row-value"
-            aria-label={label}
-            placeholder={label}
-            value={draft}
-            autoFocus
-            readOnly={isBusy}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => onDraft(event.target.value)}
-            onKeyDown={handleKey}
-          />
-          <RowAction icon={faCheck} label="Salvar" isDisabled={isBusy} onClick={onSave} />
-          <RowAction icon={faXmark} label="Cancelar" isDestructive isDisabled={isBusy} onClick={onCancel} />
-        </div>
+      <div className="network-row">
+        <span className="network-row-label">{label}</span>
+        <input
+          className="network-row-value"
+          aria-label={label}
+          placeholder={label}
+          value={draft}
+          autoFocus
+          readOnly={isBusy}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(event) => onDraft(event.target.value)}
+          onKeyDown={handleKey}
+        />
+        <RowAction icon={faCheck} label="Salvar" isDisabled={isBusy} onClick={onSave} />
+        <RowAction icon={faXmark} label="Cancelar" isDestructive isDisabled={isBusy} onClick={onCancel} />
       </div>
     )
   }
   return (
-    <div className="network-line">
-      <span className="network-line-label">{label}</span>
-      <div className="network-row">
-        <button className="network-row-value" type="button" title={`${onEdit ? 'Editar' : 'Copiar'} ${name}`} disabled={Boolean(onEdit && isEditDisabled)} onMouseDown={skipMouseFocus} onClick={onEdit ?? copyValue}>
-          <span className="network-row-text">{errorMessage ? 'Não copiou' : isCopied ? 'Copiado' : shown}</span>
-          {onEdit && <FontAwesomeIcon className="network-row-pencil" icon={faPenToSquare} />}
-        </button>
-        <RowAction icon={isCopied ? faCheck : faCopy} label={`Copiar ${name}`} isCopied={isCopied} isDisabled={value === ''} onClick={copyValue} />
-      </div>
+    <div className="network-row copy-anchor">
+      <button className="network-row-value" type="button" title={`${onEdit ? 'Editar' : 'Copiar'} ${name}`} disabled={Boolean(onEdit && isEditDisabled)} onMouseDown={skipMouseFocus} onClick={onEdit ?? copyValue}>
+        <span className="network-row-label">{label}</span>
+        <span className="network-row-text">
+          {shown}
+        </span>
+        {onEdit && <FontAwesomeIcon className="network-row-pencil" icon={faPenToSquare} />}
+      </button>
+      <RowAction icon={isCopied ? faCheck : faCopy} label={`Copiar ${name}`} isCopied={isCopied} isDisabled={value === ''} onClick={copyValue} />
+      <CopyFeedback isCopied={isCopied} hasFailed={Boolean(errorMessage)} />
     </div>
   )
 }
@@ -77,8 +77,8 @@ interface RowActionProps {
 
 function RowAction({ icon, label, isCopied, isDestructive, isDisabled, onClick }: RowActionProps) {
   return (
-    <button className={`network-row-action${isDestructive ? ' tone-danger' : ''}`} type="button" aria-label={label} title={label} disabled={isDisabled} data-copied={isCopied || undefined} onMouseDown={skipMouseFocus} onClick={onClick}>
-      <MorphIcon icon={icon} />
+    <button className={`network-row-action motion-reveal${isDestructive ? ' tone-danger' : ''}${isCopied === undefined ? '' : ' copy-target'}`} type="button" aria-label={label} title={label} disabled={isDisabled} data-copied={isCopied || undefined} onMouseDown={skipMouseFocus} onClick={onClick}>
+      <MorphIcon className="row-trailing-icon" icon={icon} />
     </button>
   )
 }

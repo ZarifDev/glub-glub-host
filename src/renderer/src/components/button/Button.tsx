@@ -8,6 +8,7 @@ type ButtonVariant = 'primary' | 'surface' | 'success' | 'secondary' | 'neutral-
 
 interface ButtonProps {
   label: string
+  hint?: string
   icon?: IconDefinition
   iconUrl?: string
   variant?: ButtonVariant
@@ -19,7 +20,7 @@ interface ButtonProps {
   onClick?: () => void
 }
 
-export function Button({ label, icon, iconUrl, variant = 'primary', size, isBusy, isDisabled, isSubmit, isPressed, onClick }: ButtonProps) {
+export function Button({ label, hint, icon, iconUrl, variant = 'primary', size, isBusy, isDisabled, isSubmit, isPressed, onClick }: ButtonProps) {
   const showImage = !isBusy && Boolean(iconUrl)
   const hasIcon = Boolean(isBusy || icon || iconUrl)
   return (
@@ -29,6 +30,7 @@ export function Button({ label, icon, iconUrl, variant = 'primary', size, isBusy
       data-size={size}
       data-busy={isBusy || undefined}
       aria-pressed={isPressed}
+      title={hint}
       type={isSubmit ? 'submit' : 'button'}
       disabled={isDisabled || isBusy}
       onMouseDown={skipMouseFocus}
@@ -38,7 +40,7 @@ export function Button({ label, icon, iconUrl, variant = 'primary', size, isBusy
         <MorphIcon icon={isBusy ? faSpinner : icon} isSpinning={isBusy} />
         {showImage && <img className="button-icon-image motion-reveal" key={iconUrl} src={iconUrl} alt="" />}
       </span>
-      <span className="button-label">{label}</span>
+      <span className="button-label motion-reveal" key={label}>{label}</span>
     </button>
   )
 }

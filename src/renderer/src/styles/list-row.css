@@ -1,7 +1,7 @@
 .list-row {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-sm);
   width: 100%;
   min-height: var(--size-row);
   padding-inline: var(--space-xs);
@@ -10,14 +10,28 @@
   white-space: nowrap;
 }
 
-button.list-row {
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
 button.list-row:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
 button.list-row:active:not(:disabled) {
   background: var(--surface-pressed);
+}
+
+/* Reached by keyboard, a row is marked like a hovered one, with no ring around it. */
+button.list-row:focus-visible {
+  outline: none;
+  background: var(--surface-hover);
+}
+
+/* Every icon at the end of a row sits in the same slot, so their centres line up. */
+:is(.list-row, .field-row, .network-row) .row-trailing-icon {
+  inline-size: var(--size-icon-slot);
+}
+
+.row-note {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
 }

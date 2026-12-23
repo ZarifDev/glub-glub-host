@@ -135,7 +135,6 @@
   block-size: 100%;
   pointer-events: none;
   opacity: 0;
-  transition: opacity var(--duration-base) var(--ease-standard);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -260,10 +259,6 @@
 
 .server-hero:not([data-appearance='neutral']) :is(.icon-badge[data-size='state'], .group-title-pencil) {
   color: inherit;
-}
-
-.server-hero:not([data-appearance='neutral']) .group-title-pencil {
-  opacity: 1;
 }
 
 .server-hero-feedback {

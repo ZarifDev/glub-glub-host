@@ -5,21 +5,12 @@
   width: var(--size-action-min);
   height: var(--size-action-min);
   border-radius: var(--radius-md);
-  color: var(--accent);
+  color: var(--text-muted);
   font-size: var(--size-icon-md);
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-
-.icon-button[data-destructive] {
-  color: var(--danger);
 }
 
 .icon-button:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.icon-button:active:not(:disabled) {
-  background: var(--surface-pressed);
+  color: var(--accent);
 }
 
 .icon-button[data-variant='prominent'] {

@@ -11,6 +11,7 @@ import {
 } from '../../components/server-status/server-glow-tuning'
 import { GLOW_FIELD_UNITS_PER_SECOND } from '../../components/server-status/server-glow-flow'
 import { useCopy } from '../../hooks/use-copy'
+import { CopyFeedback } from '../../components/copy-feedback/CopyFeedback'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { GlowNumberField } from './GlowNumberField'
 import { readGlowClipboard, writeGlowClipboard } from './use-glow-profiles'
@@ -80,7 +81,7 @@ export function GlowTuningPanel({ appearance, tuning, onChange, onReset, saveErr
   const palette = useMemo(() => resolveGlowPalette(appearance, tuning.palette, getComputedStyle(document.documentElement)), [appearance, tuning.palette])
 
   return (
-    <ListGroup title="Ajustar gradiente" hasFields>
+    <ListGroup title="Ajustar gradiente">
       <p className="glow-tuning-notice" role="status">Gradiente de reserva. Ondulação, turbulência e ponteiro exigem WebGL.</p>
       <p className="glow-tuning-reduced-motion" role="status">O sistema está com movimento reduzido.</p>
       <SelectRow
@@ -141,7 +142,10 @@ export function GlowTuningPanel({ appearance, tuning, onChange, onReset, saveErr
         })}
       </div>
       <div className="glow-tuning-actions">
-        <Button label={isCopied ? 'Preset copiado' : 'Copiar preset'} icon={faCopy} size="compact" variant="secondary" onClick={() => void copyPreset()} />
+        <div className="copy-anchor">
+          <Button label="Copiar preset" icon={faCopy} size="compact" variant="secondary" onClick={() => void copyPreset()} />
+          <CopyFeedback isCopied={isCopied} />
+        </div>
         <Button label="Colar preset" icon={faPaste} size="compact" variant="secondary" isBusy={pasteAction.isBusy} onClick={() => void pastePreset()} />
         <Button label="Usar padrão" icon={faRotateLeft} size="compact" variant="neutral-secondary" onClick={() => {
           setIsPasted(false)

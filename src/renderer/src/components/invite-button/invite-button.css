@@ -1,0 +1,14 @@
+.invite-button {
+  position: sticky;
+  inset-block-end: var(--screen-footer-bottom);
+  z-index: 1;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  margin-block-start: auto;
+  pointer-events: none;
+}
+
+.invite-button button {
+  pointer-events: auto;
+}

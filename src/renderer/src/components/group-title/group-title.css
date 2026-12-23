@@ -18,7 +18,7 @@
   flex: none;
   color: var(--text-muted);
   font-size: var(--size-icon-sm);
-  opacity: var(--opacity-hint);
+  opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 

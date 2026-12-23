@@ -13,6 +13,7 @@ export function BackupLimitSelect({ limit }: { limit: number }) {
     <div>
       <SelectRow
         label="Quantos guardar"
+        hint="Ao passar disso, o mais antigo é apagado"
         value={String(limit)}
         options={OPTIONS}
         isDisabled={isBusy}

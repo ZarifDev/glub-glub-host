@@ -1,3 +1,4 @@
+import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useState } from 'react'
 import type { Group, LocalProfile, StorageKind, TransferProgress } from '../../../../shared/contract'
 import { accountOfKind, storageKindOf } from '../../../../shared/storage-account'
@@ -40,11 +41,11 @@ export function StorageSection({ group, profile, isEditable, moveProgress, onReq
   }
   return (
     <>
-      <SelectRow label="Guardar em" value={current} options={STORAGE_OPTIONS} isDisabled={!isEditable || isBusy || moveProgress !== undefined} onChange={choose} />
+      <SelectRow label="Guardar em" hint="Onde o mundo, os mods e os backups ficam na nuvem" value={current} options={STORAGE_OPTIONS} isDisabled={!isEditable || isBusy || moveProgress !== undefined} onChange={choose} />
       {moveProgress && (
         <>
           <TransferBar progress={moveProgress} />
-          <Button label="Cancelar mudança" variant="danger-secondary" isBusy={cancel.isBusy} onClick={() => void cancel.run(() => hostApi.cancelGroupMove())} />
+          <Button label="Cancelar mudança" icon={faXmark} variant="danger-secondary" isBusy={cancel.isBusy} onClick={() => void cancel.run(() => hostApi.cancelGroupMove())} />
         </>
       )}
       <ErrorMessage message={errorMessage ?? cancel.errorMessage} />

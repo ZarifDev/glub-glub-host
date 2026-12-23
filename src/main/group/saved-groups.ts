@@ -57,9 +57,17 @@ export class SavedGroups {
     return signedIn
   }
 
-  /** Operators are read from the storage each time, so a role taken back stops working at once. */
   async requireManagedGroup(expected?: WorldRepo): Promise<SignedIn & { group: Group }> {
-    const signedIn = await this.requireActiveGroup(expected)
+    return this.assertManager(await this.requireActiveGroup(expected))
+  }
+
+  /** Also when it is no longer the one in use. */
+  async requireManagedRepo(repo?: WorldRepo): Promise<SignedIn & { group: Group }> {
+    return this.assertManager(await this.requireGroup(repo))
+  }
+
+  /** Operators are read from the storage each time, so a role taken back stops working at once. */
+  private async assertManager(signedIn: SignedIn & { group: Group }): Promise<SignedIn & { group: Group }> {
     const { credentials, profile, group } = signedIn
     if (isOwnedBy(group, profile.account.login)) return signedIn
     const { operators } = await requireGroupSettings(openGroupStorage(group, credentials))

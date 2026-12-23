@@ -2,13 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import type { SessionStatus } from '../../../../shared/contract'
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS } from '../../../../shared/initial-states'
+import type { OfferedRecovery } from '../recovery-row/recovery-actions'
 import { describeServerHero } from '../server-status/describe-server-hero'
 import { ServerActions } from './ServerActions'
 
 vi.mock('../../app/glub-glub-host', () => ({ hostApi: {} }))
 
-const render = (status: SessionStatus) => renderToStaticMarkup(
-  <ServerActions status={status} sync={CHECKING_SYNC_STATUS} isPlayBlocked={false} isPlayBusy={false} isStopBusy={false}
+const render = (status: SessionStatus, requiredRecovery?: OfferedRecovery) => renderToStaticMarkup(
+  <ServerActions status={status} sync={CHECKING_SYNC_STATUS} isPlayBlocked={false} requiredRecovery={requiredRecovery} isPlayBusy={false} isStopBusy={false}
     isCancelBusy={false} isSimulating={false} canClose onPlay={vi.fn()} onStop={vi.fn()} onCancelTransfer={vi.fn()} onClose={vi.fn()} />
 )
 
@@ -37,4 +38,14 @@ it('brings the game back instead of opening another while the server goes on wit
   expect(render(hidden)).toContain('>Parar<')
   expect(render(hidden)).not.toContain('Abrir no')
   expect(render({ ...hidden, isGameHidden: false })).not.toContain('Voltar ao jogo')
+})
+
+it('offers what is missing in place of opening the server, and never over one already open', () => {
+  const chooseFolder: OfferedRecovery = { action: 'choose-minecraft-folder', onClick: vi.fn() }
+  const blocked = render(IDLE_SESSION_STATUS, chooseFolder)
+  expect(blocked).toContain('Escolher pasta')
+  expect(blocked).not.toContain('Ligar Servidor')
+  expect(blocked).toMatch(/data-variant="neutral-secondary"[^>]*disabled/)
+  expect(render(IDLE_SESSION_STATUS)).toContain('Ligar Servidor')
+  expect(render({ ...IDLE_SESSION_STATUS, phase: 'hosting' }, chooseFolder)).not.toContain('Escolher pasta')
 })

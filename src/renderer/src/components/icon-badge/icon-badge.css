@@ -30,9 +30,9 @@
 }
 
 .icon-badge[data-size='row'] {
-  width: var(--size-icon-tile);
-  height: var(--size-icon-tile);
-  font-size: var(--size-icon-md);
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
+  font-size: inherit;
 }
 
 .icon-badge[data-size='state'] {

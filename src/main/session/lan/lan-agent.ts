@@ -27,6 +27,8 @@ const ATTACH_LIBRARY = 'attach.dll'
 export interface LanAgent {
   /** Before the game reports opening the world, its saves folder identifies it. */
   send(line: string, folder?: string): void
+  /** Loads the agent into a process already known, and waits for it to answer. */
+  attach(pid: number, java: string, dir: string): Promise<void>
   /** Loads the agent into the games opened since the last call. */
   attachOpenGames(): Promise<void>
   /** The folders of the games the agent is in now, as compared by `folderKey`. */
@@ -155,6 +157,7 @@ export const startLanAgent =
       send: (line, folder) => games.forEach((game) => {
         if (!folder || game.folders.includes(folderKey(folder))) game.send(line)
       }),
+      attach,
       connectedGames,
       // One round at a time: listing the games takes longer than the interval it is asked at.
       attachOpenGames: () =>

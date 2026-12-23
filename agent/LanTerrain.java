@@ -46,7 +46,6 @@ final class LanTerrain {
   }
 
   private final Engine engine;
-  private final int view;
   private final int limit;
   private final List<Target> pending = new ArrayList<>();
   private final List<Target> candidates = new ArrayList<>();
@@ -60,9 +59,8 @@ final class LanTerrain {
     return spare < MIN_PARALLELISM ? 0 : Math.min(MAX_REQUESTS, spare);
   }
 
-  LanTerrain(Engine engine, int view, int limit) {
+  LanTerrain(Engine engine, int limit) {
     this.engine = engine;
-    this.view = view;
     this.limit = limit;
   }
 
@@ -93,9 +91,8 @@ final class LanTerrain {
     if (!Double.isFinite(travel) || travel >= TELEPORT_DISTANCE) return;
     int cx = chunk(x), cz = chunk(z);
     if (cx == chunk(last.x) && cz == chunk(last.z)) return;
-    int radius = Math.min(view, serverView);
-    if (radius <= 0) return;
-    Target target = new Target(world, cx + (int) (radius * dx / travel), cz + (int) (radius * dz / travel));
+    if (serverView <= 0) return;
+    Target target = new Target(world, cx + (int) (serverView * dx / travel), cz + (int) (serverView * dz / travel));
     for (Target other : pending) if (target.matches(other)) return;
     for (Target other : candidates) if (target.matches(other)) return;
     candidates.add(target);

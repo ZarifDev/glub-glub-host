@@ -4,14 +4,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 public class LanTerrainTest implements LanTerrain.Engine {
-  private static final int VIEW = 7;
   private static final int SERVER_VIEW = 5;
   private static final int SLOTS = 2;
   private static final int PLAYERS = 8;
   private static final int STEP = LanTerrain.CHUNK_WIDTH;
   private final List<String> requests = new ArrayList<>();
   private final List<CompletableFuture<Void>> jobs = new ArrayList<>();
-  private final LanTerrain terrain = new LanTerrain(this, VIEW, SLOTS);
+  private final LanTerrain terrain = new LanTerrain(this, SLOTS);
   private int players = PLAYERS;
   private float tickTime = 20;
   private int position;

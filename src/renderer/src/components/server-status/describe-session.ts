@@ -24,7 +24,7 @@ export interface SessionView {
 const STOPPED_TITLE = 'Servidor parado'
 
 const sinceLabel = (host?: HostLock): string | undefined => (host?.startedAt ? `desde ${formatTime(host.startedAt)}` : undefined)
-const joinDetails = (...parts: (string | undefined)[]): string => parts.filter(Boolean).join(' · ')
+const joinDetails = (...parts: (string | undefined)[]): string => parts.filter(Boolean).join(', ')
 
 export function describeSession(status: SessionStatus): SessionView {
   const { phase, message, host } = status

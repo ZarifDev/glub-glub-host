@@ -1,6 +1,6 @@
 import type { GroupServiceDeps } from './group-service'
 import { GROUP_CHANGED_MESSAGE, SavedGroups } from './saved-groups'
-import type { Group, GroupSettings, ModFile, ModPack, ModsSource, ModsUpdate, PcMod, TransferProgress, WorldRepo, PendingMod } from '../../shared/contract'
+import type { Group, ModFile, ModPack, ModsSource, ModsUpdate, PcMod, TransferProgress, WorldRepo, PendingMod } from '../../shared/contract'
 import { describeError } from '../../shared/describe-error'
 import { isHostActive } from '../session/host-lease'
 import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
@@ -16,9 +16,10 @@ import { readPlacedMods } from '../mods/launcher-copies'
 import { detectPackLoader } from '../mods/pack-loader-version'
 import { ModUpload } from '../mods/mod-upload'
 import { publishMods } from '../mods/publish-mods'
+import { isPackGameOnly, withPackSide } from '../mods/pack-side'
 import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { SerialQueue } from '../storage/serial-queue'
-import { requireGroupSettings, updateGroupSettings } from './group-settings'
+import { requireGroupSettings, type SettingsChange } from './group-settings'
 
 const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
 const NO_PACK_MESSAGE = 'O servidor não tem mods'
@@ -47,7 +48,7 @@ const asAdded = (file: ModFile): ModFile => ({ ...file, isAdded: true })
 
 interface GroupSettingsWriter {
   assertNoActiveSession(): void
-  change(change: Partial<GroupSettings>, expected?: WorldRepo): Promise<void>
+  change(change: SettingsChange, repo?: WorldRepo): Promise<void>
 }
 
 /** The mod list of the group in use: publishing the pack, adding and removing mods and following updates. */
@@ -120,7 +121,9 @@ export class ModPublishing {
       const { mods, source, added: separated = [] } = await build({ group, credentials, minecraftVersion, current, onProgress, signal })
       signal.throwIfAborted()
       const added = [...(current ? addedFiles(current) : []), ...separated]
-      const composed = await composePack({ repo: group, credentials, minecraftVersion, installedModsDir, signal }, mods, added)
+      const published = await composePack({ repo: group, credentials, minecraftVersion, installedModsDir, signal }, mods, added)
+      // A newer release of a client-side pack is still client-side.
+      const composed = current && isPackGameOnly(current) ? withPackSide(published, true) : published
       upload?.commit()
       await this.settings.change({ mods: composed }, group)
       await this.saved.update(group, { modsSource: source })
@@ -228,15 +231,21 @@ export class ModPublishing {
     })
   }
 
-  /** Only read when the server next opens, so it is taken even while one is running. */
-  setModGameOnly(sha1: string, isGameOnly: boolean): Promise<void> {
-    return this.modsQueue.run(async () => {
-      const { credentials, group } = await this.saved.requireManagedGroup()
-      const { mods } = await requireGroupSettings(openGroupStorage(group, credentials))
-      if (!mods) throw new Error(NO_PACK_MESSAGE)
-      const files = mods.files.map((file) => (file.sha1 === sha1 ? { ...file, isGameOnly } : file))
-      await updateGroupSettings(group, { mods: { ...mods, files } }, credentials)
-    })
+  setModGameOnly(repo: WorldRepo, sha1: string, isGameOnly: boolean): Promise<void> {
+    return this.changeSides(repo, (mods) => ({ ...mods, files: mods.files.map((file) => (file.sha1 === sha1 ? { ...file, isGameOnly } : file)) }))
+  }
+
+  setPackGameOnly(repo: WorldRepo, isGameOnly: boolean): Promise<void> {
+    return this.changeSides(repo, (mods) => withPackSide(mods, isGameOnly))
+  }
+
+  private changeSides(repo: WorldRepo, change: (mods: ModPack) => ModPack): Promise<void> {
+    return this.modsQueue.run(() =>
+      this.settings.change(({ mods }) => {
+        if (!mods) throw new Error(NO_PACK_MESSAGE)
+        return { mods: change(mods) }
+      }, repo)
+    )
   }
 
   private changeAddedMods(compose: (target: ModGroup, pack: ModPack) => Promise<ModPack | undefined>): Promise<void> {

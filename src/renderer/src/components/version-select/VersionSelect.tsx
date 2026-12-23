@@ -11,14 +11,11 @@ interface VersionSelectProps {
 }
 
 /** The version goes to every host through the group settings. */
-export function VersionSelect({ groupInfo: { info, update }, versions, isEditable }: VersionSelectProps) {
-  const { isBusy, errorMessage, run } = useAsyncAction()
+export function VersionSelect({ groupInfo: { repo, info, save }, versions, isEditable }: VersionSelectProps) {
+  const { errorMessage, run } = useAsyncAction()
   const version = info?.minecraftVersion
   const change = (minecraftVersion: string) =>
-    run(async () => {
-      await hostApi.setMinecraftVersion(minecraftVersion)
-      update({ minecraftVersion })
-    })
+    run(() => save({ minecraftVersion }, () => hostApi.setMinecraftVersion(repo, minecraftVersion)))
   const known = versions ?? []
   const options = version && !known.includes(version) ? [version, ...known] : known
 
@@ -28,9 +25,10 @@ export function VersionSelect({ groupInfo: { info, update }, versions, isEditabl
     <>
       <SelectRow
         label="Versão"
+        hint="Versão do Minecraft do servidor"
         value={version}
-        options={options.map((option) => ({ value: option, label: option === version ? `${option} · ${loaderLabel}` : option }))}
-        isDisabled={!isEditable || !versions || isBusy}
+        options={options.map((option) => ({ value: option, label: option === version ? `${option} (${loaderLabel})` : option }))}
+        isDisabled={!isEditable || !versions}
         onChange={(chosen) => void change(chosen)}
       />
       <ErrorMessage message={errorMessage} />

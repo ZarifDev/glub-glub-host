@@ -5,7 +5,7 @@ import { openGroupStorage, type StorageCredentials } from '../group-storage/open
 import { readGroupSettings } from '../group/group-settings'
 import { timed } from '../session/step-timing'
 import { serverMemoryMb } from '../session/minecraft/memory-budget'
-import { protectEntityTicks } from '../session/minecraft/entity-ticks'
+import { restoreEntityTicks } from '../session/minecraft/entity-ticks'
 import type { ProgressListener } from '../setup/download-file'
 import { ensureJava } from '../setup/java-runtime'
 import { assertSafeVersion, fetchServerRelease } from '../setup/version-manifest'
@@ -152,6 +152,7 @@ export class GroupMods {
   private async shareSettings(gameDirs: string[], packSettings?: string): Promise<void> {
     if (this.isClosed) return
     try {
+      await restoreEntityTicks(gameDirs, async () => this.isClosed || isAnyGameRunning())
       const stamp = await readSettingsStamp(gameDirs, packSettings)
       if (await isStampedWith(stamp, gameDirs)) return
       const isDone = !(await isAnyGameRunning()) && (await timed('levar os ajustes aos outros launchers', () => this.copySettings(gameDirs)))
@@ -169,10 +170,6 @@ export class GroupMods {
     await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => (unifyError = error))
     const shouldPause = async () => this.isClosed || isAnyGameRunning()
     if (!(await sharePlayerSettings(gameDirs, shouldPause))) return false
-    for (const dir of this.lanDirs) {
-      if (await shouldPause()) return false
-      await protectEntityTicks(dir, shouldPause)
-    }
     if (await shouldPause()) return false
     // Both names the world may have in a game's saves.
     const world = basename(await this.deps.worldLocation.resolveWorldDir(this.deps.repo))

@@ -18,6 +18,7 @@ import { MinecraftSetupScreen } from '../screens/minecraft-setup/MinecraftSetupS
 import { RadminSetupScreen } from '../screens/radmin-setup/RadminSetupScreen'
 import { SettingsScreen } from '../screens/settings/SettingsScreen'
 import type { GroupStep } from './group-step'
+import { openView, type OpenedView } from './opened-view'
 import { MINECRAFT_VERSIONS_KEY } from '../hooks/cache-keys'
 import { useLoadedValue } from '../hooks/use-loaded-value'
 
@@ -30,7 +31,7 @@ interface ScreenRouterProps {
   update: UpdateState
   checks: CheckItem[]
   onRefreshChecks: () => void
-  onProfileChanged: () => void
+  onProfileChanged: () => Promise<string | undefined>
 }
 
 export function ScreenRouter({ profile, joinState, joinRequests, update, checks, onRefreshChecks, onProfileChanged }: ScreenRouterProps) {
@@ -45,45 +46,49 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
   const groupKey = group && `${group.owner}/${group.name}`
   // The step and the view belong to the group they were opened in, so switching servers goes back home.
   const groupStep = openedStep.groupKey === groupKey ? openedStep.step : undefined
-  const [openedView, setOpenedView] = useState<{ groupKey?: string; view: MainView }>({ view: 'home' })
+  const [openedViews, setOpenedViews] = useState<OpenedView[]>([])
   const [devGroupKey, setDevGroupKey] = useState<string>()
-  const view = openedView.groupKey === groupKey ? openedView.view : 'home'
+  const openedView = openedViews.find((opened) => opened.groupKey === groupKey)
+  const view = openedView?.view ?? 'home'
   const showLogin = (kind: StorageKind | undefined) => startTransition(() => setRequestedLogin(kind))
   const showGroupStep = (step: GroupStep | undefined) => startTransition(() => setOpenedStep({ groupKey, step }))
-  const showView = (next: MainView) =>
+  const showView = (next: MainView, memberLogin?: string, viewGroupKey = groupKey) =>
     startTransition(() => {
-      setOpenedView({ groupKey, view: next })
+      setOpenedViews((opened) => openView(opened, groupKey, { groupKey: viewGroupKey, view: next, memberLogin }))
       if (import.meta.env.DEV && next !== 'home') setDevGroupKey(undefined)
     })
   const isDevMode = import.meta.env.DEV && Boolean(groupKey && devGroupKey === groupKey)
 
-  // Coming back to a group later must not open the step it was left on.
-  useEffect(() => setOpenedStep({}), [groupKey])
+  // Coming back to a group later must not open the step or the view it was left on.
+  useEffect(() => {
+    setOpenedStep({})
+    setOpenedViews((opened) => opened.filter((kept) => kept.groupKey === groupKey))
+  }, [groupKey])
   // Closing only hides the window, so opening the app again would otherwise show the screen it was left on.
   useEffect(
     () =>
       hostApi.onWindowHidden(() => {
         setOpenedStep({})
-        setOpenedView({ view: 'home' })
+        setOpenedViews([])
         if (import.meta.env.DEV) setDevGroupKey(undefined)
       }),
     []
   )
 
-  if (!account) {
-    const reachableGroup = profile.groups.find((known) => accountOf(profile, known))
-    const openReachableGroup = () => {
-      hostApi.switchGroup(reachableGroup!).then(onProfileChanged, (error: unknown) => console.warn('Servidor não trocado', error))
-    }
-    return <LoginScreen kind={group && storageKindOf(group)} onLoggedIn={onProfileChanged} onBack={reachableGroup && openReachableGroup} />
-  }
   if (requestedLogin) {
     const closeLogin = () => showLogin(undefined)
     const finishLogin = () => {
       closeLogin()
       onProfileChanged()
     }
-    return <LoginScreen kind={requestedLogin} onLoggedIn={finishLogin} onBack={closeLogin} />
+    return <LoginScreen kind={requestedLogin} isRequested onLoggedIn={finishLogin} onBack={closeLogin} />
+  }
+  if (!account) {
+    const reachableGroup = profile.groups.find((known) => accountOf(profile, known))
+    const openReachableGroup = () => {
+      hostApi.switchGroup(reachableGroup!).then(onProfileChanged, (error: unknown) => console.warn('Servidor não trocado', error))
+    }
+    return <LoginScreen kind={group && storageKindOf(group)} onLoggedIn={onProfileChanged} onBack={reachableGroup && openReachableGroup} />
   }
   /** Asks for the sign-in the group needs first; false while it is missing. */
   const hasAccountFor = (kind: StorageKind): boolean => {
@@ -114,6 +119,7 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
         playerName={profile.playerName}
         picture={pictureOf(profile)}
         onOpenSettings={() => showView('settings')}
+        onOpenMember={(server, login) => showView('members', login, `${server.owner}/${server.name}`)}
         servers={profile.groups}
         activeServer={group}
         onChooseGroupStep={showGroupStep}
@@ -134,6 +140,8 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
           minecraftVersions={minecraftVersions}
           view={view}
           onViewChange={showView}
+          memberLogin={openedView?.memberLogin}
+          onOpenMember={(login) => showView('members', login)}
           isDevMode={isDevMode}
           joinRequests={joinRequests}
           checks={checks}
@@ -169,7 +177,6 @@ export function ScreenRouter({ profile, joinState, joinRequests, update, checks,
         account={account}
         profile={profile}
         isSessionActive={false}
-        onAccountSwitched={onProfileChanged}
         onRequestLogin={showLogin}
         onBack={() => showView('home')}
       />

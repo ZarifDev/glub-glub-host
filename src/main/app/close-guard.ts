@@ -4,6 +4,8 @@ import { createTray } from './tray'
 export interface CloseGuardDeps {
   isHosting(): boolean
   isActive(): boolean
+  /** Something short is still on its way to the storage: the window closes, and only the exit waits. */
+  isSaving(): boolean
   /** Automatic sync keeps working from the tray after the window closes. */
   keepsRunningInBackground(): boolean
   stop(): Promise<void>
@@ -41,7 +43,7 @@ export function guardClose(window: BrowserWindow, deps: CloseGuardDeps): void {
 
   app.on('before-quit', (event) => {
     if (isQuitting) return
-    if (!deps.isActive()) {
+    if (!deps.isActive() && !deps.isSaving()) {
       // A quit asked from outside the window, such as the updater's, must not be turned into hiding it.
       isQuitting = true
       return

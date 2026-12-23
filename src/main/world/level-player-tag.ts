@@ -1,10 +1,10 @@
-import { findEntry, findLevelData, MalformedNbtError, readCompound, TAG_COMPOUND, type NbtEntry } from './nbt'
+import { findDataEntry, readOrSkip } from './level-data'
+import { findEntry, readCompound, TAG_COMPOUND, type NbtEntry } from './nbt'
 
 /**
  * Takes the singleplayer player out of level.dat: it is cut out as raw bytes, so the rest stays byte for byte.
  */
 const TAG_LONG = 4
-const TAG_STRING = 8
 const TAG_INT_ARRAY = 11
 const UUID_INTS = 4
 const PLAYER_TAG = 'Player'
@@ -42,21 +42,6 @@ export interface DetachedPlayer {
 
 const cutOut = (nbt: Buffer, entry: NbtEntry): Buffer => Buffer.concat([nbt.subarray(0, entry.start), nbt.subarray(entry.end)])
 
-function findDataEntry(level: Buffer, name: string, type: number): NbtEntry | undefined {
-  const data = findLevelData(level)
-  return data && findEntry(readCompound(level, data.payloadStart).entries, name, type)
-}
-
-/** A damaged or unknown level.dat is left as it is. */
-function readOrSkip<T>(read: () => T): T | undefined {
-  try {
-    return read()
-  } catch (error) {
-    if (error instanceof MalformedNbtError || error instanceof RangeError) return undefined
-    throw error
-  }
-}
-
 /** Since 26.1: level.dat without the pointer to whoever saved last. Undefined when there is none. */
 export function forgetSingleplayerOwner(level: Buffer): Buffer | undefined {
   return readOrSkip(() => {
@@ -77,13 +62,5 @@ export function detachPlayer(level: Buffer): DetachedPlayer | undefined {
       player: Buffer.concat([unnamedRoot, level.subarray(player.payloadStart, player.end)]),
       uuid
     }
-  })
-}
-
-/** The name the game reports for the open world. */
-export function readLevelName(level: Buffer): string | undefined {
-  return readOrSkip(() => {
-    const entry = findDataEntry(level, 'LevelName', TAG_STRING)
-    return entry && level.toString('utf8', entry.payloadStart + 2, entry.end)
   })
 }

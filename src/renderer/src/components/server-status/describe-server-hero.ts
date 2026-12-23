@@ -51,10 +51,10 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
   let feedback = actionError || session.detail || session.title
   if (isStopping) feedback = actionError ?? (status.phase === 'stopping' ? status.message : undefined) ?? 'Parando'
   else if (isStarting) feedback = actionError ?? session.detail ?? 'Abrindo servidor'
-  else if (isStopped) feedback = ['Desligado', actionError ?? session.detail].filter(Boolean).join(' · ')
+  else if (isStopped) feedback = ['Desligado', actionError ?? session.detail].filter(Boolean).join(', ')
   else if (isTransferring) {
     const label = transfer?.source === 'sync' ? transfer.label : session.detail ?? transfer?.label ?? session.title
-    feedback = [label, progress?.text].filter(Boolean).join(' · ')
+    feedback = [label, progress?.text].filter(Boolean).join(', ')
   } else if (isOpen && hostName && !actionError) feedback = `Aberto por ${hostName}`
 
   return {

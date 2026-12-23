@@ -1,57 +1,56 @@
-import { faUserMinus, faUserShield } from '@fortawesome/free-solid-svg-icons'
-import { useState } from 'react'
-import type { GroupMember, WorldRepo } from '../../../../shared/contract'
-import { hostApi } from '../../app/glub-glub-host'
-import { Avatar } from '../../components/avatar/Avatar'
-import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
+import { faCrown, faShieldHalved, faUserGear } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { useState, type MouseEvent } from 'react'
+import type { GroupMember } from '../../../../shared/contract'
+import { repoKey } from '../../../../shared/world-repo'
+import { skipMouseFocus } from '../../components/button/skip-mouse-focus'
+import { ContextMenu, type MenuPosition } from '../../components/context-menu/ContextMenu'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
-import { IconButton } from '../../components/icon-button/IconButton'
-import { InfoRow } from '../../components/info-row/InfoRow'
-import { useAsyncAction } from '../../hooks/use-async-action'
+import { memberMenuItems } from '../../components/member-menu/member-menu-items'
+import { RemovalSlot } from '../../components/removal-slot/RemovalSlot'
+import { describePresence, isPresent } from '../../components/member-menu/member-presence'
+import { MemberPicture } from './MemberPicture'
+import { useMemberActions, type MemberAccess } from '../../components/member-menu/use-member-actions'
 
 interface MemberRowProps {
-  group: WorldRepo
   member: GroupMember
-  canManage: boolean
-  isRemoveBlocked: boolean
-  onChanged: () => void
+  loginsInGame: string[]
+  access: MemberAccess
+  onOpen: () => void
 }
 
-const memberStatus = ({ isOwner, isOperator, isOnline }: GroupMember): string =>
-  [isOwner ? 'Dono' : isOperator ? 'Operador' : undefined, isOnline ? 'Online' : 'Offline'].filter(Boolean).join(' · ')
-
-export function MemberRow({ group, member, canManage, isRemoveBlocked, onChanged }: MemberRowProps) {
-  const { isBusy, errorMessage, run } = useAsyncAction()
-  const [isRemoving, setIsRemoving] = useState(false)
-  const change = (task: () => Promise<void>) =>
-    run(async () => {
-      await task()
-      onChanged()
-    })
-  const remove = () => {
-    setIsRemoving(false)
-    void change(() => hostApi.removeMember(group, member.login))
+/** A click opens the member's page; the right button brings the quick actions. */
+export function MemberRow({ member, loginsInGame, access, onOpen }: MemberRowProps) {
+  const actions = useMemberActions(member, access)
+  const [menuPosition, setMenuPosition] = useState<MenuPosition>()
+  const present = isPresent(member, loginsInGame)
+  const name = member.playerName ?? member.login
+  const openMenu = (event: MouseEvent) => {
+    event.preventDefault()
+    setMenuPosition({ x: event.clientX, y: event.clientY })
   }
-
   return (
     <>
-      <InfoRow
-        leading={<Avatar login={member.login} nick={member.playerName} photo={member.photo} isGitHubPhoto={member.isGitHubPhoto} />}
-        label={member.playerName ?? member.login}
-        value={memberStatus(member)}
-        valueTone={member.isOnline ? 'success' : 'muted'}
-      >
-        {canManage && (
+      <RemovalSlot title="Remover do servidor" warning={actions.removalWarning} confirmLabel="Remover" removalKey={`${repoKey(access.group)}/${member.login}`} onRemove={actions.remove}>
+        {(askRemoval) => (
           <>
-            <IconButton icon={faUserShield} label={member.isOperator ? 'Tirar operador' : 'Tornar operador'} isDisabled={isBusy} isDestructive={member.isOperator} onClick={() => void change(() => hostApi.setOperator(group, member.login, !member.isOperator))} />
-            <IconButton icon={faUserMinus} label="Remover do servidor" isDestructive isDisabled={isRemoveBlocked || isBusy} onClick={() => setIsRemoving(true)} />
+            <button className="list-row member-row" type="button" onMouseDown={skipMouseFocus} onClick={onOpen} onContextMenu={openMenu}>
+              <MemberPicture member={member} isPresent={present} size="medium" />
+              <span className="member-row-text">
+                <span className="member-row-name">
+                  <span>{name}</span>
+                  {member.isOwner && <FontAwesomeIcon className="tone-warning" icon={faCrown} title="Dono" />}
+                  {!member.isOwner && member.isOperator && <FontAwesomeIcon className="tone-muted" icon={faShieldHalved} title="Operador" />}
+                </span>
+                <span className={`member-row-presence ${present ? 'tone-success' : 'tone-muted'}`}>{describePresence(member, loginsInGame)}</span>
+              </span>
+              <FontAwesomeIcon className="row-trailing-icon tone-muted" icon={faUserGear} />
+            </button>
+            {menuPosition && <ContextMenu position={menuPosition} items={memberMenuItems(member, actions, { onOpen, onAskRemoval: askRemoval })} onClose={() => setMenuPosition(undefined)} />}
           </>
         )}
-      </InfoRow>
-      {isRemoving && (
-        <ConfirmDialog title="Remover do servidor" warning={`${member.login} perde o acesso ao servidor. Remova também no Radmin.`} confirmLabel="Remover" onConfirm={remove} onCancel={() => setIsRemoving(false)} />
-      )}
-      <ErrorMessage message={errorMessage} />
+      </RemovalSlot>
+      <ErrorMessage message={actions.errorMessage} />
     </>
   )
 }

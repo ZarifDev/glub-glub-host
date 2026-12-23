@@ -1,0 +1,54 @@
+/* Looks like the menu of a select. */
+.context-menu {
+  position: fixed;
+  inset: auto;
+  min-width: var(--size-menu-width);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface-menu);
+  box-shadow: var(--shadow-card), 0 0 0 100vmax var(--surface-scrim);
+  color: var(--text-primary);
+}
+
+.context-menu:popover-open {
+  display: grid;
+  transform-origin: top left;
+  transition: opacity var(--duration-popover) var(--ease-standard),
+    translate var(--duration-popover) var(--ease-standard),
+    scale var(--duration-popover) var(--ease-standard);
+}
+
+@starting-style {
+  .context-menu:popover-open {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--motion-travel));
+    scale: var(--scale-popover-hidden);
+  }
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--size-setting-row);
+  padding: 0 var(--space-md);
+  white-space: nowrap;
+}
+
+.context-menu-item:hover:not(:disabled),
+.context-menu-item:focus-visible {
+  background: var(--surface-hover);
+  color: var(--accent);
+  outline: none;
+}
+
+.context-menu-item:active:not(:disabled) {
+  background: var(--surface-pressed);
+}
+
+.context-menu-item[data-destructive]:not(:disabled) {
+  color: var(--danger);
+}

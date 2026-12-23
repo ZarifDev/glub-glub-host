@@ -5,8 +5,8 @@ import { hostApi } from '../../app/glub-glub-host'
 
 export const RECOVERY_LABELS: Record<RecoveryAction, string> = {
   retry: 'Tentar de novo',
-  'open-radmin': 'Abrir',
-  'install-radmin': 'Instalar',
+  'open-radmin': 'Abrir Radmin',
+  'install-radmin': 'Instalar Radmin',
   login: 'Entrar de novo',
   'choose-minecraft-folder': 'Escolher pasta'
 }
@@ -17,6 +17,12 @@ export const RECOVERY_ICONS: Record<RecoveryAction, IconDefinition> = {
   'install-radmin': faDownload,
   login: faRightToBracket,
   'choose-minecraft-folder': faFolderOpen
+}
+
+export interface OfferedRecovery {
+  action: RecoveryAction
+  isBusy?: boolean
+  onClick: () => void
 }
 
 export async function performRecovery(recovery: RecoveryAction, retry: () => Promise<void> | void): Promise<void> {

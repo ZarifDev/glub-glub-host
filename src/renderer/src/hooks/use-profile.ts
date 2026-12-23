@@ -13,19 +13,23 @@ export function useProfile() {
       setErrorMessage(undefined)
     })
   const revision = useRef(0)
-  const reload = useCallback(() => {
+  /** Answers with why it could not be read, for who has to say it. */
+  const reload = useCallback((): Promise<string | undefined> => {
     const requested = ++revision.current
-    hostApi.getProfile().then(
+    return hostApi.getProfile().then(
       (loaded) => {
         if (requested === revision.current) show(loaded)
+        return undefined
       },
       (error) => {
-        if (requested === revision.current) setErrorMessage(describeError(error))
+        const message = describeError(error)
+        if (requested === revision.current) setErrorMessage(message)
+        return message
       }
     )
   }, [])
 
-  useEffect(reload, [reload])
+  useEffect(() => void reload(), [reload])
   useEffect(() => hostApi.onProfile((current) => {
     revision.current++
     show(current)

@@ -9,60 +9,17 @@
   color: var(--text-muted);
 }
 
-.removable-row:has(.removable-row-remove) {
+.removable-row {
   padding-inline-end: 0;
-}
-
-.removable-row-mark {
-  display: flex;
-  align-self: stretch;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: 0 var(--space-md);
-}
-
-.removable-row-checkbox {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--size-icon-md);
-  height: var(--size-icon-md);
-  border-radius: var(--radius-xs);
-  background: var(--surface-track);
-  color: var(--text-on-accent);
-  font-size: var(--size-icon-sm);
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.removable-row-checkmark {
-  clip-path: inset(0 100% 0 0);
-  opacity: 0;
-  transition:
-    clip-path var(--checkmark-duration, var(--duration-fast)) var(--ease-standard),
-    opacity var(--duration-fast) var(--ease-standard);
-}
-
-.removable-row-mark[aria-checked='true'] .removable-row-checkbox {
-  background-color: var(--accent);
-}
-
-.removable-row-mark[aria-checked='true'] .removable-row-checkmark {
-  --checkmark-duration: var(--duration-base);
-  clip-path: inset(0);
-  opacity: 1;
-}
-
-.removable-row-mark:hover:not(:disabled) {
-  background: var(--surface-hover);
 }
 
 .removable-row-remove {
   align-self: stretch;
-  width: var(--size-row);
-  color: var(--danger);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+  /* Ends where the trailing icons of the other rows end. */
+  padding-inline: var(--space-row-inset);
+  color: var(--text-muted);
 }
 
 .removable-row-remove:hover:not(:disabled) {
-  background: var(--danger-soft);
+  color: var(--danger);
 }

@@ -148,7 +148,7 @@ export async function openInstalledLauncher({ appId, executable, shortcut }: Ins
     if (!error) return
     console.warn('Atalho do launcher não abriu', error)
   }
-  if (!appId) throw new Error('Não foi possível abrir o launcher.')
+  if (!appId) throw new Error('Launcher não abriu')
   await new Promise<void>((resolve, reject) => {
     const explorer = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'explorer.exe')
     const child = spawn(explorer, [`shell:AppsFolder\\${appId}`], { detached: true, stdio: 'ignore' })

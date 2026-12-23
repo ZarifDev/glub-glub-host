@@ -157,7 +157,7 @@ function startApp(): void {
         readGameDirs: () => mods.gameDirs,
         findOpenGames: (reachedDirs) => mods.findOpenGames(reachedDirs),
         startLanAgent: startLanAgent(join(lanAgentDir, LAN_AGENT_JAR), join(app.getPath('userData'), 'runtime'), join(lanAgentDir, LAN_ATTACHER, 'bin', 'java.exe')),
-        readMemberNicks: async () => (await readMemberProfiles(group, credentials)).map(({ nick }) => nick),
+        readMembers: () => readMemberProfiles(group, credentials),
         removeRelayMod: () => removeRelayMod(getServerDir(group)),
         repo: group,
         credentials,
@@ -167,6 +167,7 @@ function startApp(): void {
         resolveWorldDir: () => worldLocation.resolveWorldDir(group),
         carryPlayerData: async () => carryPlayerData(await worldLocation.resolveWorldDir(group), (await readMemberProfiles(group, credentials)).map(({ nick, previousNicks = [] }) => ({ nick, previousNicks }))),
         readBackupLimit: async () => (await readSettings()).backupLimit,
+        readServerMemoryMb: async () => (await readSettings()).serverMemoryMb,
         readBackupsDir: async () => backupsDirFor(group, await readSettings()),
         readSyncIntervalMs: async () => (await readSettings()).syncIntervalMinutes * MS_PER_MINUTE,
         isAutoSyncEnabled: async () => (await readSettings()).isAutoSyncEnabled,
@@ -283,6 +284,7 @@ function startApp(): void {
     if (!isWindowStarted) return
     const group = findActiveGroup(profile)
     const credentials = group && (await accounts.loadCredentialsFor(group))
+    await sessions.restoreAvailability(profile.groups)
     if (profile !== await profiles.load()) return
     groups.applyProfile(profile, credentials)
     // A session would take the group's lock while the move holds it, both being this account's.
@@ -330,9 +332,11 @@ function startApp(): void {
       isHosting: () => sessions.isHostingLocally,
       // A friend's game may be coming through the app, so closing the window only hides it then too.
       isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame || groups.isMoving,
+      isSaving: () => groups.isSavingSettings,
       keepsRunningInBackground: () => isBackgroundSyncOn,
       stop: async () => {
         await restoreServerList().catch((error: unknown) => console.warn('Lista do Multijogador não restaurada', error))
+        await groups.whenSettingsSaved()
         await groups.cancelGroupMove()
         await sessions.shutdown()
       },

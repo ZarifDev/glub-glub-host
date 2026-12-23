@@ -6,10 +6,13 @@ import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import type { ServerActivity } from '../../shared/session-phases'
 import { createGroupLease } from '../session/host-lease'
 import { RouteChooser } from '../session/route-choice'
+import { readDedicatedProperties } from '../session/minecraft/server-files'
+import { getServerDir } from '../app/app-paths'
 import { repoKey } from '../../shared/world-repo'
 import { addedFiles } from '../mods/added-mods'
 import { findPackFolder, packTitle, readInstalledModpack } from '../mods/detect-modpack'
 import { listLauncherModFolders } from '../mods/local-mod-finder'
+import { isPackGameOnly } from '../mods/pack-side'
 import { openGroupStorage } from '../group-storage/open-group-storage'
 import { requireGroupSettings } from './group-settings'
 
@@ -68,9 +71,11 @@ export class GroupOverview {
       loader: settings.mods?.loader,
       isOnlineMode: settings.isOnlineMode ?? true,
       serverOptions: withoutLegacyDistances({ ...DEFAULT_SERVER_OPTIONS, ...settings.serverOptions }),
+      dedicatedProperties: await readDedicatedProperties(getServerDir(group), settings.serverOptions),
       mods: settings.mods && {
         name: settings.mods.name ?? (await this.localPackName(group, settings.mods)),
         count: settings.mods.files.filter((file) => !file.isAdded).length,
+        isPackGameOnly: isPackGameOnly(settings.mods),
         added: addedFiles(settings.mods)
           .filter((file) => !file.isDependency)
           .map(({ name, title, sha1, isGameOnly = false }) => ({ name: title ?? name.replace(/\.jar$/i, ''), fileName: name, sha1, isGameOnly }))

@@ -1,7 +1,9 @@
+import { isIP } from 'node:net'
 import { totalmem } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { join } from 'node:path'
 import type { GroupSettings, HostingMode, HostLock, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
+import { canCarryAgent } from '../../shared/agent-support'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import { canManage, isSameRepo } from '../../shared/world-repo'
@@ -12,27 +14,32 @@ import { untilAborted } from '../storage/until-aborted'
 import type { GroupStorage } from '../group-storage/group-storage'
 import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { readGroupSettings } from '../group/group-settings'
+import { readCommandAccess } from '../group/stored-command-access'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
 import { readJsonIfExists } from '../storage/stored-file'
 import { WorldSync } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
 import { AutoSync } from './auto-sync'
+import { CommandGrants } from './command-grants'
 import { createGroupLease, type HostLease } from './host-lease'
 import type { StartLanAgent } from './lan/lan-agent'
 import { LanWorld } from './lan/lan-world'
 import type { HostedServer } from './minecraft/hosted-server'
 import { freeMemoryMb, serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
-import { prepareServerFiles } from './minecraft/server-files'
+import { prepareServerFiles, readDedicatedProperties } from './minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from './minecraft/server-log'
 import { isOwnAddress } from './own-address'
 import { timed } from './step-timing'
 import { openSessionBridge } from './host-bridge'
 import { screenPlayer } from './player-screening'
+import { tuneDedicatedServer, tuningCommands } from './server-tuning'
 import { deliverWorld, SAVING_MESSAGE, UNSENT_KEPT_MESSAGE, type SendRun } from './world-delivery'
 import { RemoteHostWatch, type RemoteHostView } from './remote-host-watch'
 
+// The owner may change it from another PC, and an unchanged file costs the storage next to nothing.
+const COMMAND_ACCESS_CHECK_MS = 30_000
 const SERVER_STOP_TIMEOUT_MS = 60_000
 // Letting go of the lock usually takes a second. Past this it goes on alone, and the player gets the screen back.
 const RELEASE_WAIT_MS = 3_000
@@ -57,9 +64,8 @@ const STOP_REQUESTED = new Error('Parado')
 
 const enterWorldMessage = (repo: WorldRepo): string => `Abra Multijogador › ${repo.name}`
 const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do servidor'
-// The only game the LAN agent knows the insides of.
-const LAN_MINECRAFT_VERSION = '1.20.1'
 const LAN_UNSUPPORTED_MESSAGE = 'A LAN só abre em Forge 1.20.1'
+const KICKED_MESSAGE = 'Você foi expulso'
 const LAN_FAILED_MESSAGE = 'A LAN falhou, use Abrir servidor'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
@@ -72,6 +78,8 @@ export interface PlaySessionDeps {
   serverDir: string
   resolveWorldDir(): Promise<string>
   readBackupLimit(): Promise<number>
+  /** Chosen for a dedicated server on this PC. */
+  readServerMemoryMb?(): Promise<number | undefined>
   readBackupsDir?(): Promise<string>
   readSyncIntervalMs(): Promise<number>
   isAutoSyncEnabled(): Promise<boolean>
@@ -85,8 +93,8 @@ export interface PlaySessionDeps {
   prepareMods(run: ModsRun): Promise<void>
   closeMods?(): void
   findMissingMods(playerName: string, runDir: string): Promise<string[]>
-  /** The game names published by the group's members. */
-  readMemberNicks(): Promise<string[]>
+  /** The game name each member of the group published. */
+  readMembers(): Promise<{ login: string; nick: string }[]>
   /** True when the server had the relay mod, which is then left out. */
   removeRelayMod(): Promise<boolean>
   /** Game folders holding the group's mods, known once the mods were prepared. */
@@ -142,11 +150,14 @@ export class PlaySession {
   private readonly watch: RemoteHostWatch
   private readonly autoSync: AutoSync
   private readonly players = new Set<string>()
+  private readonly commandGrants: CommandGrants
   private readonly addressByPlayer = new Map<string, string>()
   private phase: SessionPhase = 'idle'
   private mode: HostingMode = 'server'
   /** The group's choice, read each time the server opens. */
   private isAutoSwitching = true
+  /** What the group turned on for the dedicated server being opened. */
+  private dedicatedTuning: string[] = []
   private remote?: RemoteHostView
   private preparing?: PreparingRun
   private hosting?: HostingRun
@@ -156,6 +167,12 @@ export class PlaySession {
   constructor(private readonly deps: PlaySessionDeps) {
     const storage = (this.storage = openGroupStorage(deps.repo, deps.credentials))
     this.lease = createGroupLease(storage, deps.login)
+    this.commandGrants = new CommandGrants({
+      hostLogin: deps.login,
+      readAccesses: () => readCommandAccess(this.storage),
+      readMembers: deps.readMembers,
+      sendCommand: (line) => this.hosting?.server.sendCommand(line)
+    })
     this.worldSync = new WorldSync({
       storage,
       serverDir: deps.serverDir,
@@ -345,7 +362,14 @@ export class PlaySession {
     const settings = await readJsonIfExists<GroupSettings>(join(this.deps.serverDir, SETTINGS_FILE))
     if (!settings) throw new Error(SETTINGS_MISSING_MESSAGE)
     this.isAutoSwitching = isAutoSwitchOn(settings.serverOptions)
-    if (this.mode === 'lan') return this.startLanWorld(settings, signal)
+    await this.commandGrants.load()
+    signal.throwIfAborted()
+    const isAgentSupported = canCarryAgent({ minecraftVersion: settings.minecraftVersion, loader: settings.mods?.loader })
+    if (this.mode === 'lan') {
+      if (!isAgentSupported) throw new Error(LAN_UNSUPPORTED_MESSAGE)
+      return this.startLanWorld(settings, signal)
+    }
+    this.dedicatedTuning = isAgentSupported ? tuningCommands(settings.serverOptions) : []
     const runtime = await timed('Java, Forge e mods do servidor', () =>
       this.deps.ensureRuntime(
         settings,
@@ -354,7 +378,7 @@ export class PlaySession {
         signal
       )
     )
-    await prepareServerFiles(this.deps.serverDir, settings.isOnlineMode ?? true, settings.serverOptions)
+    await prepareServerFiles(this.deps.serverDir, await this.deps.resolveWorldDir(), settings.isOnlineMode ?? true, settings.serverOptions)
     // A failure here must not keep the server from opening; it is tried again next time.
     if (settings.isOnlineMode === false) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
     await timed('regras do firewall', () => untilAborted(signal, this.deps.ensureFirewallRules()))
@@ -387,12 +411,12 @@ export class PlaySession {
   }
 
   private async startLanWorld(settings: GroupSettings, signal: AbortSignal): Promise<void> {
-    if (settings.minecraftVersion !== LAN_MINECRAFT_VERSION || settings.mods?.loader !== 'forge') throw new Error(LAN_UNSUPPORTED_MESSAGE)
     const isOnlineMode = settings.isOnlineMode ?? true
     if (!isOnlineMode) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
     await timed('regras do firewall', () => untilAborted(signal, this.deps.ensureFirewallRules()))
     signal.throwIfAborted()
     const worldDir = await this.deps.resolveWorldDir()
+    const { 'max-players': playerLimit } = await readDedicatedProperties(this.deps.serverDir, settings.serverOptions)
     const server = await LanWorld.prepare(
       {
         worldDir,
@@ -404,7 +428,9 @@ export class PlaySession {
           if (this.phase === 'starting') this.publish('starting', { message: enterWorldMessage(this.deps.repo), isWaitingForPlayer: true })
         },
         isOnlineMode,
-        options: settings.serverOptions
+        options: settings.serverOptions,
+        playerLimit,
+        mayHostUseCommands: this.commandGrants.mayHostUseCommands
       },
       (event, gameDir) => this.onServerEvent(event, gameDir)
     )
@@ -439,10 +465,11 @@ export class PlaySession {
 
   private async startServer(runtime: RuntimePaths, previous?: HostingRun): Promise<void> {
     const worldDir = await this.deps.resolveWorldDir()
+    const memoryMb = (await this.deps.readServerMemoryMb?.()) ?? serverMemoryMb(totalmem())
     const wasOwed = await this.worldSync.markServerStarted()
     const startedAt = Date.now()
     const server = new MinecraftServerProcess(
-      { runtime, memoryMb: serverMemoryMb(totalmem()), serverDir: this.deps.serverDir, worldDir },
+      { runtime, memoryMb, serverDir: this.deps.serverDir, worldDir },
       (event) => this.onServerEvent(event, this.deps.serverDir)
     )
     // The mark of the server that ended just before is not a debt.
@@ -467,6 +494,8 @@ export class PlaySession {
       this.fail(error)
     })
     this.hosting = run
+    const accessCheck = setInterval(() => this.refreshCommandAccess(), COMMAND_ACCESS_CHECK_MS)
+    void run.finished.finally(() => clearInterval(accessCheck))
   }
 
   private onServerEvent(logged: ServerLogEvent, runDir: string): void {
@@ -480,16 +509,16 @@ export class PlaySession {
     if (event.kind === 'lan-failed') this.publish('starting', { message: LAN_FAILED_MESSAGE })
     if (event.kind === 'joined') this.players.add(event.playerName)
     if (event.kind === 'left') this.players.delete(event.playerName)
-    // Whoever hosts already holds the server's files, and some modpacks wait for an operator to set up the world.
-    if (event.kind === 'connected' && isOwnAddress(event.address)) this.hosting?.server.sendCommand(`op ${event.playerName}`)
+    if (event.kind === 'connected') void this.welcome(event.playerName)
     if (event.kind === 'ready' && this.hosting) {
       console.log(`Abrir servidor: o servidor abriu ${Math.round((Date.now() - this.hosting.startedAt) / 1000)} s depois de começar`)
+      this.tuneServer(this.hosting)
     }
     if (event.kind === 'connected') {
       void screenPlayer(event.playerName, event.address, runDir, {
         hostName: this.deps.playerName,
         findMissingMods: this.deps.findMissingMods,
-        readMemberNicks: this.deps.readMemberNicks,
+        readMemberNicks: async () => (await this.deps.readMembers()).map(({ nick }) => nick),
         kick: (playerName, reason) => this.hosting?.server.sendCommand(`kick ${playerName} ${reason}`)
       })
     }
@@ -498,14 +527,47 @@ export class PlaySession {
     if (this.hosting && isShown && (event.kind === 'ready' || this.phase === 'hosting')) this.publish('hosting')
   }
 
+  /** A failure leaves the server as it opened, without what was turned on. */
+  private tuneServer({ server, runtime }: HostingRun): void {
+    if (!runtime) return
+    tuneDedicatedServer({ server, runtime, serverDir: this.deps.serverDir, commands: this.dedicatedTuning, startAgent: this.deps.startLanAgent })
+      .catch((error: unknown) => console.warn('Ajustes do servidor não aplicados', error))
+  }
+
+  /** Out of the game, not out of the group. */
+  kick(login: string): void {
+    const name = [...this.players].find((player) => !this.isHostPlayer(player) && this.loginOf(player)?.toLowerCase() === login.toLowerCase())
+    if (name) this.hosting?.server.sendCommand(`kick ${name} ${KICKED_MESSAGE}`)
+  }
+
+  /** Applied to who is playing now; the others get theirs on the way in. */
+  refreshCommandAccess(): void {
+    const known = [...this.players].filter((name) => this.isKnownPlayer(name))
+    void this.commandGrants.refresh(known.map((name) => ({ name, isHost: this.isHostPlayer(name) })))
+  }
+
+  private async welcome(name: string): Promise<void> {
+    if (this.isKnownPlayer(name)) await this.commandGrants.welcome({ name, isHost: this.isHostPlayer(name) })
+  }
+
+  /** Only the relay has no IP: anyone may come through it, under any member's nick. */
+  private isKnownPlayer(playerName: string): boolean {
+    return this.isHostPlayer(playerName) || isIP(this.addressByPlayer.get(playerName) ?? '') !== 0
+  }
+
+  private isHostPlayer(playerName: string): boolean {
+    const address = this.addressByPlayer.get(playerName)
+    // Whoever opens their own world to LAN never connects to it, so no address is logged.
+    return (this.mode === 'lan' && playerName === this.deps.playerName) || (address !== undefined && isOwnAddress(address))
+  }
+
   private hostedLogins(): string[] {
-    return [...this.players].flatMap((name) => {
-      const address = this.addressByPlayer.get(name)
-      // Whoever opens their own world to LAN never connects to it, so no address is logged.
-      const isLanHost = this.mode === 'lan' && name === this.deps.playerName
-      const login = isLanHost || (address && isOwnAddress(address)) ? this.deps.login : address && this.deps.loginAtAddress(address)
-      return login ? [login] : []
-    })
+    return [...this.players].flatMap((name) => this.loginOf(name) ?? [])
+  }
+
+  private loginOf(playerName: string): string | undefined {
+    const address = this.addressByPlayer.get(playerName)
+    return this.isHostPlayer(playerName) ? this.deps.login : address ? this.deps.loginAtAddress(address) : undefined
   }
 
   /** The run stays the current one until what follows it is decided, so a stop asked meanwhile is not lost. */

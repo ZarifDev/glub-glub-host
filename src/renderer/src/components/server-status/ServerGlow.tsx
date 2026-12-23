@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 import { createServerGlowRenderer } from './server-glow-renderer'
 import { advanceGlowLoop, advanceGlowPhase, blendGlowAngle, glowFrameDelta } from './server-glow-flow'
@@ -13,7 +13,17 @@ const MAX_RENDER_WIDTH = 640
 const STATE_BLEND_MS = 320
 const POINTER_STRENGTH = 0.45
 const POINTER_BLEND_MS = 90
+// The motion is slow enough for this, and the game may be on the same graphics card.
+const MIN_FRAME_INTERVAL_MS = 1000 / 30
+// Screen refreshes do not land exactly on the interval.
+const FRAME_JITTER_MS = 1
 const STATIC_TRAVEL = [0, 0] as const
+const PACE_BLEND_MS = 600
+/** Long enough for the motion to fade out and for the colors of a new state to settle. */
+const REST_DELAY_MS = 4_000
+
+/** With the server open the game is likely in front, and it needs the graphics card more. */
+const shouldRest = (appearance: string | undefined): boolean => appearance === 'open' && !document.hasFocus()
 
 function glowEffectValue(key: (typeof EFFECT_KEYS)[number], tuning: ServerGlowTuning) {
   return tuning[key] * (key === 'formAngle' ? RADIANS_PER_DEGREE : 1 / FULL_PERCENT)
@@ -35,22 +45,25 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const tuningRef = useRef(tuning)
   const updatePlaybackRef = useRef<(() => void) | undefined>(undefined)
-  const isActive = isAnimatedGlow(appearance)
 
   useEffect(() => {
     tuningRef.current = tuning
   }, [tuning])
 
-  useEffect(() => {
+  // Before the first paint, so the plain background never shows ahead of the animation.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current
     const hero = canvas?.parentElement
     if (!canvas || !hero) return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let renderer: ReturnType<typeof createServerGlowRenderer>
     let frameId: number | undefined
-    let isVisible = false
+    let isVisible = true
     let isUnavailable = false
     let previousFrame: number | undefined
+    let isResting = false
+    let restAt = 0
+    let pace = 1
     let morphPhase = 0
     let loopTravelPhase = 0
     let travelDirection = 0
@@ -74,9 +87,18 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
     }
 
     const draw = (now: number) => {
+      if (isResting && now >= restAt) {
+        pause()
+        return
+      }
       frameId = requestAnimationFrame(draw)
+      if (previousFrame !== undefined && now - previousFrame < MIN_FRAME_INTERVAL_MS - FRAME_JITTER_MS) return
       const elapsed = glowFrameDelta(now, previousFrame)
       previousFrame = now
+      paint(elapsed)
+    }
+
+    const paint = (elapsed: number) => {
       const nextAppearance = canvas.dataset.appearance
       if (!nextAppearance || !isAnimatedGlow(nextAppearance)) {
         pause()
@@ -105,7 +127,7 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
       }
       const blend = 1 - Math.exp(-elapsed / STATE_BLEND_MS)
       for (let index = 0; index < palette.length; index++) palette[index] += (colors[index] - palette[index]) * blend
-      const pointerStrength = isStatic ? 0 : pointerTarget[2] * activeTuning.pointer / FULL_PERCENT
+      const pointerStrength = isStatic || isResting ? 0 : pointerTarget[2] * activeTuning.pointer / FULL_PERCENT
       const pointerBlend = 1 - Math.exp(-elapsed / POINTER_BLEND_MS)
       pointer[0] += (pointerTarget[0] - pointer[0]) * pointerBlend
       pointer[1] += (pointerTarget[1] - pointer[1]) * pointerBlend
@@ -121,14 +143,16 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
       const heading = travelDirection - effects[FORM_ANGLE_INDEX]
       travelAxis[0] = Math.cos(heading)
       travelAxis[1] = Math.sin(heading)
+      pace += (Number(!isResting) - pace) * (1 - Math.exp(-elapsed / PACE_BLEND_MS))
       if (!isStatic) {
+        const moved = elapsed * pace
         const organicTarget = activeTuning.playback === 'continuous' ? 1 : 0
         organicMix += (organicTarget - organicMix) * blend
-        morphPhase = advanceGlowLoop(morphPhase, elapsed, activeTuning.morphSpeed)
-        loopTravelPhase = advanceGlowLoop(loopTravelPhase, elapsed, activeTuning.speed)
+        morphPhase = advanceGlowLoop(morphPhase, moved, activeTuning.morphSpeed)
+        loopTravelPhase = advanceGlowLoop(loopTravelPhase, moved, activeTuning.speed)
         const stretch = 0.45 + 0.55 * effects[STRETCH_INDEX]
-        travel[0] = advanceGlowPhase(travel[0], elapsed, activeTuning.speed * travelAxis[0] / stretch)
-        travel[1] = advanceGlowPhase(travel[1], elapsed, activeTuning.speed * travelAxis[1])
+        travel[0] = advanceGlowPhase(travel[0], moved, activeTuning.speed * travelAxis[0] / stretch)
+        travel[1] = advanceGlowPhase(travel[1], moved, activeTuning.speed * travelAxis[1])
       }
 
       renderer.draw({
@@ -153,20 +177,24 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
         fallBack()
         return
       }
-      if (frameId === undefined) frameId = requestAnimationFrame(draw)
+      isResting = shouldRest(canvas.dataset.appearance)
+      restAt = performance.now() + REST_DELAY_MS
+      if (!canvas.dataset.ready) paint(0)
+      if (frameId === undefined && !isUnavailable) frameId = requestAnimationFrame(draw)
     }
 
-    const resize = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      const scale = Math.min(1, MAX_RENDER_WIDTH / Math.max(1, width))
-      const renderWidth = Math.max(1, Math.round(width * scale))
-      const renderHeight = Math.max(1, Math.round(height * scale))
+    const fitToHero = () => {
+      const { clientWidth, clientHeight } = canvas
+      const scale = Math.min(1, MAX_RENDER_WIDTH / Math.max(1, clientWidth))
+      const renderWidth = Math.max(1, Math.round(clientWidth * scale))
+      const renderHeight = Math.max(1, Math.round(clientHeight * scale))
       if (canvas.width === renderWidth && canvas.height === renderHeight) return
       canvas.width = renderWidth
       canvas.height = renderHeight
       // Resizing wipes the canvas and this runs after the frame's drawing: left for the next one, it is painted black.
       if (canvas.dataset.ready) renderer?.redraw()
-    })
+    }
+    const resize = new ResizeObserver(fitToHero)
     const visibility = new IntersectionObserver(([entry]) => {
       isVisible = entry.isIntersecting
       updatePlayback()
@@ -198,9 +226,13 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
     }
 
     updatePlaybackRef.current = updatePlayback
+    fitToHero()
+    updatePlayback()
     resize.observe(canvas)
     visibility.observe(canvas)
     document.addEventListener('visibilitychange', updatePlayback)
+    window.addEventListener('focus', updatePlayback)
+    window.addEventListener('blur', updatePlayback)
     reducedMotion.addEventListener('change', updatePlayback)
     hero.addEventListener('pointermove', pointAt)
     hero.addEventListener('pointerleave', releasePointer)
@@ -212,6 +244,8 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
       resize.disconnect()
       visibility.disconnect()
       document.removeEventListener('visibilitychange', updatePlayback)
+      window.removeEventListener('focus', updatePlayback)
+      window.removeEventListener('blur', updatePlayback)
       reducedMotion.removeEventListener('change', updatePlayback)
       hero.removeEventListener('pointermove', pointAt)
       hero.removeEventListener('pointerleave', releasePointer)
@@ -225,7 +259,7 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
 
   useEffect(() => {
     updatePlaybackRef.current?.()
-  }, [isActive])
+  }, [appearance, tuning])
 
   return <canvas ref={canvasRef} className="server-hero-glow" data-appearance={appearance} aria-hidden="true" />
 }

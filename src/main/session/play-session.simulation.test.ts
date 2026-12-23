@@ -11,7 +11,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostingMode, SessionStatus } from '../../shared/contract'
 import { gitBlobSha } from '../github/git-blob-sha'
-import { SETTINGS_FILE } from '../group/repo-layout'
+import { COMMAND_ACCESS_FILE, SETTINGS_FILE } from '../group/repo-layout'
 import { offlineUuid } from '../world/carry-player-data'
 import { folderKey } from '../storage/folder-key'
 import { PlaySession } from './play-session'
@@ -321,7 +321,7 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
     joinRadminNetwork: (signal) => world.networkStep(signal),
     prepareMods: ({ signal }) => world.modsStep(signal),
     findMissingMods: async () => [],
-    readMemberNicks: async () => ['ana', 'bia'],
+    readMembers: async () => ['ana', 'bia', 'caio', 'davi'].map((login) => ({ login, nick: login })),
     removeRelayMod: async () => {
       const hadMod = !isRelayModRemoved
       isRelayModRemoved = true
@@ -330,7 +330,7 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
     readGameDirs: () => [gameDir],
     startLanAgent: async (_config, onLine) => {
       pc.agent = { say: onLine }
-      return { send: (line) => pc.agent?.obey?.(line), attachOpenGames: async () => undefined, connectedGames: () => new Set([folderKey(gameDir)]), close: () => undefined }
+      return { send: (line) => pc.agent?.obey?.(line), attach: async () => undefined, attachOpenGames: async () => undefined, connectedGames: () => new Set([folderKey(gameDir)]), close: () => undefined }
     },
     ensureRuntime: async (_settings, _dir, _onProgress, signal) => {
       if (world.isRuntimeStuck) await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
@@ -684,6 +684,37 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
     await bia.play('server')
     await vi.waitFor(() => expect(bia.status().host?.acceptsClose).toBe(true))
   }
+
+  it('gives and takes the game commands as the owner chose, also while the server is open', async () => {
+    const choose = (accesses: object) => github.put(COMMAND_ACCESS_FILE, accesses)
+    choose({ bia: 'always', caio: 'never' })
+    const ana = await setUpPc('ana', true)
+    const running = await hostServer(ana)
+    const enter = (playerName: string, address: string) => {
+      running.emit({ kind: 'connected', playerName, address })
+      running.emit({ kind: 'joined', playerName })
+    }
+    const access = () => running.commands.filter((command) => /^(de)?op /.test(command))
+    enter('ana', '26.0.0.1')
+    enter('bia', '26.0.0.7')
+    enter('caio', '26.0.0.8')
+    enter('davi', '26.0.0.9')
+    await vi.waitFor(() => expect([...new Set(access())].sort()).toEqual(['deop caio', 'op ana', 'op bia']))
+
+    running.commands.length = 0
+    choose({ ana: 'never', bia: 'hosting' })
+    await vi.waitFor(() => expect(access()).toEqual(expect.arrayContaining(['deop ana', 'deop bia'])))
+  })
+
+  it('never gives the commands to who comes through the relay', async () => {
+    github.put(COMMAND_ACCESS_FILE, { bia: 'always' })
+    const ana = await setUpPc('ana', true)
+    const running = await hostServer(ana)
+    running.emit({ kind: 'connected', playerName: 'bia', address: 'QuicStreamAddress{streamId=0}' })
+    running.emit({ kind: 'connected', playerName: 'bia', address: '26.0.0.7' })
+    await vi.waitFor(() => expect(running.commands).toContain('op bia'))
+    expect(running.commands.filter((command) => command === 'op bia')).toHaveLength(1)
+  })
 
   it.each(['server', 'lan'] as const)('lets an operator close a %s, saves the world and can be opened again', async (mode) => {
     github.put(SETTINGS_FILE, { operators: ['bia'] })

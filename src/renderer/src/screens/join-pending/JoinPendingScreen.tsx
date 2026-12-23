@@ -1,3 +1,4 @@
+import { faRotateRight } from '@fortawesome/free-solid-svg-icons'
 import type { ReactNode } from 'react'
 import type { JoinState, JoinWaitReason } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
@@ -25,7 +26,7 @@ const waitReasonText = (reason: JoinWaitReason, owner: string): ReactNode => {
         </>
       )
     case 'owner-offline':
-      return `${owner} está offline. O pedido segue de pé.`
+      return `${owner} está offline. O pedido continua aberto.`
   }
 }
 
@@ -46,7 +47,7 @@ export function JoinPendingScreen({ state, login }: { state: JoinState; login: s
       errorMessage={errorMessage}
       actions={
         <>
-          {isDeclined && repo && <Button label="Pedir de novo" isBusy={isBusy} onClick={askAgain} />}
+          {isDeclined && repo && <Button label="Pedir de novo" icon={faRotateRight} isBusy={isBusy} onClick={askAgain} />}
           <Button label="Cancelar" variant="danger-secondary" isDisabled={isBusy} onClick={cancel} />
         </>
       }

@@ -1,14 +1,19 @@
 .info-row-label {
-  flex: none;
-  max-width: 50%;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-muted);
   text-overflow: ellipsis;
 }
 
+/* In the colour and size of the text, in the same slot as the icons of list items. */
+.info-row-label > svg {
+  width: var(--size-icon-md);
+  margin-inline-end: var(--space-sm);
+}
+
 .info-row-label[data-grows] {
   flex: 1;
-  max-width: none;
 }
 
 .info-row[data-has-leading] .info-row-label {
@@ -23,4 +28,13 @@
   text-align: right;
   text-overflow: ellipsis;
   user-select: text;
+}
+
+.list-group-body .info-row:not([data-has-leading]) .info-row-label {
+  color: var(--text-muted);
+}
+
+/* What only informs, loose on the page: quiet lines close together. */
+.list-group-body[data-plain] .info-row:not([data-has-leading]) {
+  min-height: var(--space-xl);
 }

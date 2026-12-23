@@ -1,10 +1,10 @@
 import { faClock, faUser } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { CSSProperties, ReactNode } from 'react'
-import type { RecoveryAction, SessionStatus, SyncStatus } from '../../../../shared/contract'
+import type { SessionStatus, SyncStatus } from '../../../../shared/contract'
 import { Button } from '../button/Button'
 import { ProgressRing } from '../progress-ring/ProgressRing'
-import { RECOVERY_ICONS, RECOVERY_LABELS } from '../recovery-row/recovery-actions'
+import { RECOVERY_ICONS, RECOVERY_LABELS, type OfferedRecovery } from '../recovery-row/recovery-actions'
 import { describeServerHero } from './describe-server-hero'
 import { ServerGlow } from './ServerGlow'
 import { ServerHeroIcon } from './ServerHeroIcon'
@@ -17,13 +17,15 @@ interface ServerStatusProps {
   sync: SyncStatus
   title: ReactNode
   actionError?: string
-  recovery?: { action: RecoveryAction; isBusy?: boolean; onClick: () => void }
+  recovery?: OfferedRecovery
+  /** The main button already offers it. */
+  isRecoveryOnMainButton?: boolean
   glowProfiles?: ServerGlowProfiles
   glowStateProfiles?: ServerGlowStateProfiles
   glowSelection?: ServerGlowSelection
 }
 
-export function ServerStatus({ status, sync, title, actionError, recovery, glowProfiles, glowStateProfiles, glowSelection }: ServerStatusProps) {
+export function ServerStatus({ status, sync, title, actionError, recovery, isRecoveryOnMainButton, glowProfiles, glowStateProfiles, glowSelection }: ServerStatusProps) {
   const view = describeServerHero(status, sync, actionError, recovery?.action)
   const appearance = resolveServerGlow(view.glowState, glowSelection)
   const tuning = appearance ? resolveServerGlowTuning(view.glowState, glowProfiles, glowStateProfiles) : undefined
@@ -52,6 +54,7 @@ export function ServerStatus({ status, sync, title, actionError, recovery, glowP
     '--hero-fallback-color': tuning.color / 100,
     '--hero-fallback-warmth': tuning.yellow / 100
   } as CSSProperties)
+  const heroRecovery = isRecoveryOnMainButton ? undefined : recovery
   return (
     <section className="server-hero" data-appearance={appearance ?? 'neutral'} data-tone={view.tone}
       data-glow-motion={Boolean(tuning && tuning.playback !== 'static') || undefined} style={glowStyle}>
@@ -67,24 +70,24 @@ export function ServerStatus({ status, sync, title, actionError, recovery, glowP
           <ServerHeroIcon icon={view.icon} cutout={view.cutout} tone={view.tone} isAsleep={view.isStopped} isSpinning={view.isSpinning} />
         </ProgressRing>
       </div>
-      {(recovery || view.players !== undefined) && (
+      {(heroRecovery || view.players !== undefined) && (
         <div className="server-hero-footer">
           {view.players !== undefined && (
             <div className="server-hero-metadata motion-reveal">
               <span title="Jogadores online">
-                <FontAwesomeIcon icon={faUser} aria-label="Jogadores online" /> {view.players}
+                <FontAwesomeIcon icon={faUser} aria-label="Jogadores online" /> <span>{view.players}</span>
               </span>
               {view.startedAt && <span title="Horário de abertura"><FontAwesomeIcon icon={faClock} aria-label="Aberto às" /> {view.startedAt}</span>}
             </div>
           )}
-          {recovery && (
+          {heroRecovery && (
             <div className="server-hero-recovery motion-reveal">
               <Button
                 size="compact"
-                label={RECOVERY_LABELS[recovery.action]}
-                icon={RECOVERY_ICONS[recovery.action]}
-                isBusy={recovery.isBusy}
-                onClick={recovery.onClick}
+                label={RECOVERY_LABELS[heroRecovery.action]}
+                icon={RECOVERY_ICONS[heroRecovery.action]}
+                isBusy={heroRecovery.isBusy}
+                onClick={heroRecovery.onClick}
               />
             </div>
           )}

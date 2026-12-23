@@ -1,10 +1,28 @@
+/* The region only announces: it takes no place among the row's items. */
+.copy-feedback-region {
+  display: contents;
+}
+
+.copy-anchor {
+  anchor-scope: --copy-anchor;
+}
+
+/* The tooltip sits over the copy icon where there is one, not over the middle of a wide row. */
+.copy-anchor:not(:has(.copy-target)),
+.copy-anchor .copy-target {
+  anchor-name: --copy-anchor;
+}
+
+/* Fixed to its anchor, so no rounded group around the field can clip it. */
 .copy-feedback {
-  position: absolute;
+  position: fixed;
   z-index: 1;
-  inset-block-end: calc(100% + var(--space-sm));
-  inset-inline-start: 50%;
+  position-anchor: --copy-anchor;
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  margin-block: var(--space-xs);
   padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--success);
   color: var(--text-on-accent);
   font-size: var(--font-size-caption);
@@ -12,28 +30,23 @@
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, var(--space-sm)) scale(var(--scale-tooltip-hidden));
+  translate: 0 var(--motion-travel);
+  scale: var(--scale-popover-hidden);
   transform-origin: center bottom;
   transition:
-    opacity var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-standard);
+    opacity var(--duration-fast) var(--ease-exit),
+    translate var(--duration-fast) var(--ease-exit),
+    scale var(--duration-fast) var(--ease-exit);
 }
 
-.copy-feedback[data-placement='after'] {
-  inset-block: 50% auto;
-  inset-inline-start: calc(100% + var(--space-sm));
-  transform: translate(calc(-1 * var(--space-md)), -50%) scale(var(--scale-tooltip-hidden));
-  transform-origin: left center;
+.copy-feedback[data-failed] {
+  background: var(--danger);
 }
 
 .copy-feedback[data-visible] {
   opacity: 1;
-  transform: translate(-50%, 0) scale(1);
-  transition:
-    opacity var(--duration-fast) var(--ease-standard),
-    transform var(--duration-base) var(--ease-morph);
-}
-
-.copy-feedback[data-placement='after'][data-visible] {
-  transform: translate(0, -50%) scale(1);
+  translate: 0 0;
+  scale: 1;
+  transition-duration: var(--duration-popover);
+  transition-timing-function: var(--ease-standard);
 }

@@ -1,6 +1,6 @@
 import type { StorageAccount, Group, HostingMode, HostLock, KnownServerState, LocalProfile, SessionStatus, SyncStatus, WorldRepo } from '../../shared/contract'
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS, LOOKING_SESSION_STATUS } from '../../shared/initial-states'
-import { isActivePhase, isHostStatusPending } from '../../shared/session-phases'
+import { isActivePhase } from '../../shared/session-phases'
 import { accountOf } from '../../shared/storage-account'
 import { findActiveGroup, isSameRepo, repoKey } from '../../shared/world-repo'
 import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
@@ -130,6 +130,22 @@ export class SessionController {
     this.sendStatus(status)
   }
 
+  /** Before a server is chosen, so its screen opens in the last state seen instead of an unknown one. */
+  async restoreAvailability(repos: WorldRepo[]): Promise<void> {
+    await Promise.all(repos.map(async ({ owner, name }) => {
+      const repo = { owner, name }
+      const key = repoKey(repo)
+      if (this.knownServers.has(key)) return
+      const saved = await this.deps.availability.read(repo).catch((error: unknown) => {
+        console.warn('Último estado do servidor não lido', error)
+        return undefined
+      })
+      if (!saved || this.knownServers.has(key)) return
+      this.knownServers.set(key, saved)
+      if (!this.sessionViews.has(key)) this.sendStatus({ ...LOOKING_SESSION_STATUS, ...lookingStatusFields(saved), repo })
+    }))
+  }
+
   attach(membership: Membership | undefined): void {
     if (this.isActive) return
     const key = membership && membershipKey(membership)
@@ -162,18 +178,6 @@ export class SessionController {
       }
     })
     this.session = session
-    if (!known) {
-      void this.deps.availability.read(membership.group).then((saved) => {
-        if (session !== this.session || !isHostStatusPending(this.status) || !saved) return
-        this.knownServers.set(repoKey(membership.group), saved)
-        this.publish({
-          ...this.status,
-          ...lookingStatusFields(saved),
-          isLookingForHost: this.status.isLookingForHost,
-          isHostStatusUnavailable: this.status.isHostStatusUnavailable
-        })
-      }).catch((error: unknown) => console.warn('Último estado do servidor não lido', error))
-    }
     session.open()
   }
 
@@ -202,6 +206,15 @@ export class SessionController {
 
   returnToGame(repo: WorldRepo): void {
     this.sessionOf(repo).returnToGame()
+  }
+
+  /** Only matters to a server open on this PC. */
+  kickMember(repo: WorldRepo, login: string): void {
+    if (this.sessionRepo && isSameRepo(this.sessionRepo, repo)) this.session?.kick(login)
+  }
+
+  refreshCommandAccess(repo: WorldRepo): void {
+    if (this.sessionRepo && isSameRepo(this.sessionRepo, repo)) this.session?.refreshCommandAccess()
   }
 
   async stop(repo: WorldRepo): Promise<void> {

@@ -10,8 +10,9 @@ async function render(isDriveOffered: boolean, kind?: 'github' | 'google-drive')
   return renderToStaticMarkup(<LoginScreen kind={kind} onLoggedIn={() => undefined} />)
 }
 
-it('says nothing about Google Drive while the app has no Google client id', async () => {
-  expect(await render(false)).not.toContain('Google')
+it('shows Google Drive as coming soon, with nothing to click, while the app has no Google client id', async () => {
+  expect(await render(false)).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<button).)*Google Drive \(em breve\)/)
+  expect(await render(false, 'github')).not.toContain('Google')
 })
 
 it('lets the person choose, unless the group needs one of them', async () => {

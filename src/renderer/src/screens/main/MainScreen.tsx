@@ -1,12 +1,12 @@
 import { useEffect, ViewTransition } from 'react'
 import type { CheckItem, StorageAccount, Group, JoinRequest, LocalProfile, RecoveryAction, StorageKind, UpdateState } from '../../../../shared/contract'
 import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
-import { isDriveOffered } from '../../../../shared/google-oauth-app'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
 import { hostApi } from '../../app/glub-glub-host'
 import { ConfirmDialog } from '../../components/confirm-action/ConfirmDialog'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { GroupTitle } from '../../components/group-title/GroupTitle'
+import { InviteButton } from '../../components/invite-button/InviteButton'
 import { JoinRequestCard } from '../../components/join-request-card/JoinRequestCard'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { NetworkFields } from '../../components/network-fields/NetworkFields'
@@ -33,6 +33,7 @@ import { useSyncStatus } from '../../hooks/use-sync-status'
 import { MembersScreen } from '../members/MembersScreen'
 import { ModsScreen } from '../mods/ModsScreen'
 import { AutoSwitchRow } from '../server/AutoSwitchRow'
+import { LeaveServerAction } from '../server/LeaveServerAction'
 import { ServerOptionsFields } from '../server/ServerOptionsFields'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
@@ -58,6 +59,9 @@ interface MainScreenProps {
   view: MainView
   isDevMode?: boolean
   onViewChange: (view: MainView) => void
+  /** Whose page is open in the members view. */
+  memberLogin?: string
+  onOpenMember: (login?: string) => void
   joinRequests: JoinRequest[]
   checks: CheckItem[]
   onRefreshChecks: () => void
@@ -122,14 +126,15 @@ function MainContent(props: MainScreenProps) {
   const demoState = import.meta.env.DEV && snapshot ? describeServerHero(snapshot.status, snapshot.sync).glowState : undefined
   const glowAppearance = demoState && resolveServerGlow(demoState, enabledStates)
   const glowTuning = glowAppearance && demoState ? resolveServerGlowTuning(demoState, glowProfiles, stateProfiles) : undefined
-  const isRadminMissing = checks.some((check) => check.id === 'radmin' && check.state === 'missing')
 
   const recoveryAction = useAsyncAction()
   const missingChecks = checks.filter((check) => check.state === 'missing')
-  const heroCheck = status.phase === 'idle' && !isHostPending && !describeLocalTransfer(status, sync)
-    ? missingChecks.find((check) => check.id === 'minecraft') ?? missingChecks[0]
+  const blockingCheck = missingChecks.find((check) => check.id === 'minecraft') ?? missingChecks.find((check) => check.id === 'radmin')
+  const isKnownStopped = !isHostPending || (!status.isHostStatusUnavailable && status.lastKnownAvailability === 'closed')
+  const heroCheck = status.phase === 'idle' && isKnownStopped && !describeLocalTransfer(status, sync)
+    ? blockingCheck ?? missingChecks[0]
     : undefined
-  const recovery = isHostPending ? undefined : offeredRecovery(status) ?? heroCheck?.recovery
+  const recovery = (isHostPending ? undefined : offeredRecovery(status)) ?? heroCheck?.recovery
   const recover = (action: RecoveryAction) => recoveryAction.run(async () => {
     await performRecovery(action, heroCheck ? onRefreshChecks : () => play())
     if (action !== 'retry') onRefreshChecks()
@@ -143,6 +148,10 @@ function MainContent(props: MainScreenProps) {
   const heroRecovery = demo
     ? demoRecovery && { action: demoRecovery, onClick: () => demo.choose('idle') }
     : recovery && { action: recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(recovery) }
+  const requiredRecovery = demo
+    ? heroRecovery
+    : blockingCheck?.recovery && { action: blockingCheck.recovery, isBusy: recoveryAction.isBusy, onClick: () => void recover(blockingCheck.recovery!) }
+  const isRecoveryOnMainButton = !isActivePhase((snapshot?.status ?? status).phase) && heroRecovery?.action === requiredRecovery?.action
   // Looked up before the Mods screen is asked for, since opening every jar takes a while.
   useEffect(() => {
     if (isManager) hostApi.listPcMods().catch((error: unknown) => console.warn('Mods do PC não lidos', error))
@@ -152,15 +161,15 @@ function MainContent(props: MainScreenProps) {
     case 'mods':
       return <ModsScreen groupInfo={groupInfo} canEdit={isManager} isSessionActive={isSessionActive} />
     case 'world': {
-      const storageSection = (isDriveOffered || group.driveFolderId) && (
+      const storageSection = (
         <StorageSection group={group} profile={profile} isEditable={isOwner && !isRemovalBlocked && !isHostPending} moveProgress={moveProgress} onRequestLogin={props.onRequestLogin} onMoved={onProfileChanged} />
       )
-      return <WorldScreen group={group} settings={profile.settings} canEdit={isManager} isSessionActive={isRemovalBlocked} storageSection={storageSection} />
+      return <WorldScreen group={group} groupInfo={groupInfo} settings={profile.settings} canEdit={isManager} isSessionActive={isRemovalBlocked} storageSection={storageSection} />
     }
     case 'members':
-      return <MembersScreen group={group} isOwner={isOwner} isSessionActive={isRemovalBlocked} onLeftGroup={onProfileChanged} />
+      return <MembersScreen group={group} openLogin={props.memberLogin} onOpenMember={props.onOpenMember} selfLogin={account.login} isOwner={isOwner} isSessionActive={isRemovalBlocked} />
     case 'settings':
-      return <SettingsScreen diagnosis={diagnosis} update={update} account={account} profile={profile} isSessionActive={isSessionActive} onAccountSwitched={onProfileChanged} onRequestLogin={props.onRequestLogin} />
+      return <SettingsScreen diagnosis={diagnosis} update={update} account={account} profile={profile} isSessionActive={isSessionActive} onRequestLogin={props.onRequestLogin} />
     case 'home':
       break
   }
@@ -189,6 +198,7 @@ function MainContent(props: MainScreenProps) {
         sync={snapshot?.sync ?? sync}
         actionError={demo ? undefined : heroMessage}
         recovery={heroRecovery}
+        isRecoveryOnMainButton={isRecoveryOnMainButton}
         glowProfiles={glowProfiles}
         glowStateProfiles={stateProfiles}
         glowSelection={enabledStates}
@@ -197,7 +207,8 @@ function MainContent(props: MainScreenProps) {
       <ServerActions
         status={snapshot?.status ?? status}
         sync={snapshot?.sync ?? sync}
-        isPlayBlocked={!demo && (isRadminMissing || isMoving)}
+        isPlayBlocked={!demo && isMoving}
+        requiredRecovery={requiredRecovery}
         isPlayBusy={!demo && isBusy}
         isStopBusy={!demo && isStopBusy}
         isCancelBusy={!demo && isCancelBusy}
@@ -209,7 +220,7 @@ function MainContent(props: MainScreenProps) {
         onClose={demo ? () => demo.setIsConfirming(true) : () => setClosingHost(status.host)}
       />
       {import.meta.env.DEV && demo && (
-        <ListGroup title="Simulação" hasFields>
+        <ListGroup title="Simulação">
           <SelectRow label="Estado simulado" options={[...PREVIEW_STATES]} value={demo.state} onChange={demo.choose} />
           <GlowStateSelection enabledStates={enabledStates} onChange={setGlowEnabled} />
           {!glowAppearance && <ErrorMessage message={glowSaveError} />}
@@ -226,17 +237,19 @@ function MainContent(props: MainScreenProps) {
         />
       )}
       <fieldset className="server-settings" disabled={Boolean(demo)}>
-        <ServerOptionsFields groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} versions={minecraftVersions} isVersionEditable={isManager && !isRemovalBlocked && !isHostPending}>
-          <ListGroup title="Rede" hasFields>
+        <ServerOptionsFields groupInfo={groupInfo} chosenMemoryMb={profile.settings.serverMemoryMb} canEdit={isManager} isSessionActive={isRemovalBlocked} versions={minecraftVersions} isVersionEditable={isManager && !isRemovalBlocked && !isHostPending}>
+          <ListGroup title="Rede">
             <NetworkFields group={group} isEditable={isOwner && !isRemovalBlocked} isEditDisabled={isHostPending} onSaved={onProfileChanged} />
             <AutoSwitchRow groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} />
           </ListGroup>
         </ServerOptionsFields>
+        <LeaveServerAction group={group} isOwner={isOwner} isDisabled={isRemovalBlocked} onLeft={onProfileChanged} />
       </fieldset>
       {!demo && <ServerNotices status={status} sync={sync} onCopyAddress={() => void joinNetwork()} />}
       {!demo && recovery && <ErrorMessage message={actionError} />}
       {!demo && isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
       {!demo && <ProblemList checks={remainingChecks} onRetry={onRefreshChecks} />}
+      {!demo && isOwner && <InviteButton />}
     </Screen>
   )
 }

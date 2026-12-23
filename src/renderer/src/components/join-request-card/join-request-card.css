@@ -1,4 +1,5 @@
 .join-request-answers {
   display: flex;
   gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-row-inset);
 }

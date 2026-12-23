@@ -2,15 +2,16 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ServerOptions } from '../../../shared/contract'
-import { MIN_CHUNK_DISTANCE } from '../../../shared/initial-states'
+import { chosenLanRules } from '../../../shared/server-properties'
 import { folderKey } from '../../storage/folder-key'
 import { untilAborted } from '../../storage/until-aborted'
 import { moveSingleplayerPlayer } from '../../world/singleplayer-player'
 import { isWorldOpen } from '../../world/world-lock'
 import type { HostedServer } from '../minecraft/hosted-server'
 import { freeMemoryMb } from '../minecraft/memory-budget'
-import { chunkDistances, MINECRAFT_PORT } from '../minecraft/server-files'
+import { MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
+import { tuningCommands } from '../server-tuning'
 import type { LanAgent, LanGame, StartLanAgent } from './lan-agent'
 import { GameLogTail } from './lan-log'
 import { bringWorldHome, bringWorldTo, BUSY_FOLDER_CODES, findLastPlayedGame, levelNameOf, placeNameOf } from './lan-world-place'
@@ -39,6 +40,9 @@ export interface LanLaunch {
   gameDirs: string[]
   isOnlineMode: boolean
   options?: ServerOptions
+  /** The same as in a dedicated server: the game has no such choice in LAN. */
+  playerLimit: string
+  mayHostUseCommands: boolean
   startAgent: StartLanAgent
   signal?: AbortSignal
   onWorldListed?(): void
@@ -103,12 +107,13 @@ export class LanWorld implements HostedServer {
   }
 
   static async prepare(launch: LanLaunch, onEvent: EventListener): Promise<LanWorld> {
-    const { worldDir, isOnlineMode, options } = launch
+    const { worldDir, isOnlineMode, options, playerLimit, mayHostUseCommands } = launch
     // Every game was left out for holding the mods it had before this run.
     if (launch.gameDirs.length === 0) throw new Error(OUTDATED_GAME_MESSAGE)
     const levelName = await levelNameOf(worldDir)
     if (!levelName) throw new Error(MISSING_WORLD_MESSAGE)
-    const config = ['config', levelName, isOnlineMode, options?.difficulty ?? '', options?.isPvpAllowed ?? '', MINECRAFT_PORT].join('\t')
+    // What the host sets in the game, such as difficulty, game mode, view and simulation, is never sent.
+    const config = ['config', levelName, isOnlineMode, options?.isPvpAllowed ?? '', MINECRAFT_PORT, mayHostUseCommands, playerLimit, ...chosenLanRules(options?.chosenProperties)].join('\t')
     const world = new LanWorld(worldDir, launch.onWorldListed, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
     try {
       world.agent = await launch.startAgent(config, (line, game) => world.hear(line, game))
@@ -241,13 +246,9 @@ export class LanWorld implements HostedServer {
       }
       this.hostingGame = game
       this.isOpened = true
-      const { viewDistance, simulationDistance } = chunkDistances(this.options)
-      console.log('LAN: ajustes do servidor', { viewDistance, simulationDistance, adaptive: this.options?.isLanSimulationAdaptive === true, prefetch: this.options?.isLanTerrainPrefetchEnabled === true })
-      this.sendCommand(`distances ${viewDistance} ${simulationDistance}`)
-      if (this.options?.isLanSimulationAdaptive === true && simulationDistance > MIN_CHUNK_DISTANCE) {
-        this.sendCommand(`adaptive-simulation ${MIN_CHUNK_DISTANCE} ${simulationDistance}`)
-      }
-      if (this.options?.isLanTerrainPrefetchEnabled === true) this.sendCommand(`prefetch-terrain ${viewDistance}`)
+      const tuning = tuningCommands(this.options)
+      console.log('LAN: ajustes do servidor', tuning)
+      for (const command of ['watch-load', ...tuning]) this.sendCommand(command)
     }
     for (const listener of [...this.listeners]) listener(event, gameDir)
   }

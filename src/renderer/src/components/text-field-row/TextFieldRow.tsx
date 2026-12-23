@@ -2,15 +2,16 @@ import { FieldRow } from '../field-row/FieldRow'
 
 interface TextFieldRowProps {
   label: string
+  hint?: string
   value: string
   placeholder?: string
   isReadOnly?: boolean
   onChange: (value: string) => void
 }
 
-export function TextFieldRow({ label, value, placeholder, isReadOnly, onChange }: TextFieldRowProps) {
+export function TextFieldRow({ label, hint, value, placeholder, isReadOnly, onChange }: TextFieldRowProps) {
   return (
-    <FieldRow label={label}>
+    <FieldRow label={label} hint={hint}>
       <input
         type="text"
         value={value}

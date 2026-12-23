@@ -2,14 +2,14 @@ import './copy-feedback.css'
 
 interface CopyFeedbackProps {
   isCopied: boolean
-  placement?: 'above' | 'after'
+  hasFailed?: boolean
 }
 
-export function CopyFeedback({ isCopied, placement = 'above' }: CopyFeedbackProps) {
+export function CopyFeedback({ isCopied, hasFailed }: CopyFeedbackProps) {
   return (
-    <span role="status" aria-atomic="true">
-      <span className="copy-feedback" data-placement={placement} data-visible={isCopied || undefined} aria-hidden={!isCopied}>
-        Copiado
+    <span className="copy-feedback-region" role="status" aria-atomic="true">
+      <span className="copy-feedback" data-visible={isCopied || hasFailed || undefined} data-failed={hasFailed || undefined} aria-hidden={!isCopied && !hasFailed}>
+        {hasFailed ? 'Não copiou' : 'Copiado'}
       </span>
     </span>
   )

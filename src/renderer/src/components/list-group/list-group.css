@@ -5,16 +5,63 @@
 }
 
 .list-group-title {
-  padding: 0 var(--space-xs);
-  font-size: var(--font-size-subheadline);
+  padding: 0 var(--space-row-inset);
+  color: var(--text-muted);
+  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
 }
 
+/* Without a card to hold them, the title needs more room over its items. */
+.list-group:has(> [data-plain]) {
+  gap: var(--space-md);
+}
+
+/* Each group is one rounded surface, and its rows run edge to edge. */
 .list-group-body {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
 }
 
-.list-group-body[data-fields] {
-  gap: var(--space-xs);
+/* A surface means there is something to press. What only informs sits on the page. */
+.list-group-body:not(:has(button, input, select)),
+.list-group-body[data-plain] {
+  background: transparent;
+}
+
+.list-group-body .list-row {
+  min-height: var(--size-setting-row);
+  padding-inline-start: var(--space-row-inset);
+  border-radius: 0;
+  font-size: var(--font-size-body);
+}
+
+.list-group-body .list-row:not(.removable-row) {
+  padding-inline-end: var(--space-row-inset);
+}
+
+.list-group-body[data-plain] :is(.list-row, .field-row-control) {
+  border-radius: var(--radius-md);
+}
+
+/* The tall row belongs to the card. Loose on the page, it would pull the items apart. */
+.list-group-body[data-plain] .list-row {
+  min-height: var(--size-row);
+}
+
+/* No surface, so nothing to round: the corners of the group would cut a button outline. */
+.list-group-body[data-plain] {
+  border-radius: 0;
+  overflow: visible;
+}
+
+/* Actions are buttons standing on the page, apart from each other. */
+.list-group-body[data-plain] > .button ~ .button {
+  margin-top: var(--space-sm);
+}
+
+.list-group-body :is(.error-message, .transfer-bar) {
+  padding-inline: var(--space-row-inset);
 }

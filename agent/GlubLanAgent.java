@@ -18,16 +18,15 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
 
 /**
  * Loaded by the app, through LanAgentLoader, into the player's running game, with no mod: opens the group's world to LAN and obeys the
- * app over a loopback socket. The m_ and f_ names are Forge 1.20.1's, the only game it knows so far.
+ * app over a loopback socket. In a dedicated server, already open, it only obeys. The m_ and f_ names are Forge 1.20.1's, the only game it knows so far.
  *
- * <p>args: "port;token;gameDir", the folder empty when the app does not know it. From the app: "config levelName isOnlineMode difficulty isPvpAllowed port", tab
- * separated, "offer folder" with the world's folder, empty when it is no longer this game's, then commands as typed
- * into a server. To the app: the token, "game" with the
- * folders this one may be, then "open" or "failed reason".
+ * <p>args: "port;token;gameDir", the folder empty when the app does not know it. From the app: "config levelName
+ * isOnlineMode isPvpAllowed port mayHostUseCommands maxPlayers flight idleMinutes monsters animals", tab separated and empty for what the
+ * game decides, or "dedicated", "offer folder" with the world's folder, empty when it is no longer this game's, then commands as typed into
+ * a server. To the app: the token, "game" with the folders this one may be, then "open" or "failed reason".
  */
 public class GlubLanAgent {
   // Fast only until the world is shared: the nick has to be set before the host is let in.
@@ -37,10 +36,23 @@ public class GlubLanAgent {
   private static final int UNKNOWN_GAME_LOOK_MILLISECONDS = 5_000;
   private static final int MENU_LOOK_MILLISECONDS = 1_000;
   private static final String TITLE_SCREEN = "net.minecraft.client.gui.screens.TitleScreen";
+  private static final String SERVER_HOOKS = "net.minecraftforge.server.ServerLifecycleHooks";
   private static final int SERVER_THREAD_SECONDS = 60;
   private static final String WRONG_IDENTITY = "Glub Glub: a LAN falhou, use Abrir servidor";
   private static final String WRONG_WORLD = "Glub Glub: essa é uma cópia, abra o mundo do grupo";
   private static final String NOT_SHARED = "Glub Glub: a rede não abriu, reinicie o jogo";
+
+  // Where each value is in the config line, after its first word.
+  private static final int LEVEL_NAME = 1;
+  private static final int ONLINE_MODE = 2;
+  private static final int PVP = 3;
+  private static final int PORT = 4;
+  private static final int HOST_COMMANDS = 5;
+  private static final int PLAYER_LIMIT = 6;
+  private static final int FLIGHT = 7;
+  private static final int IDLE_MINUTES = 8;
+  private static final int MONSTERS = 9;
+  private static final int ANIMALS = 10;
 
   private static Instrumentation instrumentation;
   private static volatile Socket current;
@@ -55,6 +67,7 @@ public class GlubLanAgent {
   private final ConcurrentLinkedQueue<String[]> commands = new ConcurrentLinkedQueue<>();
   private volatile boolean isClosed;
   private volatile String[] config;
+  private volatile boolean isDedicated;
   /** The folder, in this game's saves, of the group's world. */
   private volatile String lentFolder = "";
   private volatile String offeredFolder;
@@ -64,12 +77,9 @@ public class GlubLanAgent {
   private volatile LanSimulation simulation;
   private LanCombat combat;
   private volatile LanTerrain terrain;
+  private volatile LanRules rules;
   private volatile LanLoad load;
   private volatile String loadReport;
-  private Executor client;
-  // Owned by the game thread, including when the app reconnects to the same game.
-  private static Action restoreView;
-  private static GlubLanAgent viewOwner;
   private boolean isGroupWorld;
   private boolean isUnknownGame;
   private boolean hasTriedToShare;
@@ -105,6 +115,7 @@ public class GlubLanAgent {
     try (BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
       for (String line = in.readLine(); line != null; line = in.readLine()) {
         if (line.startsWith("config\t")) config = line.split("\t", -1);
+        else if (line.equals("dedicated")) isDedicated = true;
         else if (line.startsWith("offer\t")) lentFolder = line.split("\t", -1)[1];
         else commands.add(line.split(" ", 3));
       }
@@ -132,13 +143,14 @@ public class GlubLanAgent {
           hasFailed = true;
           Thread.sleep(SETTLED_LOOK_MILLISECONDS);
         }
-        Thread.sleep(isUnknownGame ? UNKNOWN_GAME_LOOK_MILLISECONDS : hasTriedToShare ? SETTLED_LOOK_MILLISECONDS : LOOK_MILLISECONDS);
+        Thread.sleep(isUnknownGame ? UNKNOWN_GAME_LOOK_MILLISECONDS : isDedicated || hasTriedToShare ? SETTLED_LOOK_MILLISECONDS : LOOK_MILLISECONDS);
       } catch (InterruptedException closing) {
         break;
       }
     }
     if (simulation != null) attempt(() -> onServerThread(this::restoreSimulation));
-    releaseView();
+    LanRules applied = rules;
+    if (applied != null && current == socket) attempt(() -> onServerThread(applied::release));
     if (current == socket) {
       // Nobody would be left to close a held world, nor to send what is played there.
       LanStay.quit();
@@ -147,7 +159,22 @@ public class GlubLanAgent {
   }
 
   private void look() throws Exception {
-    if (config == null) return;
+    if (isDedicated ? reachDedicatedServer() : config != null && reachGroupWorld()) tend();
+  }
+
+  /** Whether it is open: once closed, what is asked of it would run outside its thread. */
+  private boolean reachDedicatedServer() throws Exception {
+    if (server == null) {
+      Class<?> hooks = findClass(SERVER_HOOKS);
+      if (hooks == null) throw new ClassNotFoundException(SERVER_HOOKS);
+      Thread.currentThread().setContextClassLoader(hooks.getClassLoader());
+      server = call(hooks, "getCurrentServer");
+    }
+    return server != null && (Boolean) call(server, "m_130010_");
+  }
+
+  /** Whether the group's world is the one open in this game. */
+  private boolean reachGroupWorld() throws Exception {
     if (minecraftClass == null) minecraftClass = findClass("net.minecraft.client.Minecraft");
     isUnknownGame = minecraftClass == null;
     // The mods' changes to a class are looked up through the loader of the thread that asks for it: any other
@@ -158,13 +185,13 @@ public class GlubLanAgent {
     boolean isWorldRunning = !isUnknownGame && (server != null || hasServerThread());
     if (!isWorldRunning && server == null) {
       if (!isUnknownGame) attempt(this::offerWorld);
-      return;
+      return false;
     }
     Object minecraft = call(minecraftClass, "m_91087_");
     Object running = isWorldRunning ? call(minecraft, "m_91092_") : null;
     if (running == null) running = LanStay.heldServer();
     if (running != server) enter(running);
-    if (server == null || !isGroupWorld) return;
+    if (server == null || !isGroupWorld) return false;
     // Apart from the rest: trouble in a visit of the host's is no trouble with the world, which goes on.
     attempt(() -> followHost(minecraft));
     // Publishing reads the character on screen, which only exists some time after the host joins.
@@ -176,10 +203,17 @@ public class GlubLanAgent {
         fail(error);
       }
     }
+    return true;
+  }
+
+  /** Obeys the app and keeps an eye on how the world runs. */
+  private void tend() throws Exception {
     for (String[] words = commands.poll(); words != null; words = commands.poll()) {
       String[] command = words;
       attempt(() -> onServerThread(() -> run(command)));
     }
+    LanRules applied = rules;
+    if (applied != null && applied.isDue()) attempt(() -> onServerThread(applied::keep));
     LanLoad monitor = load;
     String report = loadReport;
     if (report != null) {
@@ -322,7 +356,7 @@ public class GlubLanAgent {
     ((Executor) minecraft).execute(() -> attempt(() -> {
       if (server != null || isClosed || !folder.equals(lentFolder)) return;
       try {
-        LanDoor.offer(minecraft, folder, config[1], Integer.parseInt(config[5]));
+        LanDoor.offer(minecraft, folder, config[LEVEL_NAME], Integer.parseInt(config[PORT]));
       } catch (BindException taken) {
         // Whoever has it, such as the game that had the world before, may be leaving.
         offeredFolder = "";
@@ -337,13 +371,13 @@ public class GlubLanAgent {
 
   /** A world was opened or closed. The host plays as their nick, set before the game asks who is joining. */
   private void enter(Object next) throws Exception {
-    boolean isNextGroup = next != null && config[1].equals(call(call(next, "m_129910_"), "m_5462_"));
-    releaseView();
+    boolean isNextGroup = next != null && config[LEVEL_NAME].equals(call(call(next, "m_129910_"), "m_5462_"));
     LanStay.unwatch();
     closeDoor();
     simulation = null;
     combat = null;
     terrain = null;
+    rules = null;
     load = null;
     loadReport = null;
     server = next;
@@ -361,7 +395,7 @@ public class GlubLanAgent {
   }
 
   private boolean isOnlineMode() {
-    return Boolean.parseBoolean(config[2]);
+    return Boolean.parseBoolean(config[ONLINE_MODE]);
   }
 
   private static UUID nickUuid(String nick) {
@@ -374,6 +408,11 @@ public class GlubLanAgent {
     Object host = call(players, "m_11255_", name);
     if (host == null) return;
     hasTriedToShare = true;
+    attempt(() -> {
+      LanRules chosen = new LanRules(server, name, config[FLIGHT], config[IDLE_MINUTES], config[MONSTERS], config[ANIMALS]);
+      rules = chosen;
+      chosen.start();
+    });
     // Shared by an earlier session of the app, which is gone.
     if ((Boolean) call(server, "m_6992_")) {
       out.println("open");
@@ -388,10 +427,10 @@ public class GlubLanAgent {
     }
     // Not attempted: shared while still asking for accounts, friends would be refused or start empty.
     call(server, "m_129985_", isOnlineMode());
-    attempt(() -> call(players, "m_5749_", profile));
-    if (!config[3].isEmpty()) attempt(() -> call(call(server, "m_129892_"), "m_230957_", call(call(server, "m_129893_"), "m_81324_"), "difficulty " + config[3]));
-    if (!config[4].isEmpty()) attempt(() -> call(server, "m_129997_", Boolean.parseBoolean(config[4])));
-    if ((Boolean) call(server, "m_7386_", null, false, Integer.parseInt(config[5]))) {
+    if (Boolean.parseBoolean(config[HOST_COMMANDS])) attempt(() -> allowCommands(players, profile));
+    attempt(() -> setField(players, "f_11193_", Integer.parseInt(config[PLAYER_LIMIT])));
+    if (!config[PVP].isEmpty()) attempt(() -> call(server, "m_129997_", Boolean.parseBoolean(config[PVP])));
+    if ((Boolean) call(server, "m_7386_", null, false, Integer.parseInt(config[PORT]))) {
       out.println("open");
       attempt(this::letHostLeave);
     } else {
@@ -400,63 +439,9 @@ public class GlubLanAgent {
     }
   }
 
-  private void applyDistances(int view, int simulation) throws Exception {
-    if (!(Boolean) call(server, "m_6992_")) return;
-    // The integrated server only copies simulation when the slider changes. Its slider excludes 4.
-    call(call(server, "m_6846_"), "m_184211_", simulation);
-    Object minecraft = call(minecraftClass, "m_91087_");
-    Object world = server;
-    client = (Executor) minecraft;
-    client.execute(() -> attempt(() -> {
-      if (isClosed || current != socket || server != world || call(minecraft, "m_91092_") != world) return;
-      // View, unlike simulation, is copied from the host every tick.
-      restorePreviousView();
-      Object option = call(field(minecraft, "f_91066_"), "m_231984_");
-      restoreView = useGroupView(option, view);
-      viewOwner = this;
-    }));
-  }
-
-  static Action useGroupView(Object option, Integer view) throws Exception {
-    Object previous = call(option, "m_231551_");
-    if (view.equals(previous)) return null;
-    // Options.save can run before a crash. Protect the value it encodes before changing the live view.
-    Field codec = find(option.getClass(), "f_231477_");
-    Object original = codec.get(option);
-    Function<Object, Object> personalView = value -> view.equals(value) ? previous : value;
-    Object guarded = call(original, "xmap", Function.identity(), personalView);
-    Action restore = () -> {
-      try {
-        if (view.equals(call(option, "m_231551_"))) call(option, "m_231514_", previous);
-      } finally {
-        // A mod callback can throw after the option has already changed.
-        if (codec.get(option) == guarded && !view.equals(call(option, "m_231551_"))) codec.set(option, original);
-      }
-    };
-    codec.set(option, guarded);
-    boolean applied = false;
-    try {
-      if (call(option, "m_231554_") != guarded) throw new IllegalStateException("A visão pessoal não pôde ser protegida");
-      call(option, "m_231514_", view);
-      applied = true;
-      return restore;
-    } finally {
-      if (!applied) restore.run();
-    }
-  }
-
-  private void releaseView() {
-    if (client == null) return;
-    client.execute(() -> {
-      if (viewOwner == this) restorePreviousView();
-    });
-    client = null;
-  }
-
-  private static void restorePreviousView() {
-    if (restoreView != null) viewOwner.attempt(restoreView);
-    restoreView = null;
-    viewOwner = null;
+  /** Left alone when the world already allows it: being listed as an operator would lower the host's level. */
+  private static void allowCommands(Object players, Object profile) throws Exception {
+    if (!(Boolean) call(players, "m_11303_", profile)) call(players, "m_5749_", profile);
   }
 
   private void run(String[] command) throws Exception {
@@ -464,25 +449,37 @@ public class GlubLanAgent {
       case "prefetch-terrain": {
         int capacity = LanTerrain.capacity(Runtime.getRuntime().availableProcessors());
         if ((Boolean) call(server, "m_6992_") && capacity > 0) {
-          terrain = new LanTerrain(new ForgeTerrain(server.getClass().getClassLoader()), Integer.parseInt(command[1]), capacity);
+          terrain = new LanTerrain(new ForgeTerrain(server.getClass().getClassLoader()), capacity);
         }
         break;
       }
       case "adaptive-simulation":
         if ((Boolean) call(server, "m_6992_")) {
+          int minimum = Integer.parseInt(command[1]);
+          int chosen = (Integer) call(call(server, "m_6846_"), "m_184213_");
+          if (chosen <= minimum) break;
           combat = new LanCombat(server.getClass().getClassLoader());
-          simulation = new LanSimulation(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
+          simulation = new LanSimulation(minimum, chosen);
         }
         break;
       case "measure-ticks":
         if (load != null) load.beginTicks((Integer) call(server, "m_129921_"), Integer.parseInt(command[1]));
         break;
-      case "distances":
+      case "watch-load":
         load = new LanLoad();
         attempt(() -> load.workers.observe(call(Class.forName("net.minecraft.Util", false, server.getClass().getClassLoader()), "m_183991_")));
         attempt(() -> load.observe((long[]) field(server, "f_129748_")));
-        applyDistances(Integer.parseInt(command[1]), Integer.parseInt(command[2]));
         break;
+      case "op":
+      case "deop": {
+        Object players = call(server, "m_6846_");
+        Object player = call(players, "m_11255_", command[1]);
+        if (player == null) break;
+        Object profile = call(player, "m_36316_");
+        if (command[0].equals("op")) allowCommands(players, profile);
+        else call(players, "m_5750_", profile);
+        break;
+      }
       case "kick": {
         Object player = call(call(server, "m_6846_"), "m_11255_", command[1]);
         if (player != null) kick(player, command.length > 2 ? command[2] : "");

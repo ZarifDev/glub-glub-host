@@ -1,10 +1,10 @@
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
-import { faCheck, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { faTrash } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { skipMouseFocus } from '../button/skip-mouse-focus'
-import { ConfirmDialog } from '../confirm-action/ConfirmDialog'
 import { IconBadge, type Tone } from '../icon-badge/IconBadge'
+import { RemovalSlot } from '../removal-slot/RemovalSlot'
 import './removable-row.css'
 
 interface RemovableRowProps {
@@ -14,40 +14,27 @@ interface RemovableRowProps {
   tone: Tone
   warning: string
   confirmLabel: string
-  /** Missing for members who cannot change the mods. */
-  onRemove?: () => void
+  removalKey: string
+  onRemove: () => Promise<(() => void) | undefined>
   isDisabled: boolean
-  mark?: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }
 }
 
 /** A list item, not an action: only its trash takes a click, and it asks first. */
-export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, onRemove, isDisabled, mark }: RemovableRowProps) {
-  const [isAsking, setIsAsking] = useState(false)
-  const confirm = () => {
-    setIsAsking(false)
-    onRemove?.()
-  }
+export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, removalKey, onRemove, isDisabled }: RemovableRowProps) {
   return (
-    <div className="list-row removable-row">
-      <IconBadge icon={icon} tone={tone} size="row" />
-      <span className="removable-row-name" title={name}>
-        {name}
-      </span>
-      {detail && <span className="removable-row-detail">{detail}</span>}
-      {mark && (
-        <button className="removable-row-mark" type="button" role="checkbox" aria-checked={mark.isOn} onMouseDown={skipMouseFocus} onClick={() => mark.onChange(!mark.isOn)}>
-          <span className="removable-row-checkbox" aria-hidden="true">
-            <FontAwesomeIcon className="removable-row-checkmark" icon={faCheck} />
+    <RemovalSlot title={name} warning={warning} confirmLabel={confirmLabel} removalKey={removalKey} onRemove={onRemove}>
+      {(askRemoval) => (
+        <div className="list-row removable-row">
+          <IconBadge icon={icon} tone={tone} size="row" />
+          <span className="removable-row-name" title={name}>
+            {name}
           </span>
-          {mark.label}
-        </button>
+          {detail && <span className="removable-row-detail">{detail}</span>}
+          <button className="removable-row-remove" type="button" aria-label={`${confirmLabel}: ${name}`} title={confirmLabel} disabled={isDisabled} onMouseDown={skipMouseFocus} onClick={askRemoval}>
+            <FontAwesomeIcon className="row-trailing-icon" icon={faTrash} />
+          </button>
+        </div>
       )}
-      {onRemove && (
-        <button className="removable-row-remove" type="button" aria-label={`${confirmLabel}: ${name}`} title={confirmLabel} disabled={isDisabled} onMouseDown={skipMouseFocus} onClick={() => setIsAsking(true)}>
-          <FontAwesomeIcon icon={faTrash} />
-        </button>
-      )}
-      {isAsking && onRemove && <ConfirmDialog title={name} warning={warning} confirmLabel={confirmLabel} onConfirm={confirm} onCancel={() => setIsAsking(false)} />}
-    </div>
+    </RemovalSlot>
   )
 }

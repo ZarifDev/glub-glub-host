@@ -12,3 +12,7 @@
 .profile-button:hover {
   opacity: var(--opacity-hover);
 }
+
+.profile-button:active {
+  transform: scale(var(--scale-pressed-icon));
+}

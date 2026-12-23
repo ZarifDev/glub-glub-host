@@ -26,6 +26,13 @@
   overflow: visible;
   transform-origin: center;
   pointer-events: none;
+  transition: opacity var(--duration-base) var(--ease-standard);
+}
+
+@starting-style {
+  .progress-ring-graphic {
+    opacity: 0;
+  }
 }
 
 .progress-ring-graphic > circle {

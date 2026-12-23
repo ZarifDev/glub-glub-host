@@ -1,0 +1,43 @@
+.member-picture {
+  display: flex;
+  flex: none;
+}
+
+/* The same ring the server list draws around who is in. */
+.member-picture[data-present] .avatar {
+  box-shadow: 0 0 0 var(--size-outline) var(--online);
+}
+
+.list-row.member-row {
+  gap: var(--space-md);
+  padding-block: var(--space-md);
+}
+
+.member-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.member-row-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.member-row-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The role is a mark beside the name, smaller than its letters. */
+.member-row-name > svg {
+  flex: none;
+  font-size: var(--size-icon-caret);
+}
+
+.member-row-presence {
+  font-size: var(--font-size-caption);
+}

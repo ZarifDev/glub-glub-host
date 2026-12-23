@@ -7,7 +7,8 @@ export default defineConfig({
   main: { build },
   preload: { build },
   renderer: {
-    build,
+    // The CSS minifier rejects a pseudo-element after ::picker(select).
+    build: { ...build, cssMinify: false },
     plugins: [react()]
   }
 })

@@ -1,3 +1,5 @@
+import type { CommandAccess } from './command-access'
+import type { DedicatedProperties } from './server-properties'
 import type { HostedActivity, ServerActivity } from './session-phases'
 
 export interface WorldRepo {
@@ -105,17 +107,17 @@ export interface GroupSettings {
   serverOptions?: ServerOptions
 }
 
-export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard'
-
 /** What the group chose for its server, the same whoever hosts. */
 export interface ServerOptions {
-  difficulty: Difficulty
   isPvpAllowed: boolean
   /** In chunks. */
   viewDistance: number
   simulationDistance: number
   /** Saved once the group picks distances. Without it, 7 and 4 were the old default, not a choice. */
   areDistancesChosen?: boolean
+  /** Only what the group chose. LAN takes from it what a dedicated server is not alone in having. */
+  chosenProperties?: Partial<DedicatedProperties>
+  /** These two also hold for a dedicated server: the names are the ones groups already have saved. */
   isLanSimulationAdaptive?: boolean
   isLanTerrainPrefetchEnabled?: boolean
   /** Spare ways to the host, switched to without anyone noticing. Off, friends come by Radmin only. */
@@ -307,6 +309,8 @@ export interface LocalSettings {
   opensAtLogin: boolean
   /** Snapshot pace while hosting and remote check pace while stopped. */
   syncIntervalMinutes: number
+  /** For a dedicated server on this PC. Without it, the app takes a share of what the PC has. */
+  serverMemoryMb?: number
 }
 
 export type PhotoSource = 'skin' | 'github' | 'custom'
@@ -336,6 +340,7 @@ export interface GroupMember {
   login: string
   isOwner: boolean
   isOperator: boolean
+  commandAccess: CommandAccess
   isOnline: boolean
   /** Nickname the member's app announces on the Radmin network; it is what the game shows, and it can differ from the login. */
   playerName?: string
@@ -343,10 +348,10 @@ export interface GroupMember {
   isGitHubPhoto?: boolean
 }
 
-export interface PendingInvite {
-  login: string
-  createdAt: string
-  isExpired: boolean
+/** This PC's, in MB. */
+export interface ServerMemory {
+  total: number
+  automatic: number
 }
 
 export interface GroupInfo {
@@ -354,8 +359,10 @@ export interface GroupInfo {
   minecraftVersion: string
   isOnlineMode: boolean
   serverOptions: ServerOptions
+  /** What a dedicated server opens with on this PC. */
+  dedicatedProperties: DedicatedProperties
   /** `count` is the pack's own mods; the ones added one by one are listed apart. */
-  mods?: { name?: string; count: number; added: { name: string; fileName: string; sha1: string; isGameOnly: boolean }[] }
+  mods?: { name?: string; count: number; isPackGameOnly: boolean; added: { name: string; fileName: string; sha1: string; isGameOnly: boolean }[] }
   owner: string
 }
 
@@ -448,20 +455,21 @@ export interface GlubGlubHostApi {
   listPendingMods(): Promise<PendingMod[]>
   removePendingMod(path: string): Promise<void>
   removeAddedMod(sha1: string): Promise<void>
-  setModGameOnly(sha1: string, isGameOnly: boolean): Promise<void>
+  setModGameOnly(repo: WorldRepo, sha1: string, isGameOnly: boolean): Promise<void>
+  setPackGameOnly(repo: WorldRepo, isGameOnly: boolean): Promise<void>
   /** Without a repo, the active group. */
   listMembers(repo?: WorldRepo): Promise<GroupMember[]>
   getGroupInfo(repo?: WorldRepo): Promise<GroupInfo>
   getGroupActivity(repo: WorldRepo): Promise<ServerActivity>
   joinRadmin(): Promise<void>
   updateRadmin(repo: WorldRepo, network: string, password: string): Promise<void>
-  addMember(login: string): Promise<void>
-  listInvites(): Promise<PendingInvite[]>
-  reinvite(login: string): Promise<void>
   setOperator(repo: WorldRepo, login: string, isOperator: boolean): Promise<void>
-  setMinecraftVersion(version: string): Promise<void>
-  setOnlineMode(isOnlineMode: boolean): Promise<void>
-  setServerOptions(options: ServerOptions): Promise<void>
+  setCommandAccess(repo: WorldRepo, login: string, access: CommandAccess): Promise<void>
+  /** Takes the member out of the game this PC hosts; they may come back. */
+  kickMember(repo: WorldRepo, login: string): Promise<void>
+  setMinecraftVersion(repo: WorldRepo, version: string): Promise<void>
+  setOnlineMode(repo: WorldRepo, isOnlineMode: boolean): Promise<void>
+  setServerOptions(repo: WorldRepo, options: ServerOptions): Promise<void>
   listBackups(): Promise<BackupEntry[]>
   deleteLocalBackup(repo: WorldRepo, name: string): Promise<void>
   cancelTransfer(): Promise<void>
@@ -491,6 +499,9 @@ export interface GlubGlubHostApi {
   pickWorldFolder(): Promise<string | undefined>
   pickMinecraftFolder(): Promise<void>
   setBackupLimit(limit: number): Promise<void>
+  getServerMemory(): Promise<ServerMemory>
+  /** Without a value, back to automatic. */
+  setServerMemory(memoryMb?: number): Promise<void>
   pickBackupsFolder(): Promise<void>
   resetBackupsFolder(): Promise<void>
   openGroupFolder(folder: GroupFolder): Promise<void>

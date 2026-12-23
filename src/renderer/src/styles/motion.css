@@ -1,12 +1,54 @@
-:where(button, input, select, textarea, summary) {
-  transition-property: background-color, color, opacity, box-shadow, outline-color;
-  transition-duration: var(--duration-fast);
+/* One way to answer the pointer and the keyboard: the answer comes fast and lets go slowly. */
+:where(button, input, select, textarea, summary, .field-row-control, .field-row-label) {
+  transition-property: background-color, color, opacity, box-shadow, outline-color, text-decoration-color, transform;
+  transition-duration: var(--duration-base);
   transition-timing-function: var(--ease-standard);
 }
 
+:where(button, input, select, textarea, summary, .field-row-control, .field-row-label):where(:hover, :focus-visible, :active, :open) {
+  transition-duration: var(--duration-fast);
+}
+
+/* A lone icon has no surface to darken, so the icon itself gives way under the finger. */
+:is(.icon-button, .removable-row-remove, .network-row-action, .window-control) > svg {
+  transition: scale var(--duration-base) var(--ease-morph);
+}
+
+:is(.icon-button, .removable-row-remove, .network-row-action, .window-control):active:not(:disabled) > svg {
+  scale: var(--scale-pressed-icon);
+  transition-duration: var(--duration-fast);
+}
+
 /* For what arrives on a screen that is already open. One screen giving way to another is a ScreenFrame. */
-.motion-reveal {
-  animation: motion-reveal var(--duration-base) var(--ease-standard) both;
+.motion-reveal,
+.list-group-body > :not(dialog),
+.loaded-content > .button,
+.state-panel,
+.server-notices > .action-row,
+.launcher-control > .icon-button {
+  animation: motion-reveal var(--duration-base) var(--ease-standard);
+}
+
+/* What comes in with a screen already fades with it. Only the duration changes, since a new name would start it over. */
+:root:active-view-transition :is(
+  .motion-reveal,
+  .list-group-body > :not(dialog),
+  .loaded-content > .button,
+  .state-panel,
+  .server-notices > .action-row,
+  .launcher-control > .icon-button
+) {
+  animation-duration: 0s;
+}
+
+/* What arrives inside something that is already arriving does not fade twice. */
+.motion-reveal .list-group-body > * {
+  animation: none;
+}
+
+.button-label.motion-reveal,
+.server-hero-feedback .motion-reveal {
+  animation-duration: var(--duration-swap);
 }
 
 @keyframes motion-reveal {
@@ -20,6 +62,30 @@
 ::view-transition-new(*) {
   animation-duration: var(--duration-screen);
   animation-timing-function: var(--ease-standard);
+}
+
+/* The old screen leaves quickly and the new one settles into its place, so the change shows even between pages alike. */
+::view-transition-old(window-screen),
+::view-transition-old(group-screen) {
+  animation: screen-leave var(--duration-fast) var(--ease-standard) both;
+}
+
+::view-transition-new(window-screen),
+::view-transition-new(group-screen) {
+  animation: screen-arrive var(--duration-base) var(--ease-standard) both;
+}
+
+@keyframes screen-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes screen-arrive {
+  from {
+    opacity: 0;
+    translate: 0 var(--motion-travel);
+  }
 }
 
 /* Only the screens fade: the sidebar and the title bar stay live and clickable. */

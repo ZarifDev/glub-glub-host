@@ -8,6 +8,7 @@ import { listLayoutFiles } from '../../sync/world-layout'
 import { DEFAULT_SERVER_OPTIONS } from '../../../shared/initial-states'
 import * as worldLock from '../../world/world-lock'
 import { backupWorld } from '../../sync/world-backup'
+import { MINECRAFT_PORT } from '../minecraft/server-files'
 import { GameLogTail, parseGameLine } from './lan-log'
 import { folderKey } from '../../storage/folder-key'
 import { startLanAgent, type LanGame, type StartLanAgent } from './lan-agent'
@@ -35,7 +36,7 @@ const fakeAgent = (connected: () => string[] = () => []) => {
   const agent = { sent: [] as string[], offers: [] as string[], say: (_line: string, _game?: LanGame) => {} }
   const start: StartLanAgent = async (_config, onLine) => {
     agent.say = onLine
-    return { send: (line, folder) => (line.startsWith('offer\t') ? agent.offers.push(`${folder} ${line.split('\t')[1]}`) : agent.sent.push(line)), attachOpenGames: async () => {}, connectedGames: () => new Set(connected().map(folderKey)), close: () => {} }
+    return { send: (line, folder) => (line.startsWith('offer\t') ? agent.offers.push(`${folder} ${line.split('\t')[1]}`) : agent.sent.push(line)), attach: async () => {}, attachOpenGames: async () => {}, connectedGames: () => new Set(connected().map(folderKey)), close: () => {} }
   }
   return { agent, start }
 }
@@ -99,8 +100,8 @@ describe('the socket the games talk to', () => {
     game.write(`${token}\nopen\n`)
     await expect.poll(() => heard).toEqual(['open'])
     expect(host?.pid).toBe(7)
-    agent.send('distances 7 4')
-    await expect.poll(() => received.join('')).toBe('config\tAmigos\ndistances 7 4\n')
+    agent.send('watch-load')
+    await expect.poll(() => received.join('')).toBe('config\tAmigos\nwatch-load\n')
     game.write('game\tC:\\jogo\t\n')
     await expect.poll(() => agent.connectedGames()).toEqual(new Set([folderKey('C:\\jogo')]))
     agent.close()
@@ -245,26 +246,31 @@ function levelDat(levelName: string): Buffer {
   return gzipSync(Buffer.concat([Buffer.from([10]), text(''), Buffer.from([10]), text('Data'), Buffer.from([8]), text('LevelName'), text(levelName), Buffer.from([0, 0])]))
 }
 
+const NOTHING_CHOSEN = ['', '', '', '']
+
 describe('LanWorld', () => {
   it.each([
-    [undefined, 20, 12],
-    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4, areDistancesChosen: true, isLanSimulationAdaptive: true }, 7, 4],
-    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 9, simulationDistance: 7, isLanSimulationAdaptive: true }, 9, 7, 'adaptive-simulation 4 7'],
-    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, isLanTerrainPrefetchEnabled: true }, 7, DEFAULT_SERVER_OPTIONS.simulationDistance, 'prefetch-terrain 7'],
-    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 99, simulationDistance: 8 }, DEFAULT_SERVER_OPTIONS.viewDistance, 8]
-  ] as const)('sends validated distances only after the group world opens (%j)', async (options, view, simulation, ...adaptive) => {
+    [undefined, NOTHING_CHOSEN],
+    [{ ...DEFAULT_SERVER_OPTIONS, viewDistance: 7, simulationDistance: 4, areDistancesChosen: true }, NOTHING_CHOSEN],
+    [{ ...DEFAULT_SERVER_OPTIONS, chosenProperties: { 'allow-flight': 'false', 'spawn-animals': 'false', 'allow-nether': 'false' } }, ['false', '', '', 'false']],
+    [{ ...DEFAULT_SERVER_OPTIONS, chosenProperties: { 'player-idle-timeout': '5\tx' } }, NOTHING_CHOSEN],
+    [{ ...DEFAULT_SERVER_OPTIONS, isLanSimulationAdaptive: true }, NOTHING_CHOSEN, 'adaptive-simulation 4'],
+    [{ ...DEFAULT_SERVER_OPTIONS, isLanTerrainPrefetchEnabled: true }, NOTHING_CHOSEN, 'prefetch-terrain']
+  ] as const)('leaves what the host sets in the game alone once the group world opens (%j)', async (options, rules, ...tuning) => {
     const worldDir = join(root, 'home', 'saves', 'Amigos')
     const game = join(root, 'game')
     await mkdir(worldDir, { recursive: true })
     await mkdir(join(game, 'mods'), { recursive: true })
     await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
     const { agent, start } = fakeAgent(() => [game])
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [game], isOnlineMode: true, options, startAgent: start }, () => {})
+    const startAgent = vi.fn(start)
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [game], isOnlineMode: true, options, startAgent }, () => {})
     const lock = vi.spyOn(worldLock, 'isWorldOpen').mockResolvedValue(true)
     try {
+      expect(startAgent.mock.calls[0][0]).toBe(['config', 'Amigos', true, options?.isPvpAllowed ?? '', MINECRAFT_PORT, true, '20', ...rules].join('\t'))
       expect(agent.sent).toEqual([])
       agent.say('open')
-      await expect.poll(() => agent.sent).toEqual([`distances ${view} ${simulation}`, ...adaptive])
+      await expect.poll(() => agent.sent).toEqual(['watch-load', ...tuning])
     } finally {
       lock.mockRestore()
       await world.stop()
@@ -282,7 +288,7 @@ describe('LanWorld', () => {
     const { agent, start } = fakeAgent(() => [host])
     const options = { ...DEFAULT_SERVER_OPTIONS, isLanTerrainPrefetchEnabled: true }
     const events: string[] = []
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [host, other], isOnlineMode: true, options, startAgent: start }, (event) => events.push(event.kind))
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [host, other], isOnlineMode: true, options, startAgent: start }, (event) => events.push(event.kind))
     const lock = vi.spyOn(worldLock, 'isWorldOpen').mockResolvedValue(true)
     const commands: string[] = []
     const unrelated = vi.fn()
@@ -291,7 +297,7 @@ describe('LanWorld', () => {
       expect(world.diagnosticPid).toBeUndefined()
       const hosting: LanGame = { pid: 123, folders: [folderKey(host)], send: (line) => commands.push(line) }
       agent.say('open', hosting)
-      await expect.poll(() => commands).toEqual(['distances 20 12', 'prefetch-terrain 20'])
+      await expect.poll(() => commands).toEqual(['watch-load', 'prefetch-terrain'])
       expect(world.diagnosticPid).toBe(hosting.pid)
       agent.say('hidden', { folders: [folderKey(other)], send: unrelated })
       expect(world.isGameHidden).toBe(false)
@@ -336,7 +342,7 @@ describe('LanWorld', () => {
     await writeFile(join(game, 'logs', 'latest.log'), '')
     const events: string[] = []
     const { agent, start } = fakeAgent(() => [game])
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [game], isOnlineMode: true, startAgent: start }, (event) => events.push(event.kind))
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [game], isOnlineMode: true, startAgent: start }, (event) => events.push(event.kind))
     // Nothing holds the group world's lock, so the one that opened is another folder.
     agent.say('open')
     await expect.poll(() => agent.sent).toEqual(['wrong-world'])
@@ -361,7 +367,7 @@ describe('LanWorld', () => {
     }
     const onWorldListed = vi.fn()
     const { agent, start } = fakeAgent(() => connected)
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, startAgent: start, findOpenGames, onWorldListed }, () => {})
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [first], isOnlineMode: true, startAgent: start, findOpenGames, onWorldListed }, () => {})
     expect(world.isListed).toBe(false)
     expect(onWorldListed).not.toHaveBeenCalled()
     // Without the agent in a game, opening the world would give the host another character.
@@ -374,7 +380,7 @@ describe('LanWorld', () => {
     expect(await readdir(join(first, 'saves'))).toEqual([])
     // A launcher may not tell the game's folder: the app hears it from the agent.
     expect(reached).toContain(folderKey(later))
-    expect(onWorldListed).toHaveBeenCalledTimes(2)
+    await expect.poll(() => onWorldListed).toHaveBeenCalledTimes(2)
     // The first game stops showing it before the other one does.
     await expect.poll(() => agent.offers).toEqual([`${first} Amigos`, `${first} `, `${later} Amigos`])
     expect(world.isListed).toBe(true)

@@ -26,7 +26,7 @@ export function JoinWithCodeScreen({ hasAccountFor, onBack }: JoinWithCodeScreen
       bottom={nearby.nearbyGroups.length > 0 && <NearbyGroupList groups={nearby.nearbyGroups} isBusy={isBusy || nearby.isBusy} onJoin={nearby.join} />}
       actions={<Button label="Colar e entrar" icon={faPaste} isSubmit isBusy={isBusy} />}
     >
-      <ListGroup hasFields>
+      <ListGroup>
         <TextFieldRow label="Código ou dono/servidor" value={inviteCode} onChange={setInviteCode} />
       </ListGroup>
     </StepScreen>

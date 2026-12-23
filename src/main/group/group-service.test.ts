@@ -44,7 +44,7 @@ function setUp(groups: Group[]) {
   }
   const publishModUpload = vi.fn()
   const publishGroupInfoChanged = vi.fn()
-  const leave = vi.fn()
+  const leave = vi.fn(async () => true)
   const isGroupInUse = vi.fn(() => false)
   const hasUnsentWorld = vi.fn(async () => false)
   const service = new GroupService({
@@ -118,11 +118,22 @@ describe('leaving a group', () => {
     expect(groupNames()).toEqual(['offline', 'modpack'])
   })
 
-  it('only removes the confirmed group from this PC', async () => {
+  it('only removes the group of its owner from this PC, keeping the network', async () => {
     const { service, leave, groupNames } = setUp([target, other])
     await service.leaveGroup(target)
     expect(leave).not.toHaveBeenCalled()
     expect(groupNames()).toEqual(['modpack'])
+  })
+
+  it('takes a member out of the network, and keeps the server while still in it', async () => {
+    const joined = { ...group('amigos', 'rede'), owner: 'outro' }
+    const { service, leave, groupNames } = setUp([joined])
+    leave.mockResolvedValueOnce(false)
+    await expect(service.leaveGroup(joined)).rejects.toThrow('Radmin')
+    expect(groupNames()).toEqual(['amigos'])
+    await service.leaveGroup(joined)
+    expect(leave).toHaveBeenLastCalledWith(joined, false)
+    expect(groupNames()).toEqual([])
   })
 
   it('cancels a stale confirmation even if the name matches another owner', async () => {

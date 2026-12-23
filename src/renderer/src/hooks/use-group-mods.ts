@@ -9,9 +9,6 @@ import { useSubscription } from './use-subscription'
 
 type ModsSummary = GroupInfo['mods']
 
-/** Stands for the pack in the place of an added mod's hash. */
-export const PACK_ITEM = 'pack'
-
 const PENDING_CHECK_MS = 5_000
 
 const loadInstalledPacks = () => hostApi.listInstalledPacks()
@@ -21,7 +18,7 @@ const fileName = (path: string): string => path.split(/[\\/]/).pop()!.replace(/\
 const keysOf = (mods: ModsSummary): string[] => [...(mods?.name ? [mods.name] : []), ...(mods?.added.map((mod) => mod.sha1) ?? [])]
 
 /** What the group plays with, what this PC could add to it, and the changes on their way. */
-export function useGroupMods({ repo, info, errorMessage: infoError, refresh, update }: GroupInfoState, canEdit: boolean) {
+export function useGroupMods({ repo, info, errorMessage: infoError, refresh, update, save: saveInfo }: GroupInfoState, canEdit: boolean) {
   const isLoaded = info !== undefined
   const mods = info?.mods
   const revision = keysOf(mods).join()
@@ -32,7 +29,7 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
   const loadPcMods = useCallback(() => hostApi.listPcMods(), [revision])
   const { value: pcMods, errorMessage: pcModsError } = useLoadedValue(loadPcMods, { isEnabled: canEdit && isLoaded, cacheKey: pcModsKey(repo) })
   const { isBusy, errorMessage, run } = useAsyncAction()
-  const [removing, setRemoving] = useState<string>()
+  const [isRemoving, setIsRemoving] = useState(false)
   const [markError, setMarkError] = useState<string>()
   /** Names on their way to GitHub, listed right away so the pick is seen to have worked. */
   const [sending, setSending] = useState<string[]>([])
@@ -67,25 +64,34 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
       setSending([])
     }
   }
-  // Leaves the list at once, and comes back with the message when it could not be taken out.
-  const remove = async (item: string, action: () => Promise<void>) => {
-    setRemoving(item)
-    await change(action)
-    setRemoving(undefined)
+  const remove = async (action: () => Promise<void>, without: (current: NonNullable<ModsSummary>) => NonNullable<ModsSummary>) => {
+    setIsRemoving(true)
+    const isRemoved = await run(action)
+    setIsRemoving(false)
+    if (!isRemoved || !mods) return undefined
+    return () => {
+      const left = without(mods)
+      update({ mods: left.count > 0 || left.added.length > 0 ? left : undefined })
+      refresh()
+    }
   }
 
   const reload = async () => void (await change(async () => undefined))
-  // Shows at once and never locks the screen; a save that fails puts back what the group really has.
-  const setGameOnly = async (sha1: string, isGameOnly: boolean) => {
-    if (!mods) return
+  const mark = async (marked: NonNullable<typeof mods>, save: () => Promise<void>) => {
     setMarkError(undefined)
-    update({ mods: { ...mods, added: mods.added.map((mod) => (mod.sha1 === sha1 ? { ...mod, isGameOnly } : mod)) } })
     try {
-      await hostApi.setModGameOnly(sha1, isGameOnly)
+      await saveInfo({ mods: marked }, save)
     } catch (error) {
-      await reload()
       setMarkError(describeError(error))
     }
+  }
+  const setGameOnly = async (sha1: string, isGameOnly: boolean) => {
+    if (!mods) return
+    await mark({ ...mods, added: mods.added.map((mod) => (mod.sha1 === sha1 ? { ...mod, isGameOnly } : mod)) }, () => hostApi.setModGameOnly(repo, sha1, isGameOnly))
+  }
+  const setPackGameOnly = async (isGameOnly: boolean) => {
+    if (!mods) return
+    await mark({ ...mods, isPackGameOnly: isGameOnly }, () => hostApi.setPackGameOnly(repo, isGameOnly))
   }
   // The server may close while this screen is open, and then what waited goes up on its own.
   useEffect(() => {
@@ -97,11 +103,8 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
 
   return {
     pending,
-    removePending: (path: string) =>
-      run(async () => {
-        await hostApi.removePendingMod(path)
-        await refreshPending()
-      }),
+    removePending: async (path: string) =>
+      (await run(() => hostApi.removePendingMod(path))) ? () => setPending((waiting) => waiting.filter((mod) => mod.path !== path)) : undefined,
     reload,
     mods,
     revision,
@@ -112,9 +115,9 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
     errorMessage: errorMessage ?? markError ?? pcModsError ?? infoError,
     isLocked: !isLoaded || isBusy || !!uploadId || progress !== undefined,
     /** True while the file dialog is open, before anything has a name to be listed by. */
-    isPicking: isBusy && removing === undefined && sending.length === 0,
-    hasPack: mods !== undefined && mods.count > 0 && removing !== PACK_ITEM,
-    added: mods?.added.filter((mod) => mod.sha1 !== removing) ?? [],
+    isPicking: isBusy && !isRemoving && sending.length === 0,
+    hasPack: mods !== undefined && mods.count > 0,
+    added: mods?.added ?? [],
     outside: pcMods?.filter(isOutside) ?? [],
     packs: packs ?? [],
     wasSent: (key: string | undefined) => key !== undefined && sent.includes(key),
@@ -125,8 +128,9 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
       }),
     addPcMod: (mod: PcMod) => send([mod.name], () => hostApi.addMods([mod.path])),
     addPack: (pack: InstalledPack) => send([pack.name], () => hostApi.publishMods(pack.folder)),
-    removePack: () => remove(PACK_ITEM, () => hostApi.removePack()),
-    removeMod: (sha1: string) => remove(sha1, () => hostApi.removeAddedMod(sha1)),
-    setGameOnly
+    removePack: () => remove(() => hostApi.removePack(), (current) => ({ ...current, name: undefined, count: 0, isPackGameOnly: false })),
+    removeMod: (sha1: string) => remove(() => hostApi.removeAddedMod(sha1), (current) => ({ ...current, added: current.added.filter((mod) => mod.sha1 !== sha1) })),
+    setGameOnly,
+    setPackGameOnly
   }
 }

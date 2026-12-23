@@ -2,6 +2,7 @@ import { faBox, faCaretDown, faCube, faFire, faGamepad, faGem, faPowerOff } from
 import { useId, useRef, useState } from 'react'
 import type { MinecraftLauncher, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
+import { LAUNCHERS_KEY } from '../../hooks/cache-keys'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 import { Button } from '../button/Button'
@@ -24,7 +25,7 @@ interface ServerLaunchActionProps {
 }
 
 export function ServerLaunchAction({ canOpen, start, hiddenGame }: ServerLaunchActionProps) {
-  const { value: launchers, errorMessage: detectionError } = useLoadedValue(loadLaunchers, { isEnabled: canOpen, refreshOnFocus: true })
+  const { value: launchers, errorMessage: detectionError } = useLoadedValue(loadLaunchers, { isEnabled: canOpen, refreshOnFocus: true, cacheKey: LAUNCHERS_KEY })
   const { isBusy, errorMessage, run } = useAsyncAction()
   const [chosenLauncher, setChosenLauncher] = useState<MinecraftLauncher>()
   const pickerId = useId()
@@ -43,7 +44,7 @@ export function ServerLaunchAction({ canOpen, start, hiddenGame }: ServerLaunchA
   if (hiddenGame) {
     return (
       <div className="server-launch-action">
-        <Button size="prominent" label="Voltar ao jogo" icon={faGamepad} isDisabled={!canOpen} isBusy={isBusy} onClick={() => void run(() => hostApi.returnToGame(hiddenGame))} />
+        <Button size="prominent" label="Voltar ao jogo" hint="Mostra de novo a janela do Minecraft" icon={faGamepad} isDisabled={!canOpen} isBusy={isBusy} onClick={() => void run(() => hostApi.returnToGame(hiddenGame))} />
         <ErrorMessage message={errorMessage} />
       </div>
     )
@@ -55,6 +56,7 @@ export function ServerLaunchAction({ canOpen, start, hiddenGame }: ServerLaunchA
         <Button
           size="prominent"
           label={start ? 'Ligar Servidor' : presentation ? `Abrir no ${presentation.name}` : 'Abrir no launcher'}
+          hint={start ? 'Abre o servidor separado do seu jogo' : selected && 'Abre o launcher para você jogar'}
           variant={start ? 'success' : canOpen ? 'primary' : 'surface'}
           icon={start ? faPowerOff : presentation?.icon ?? faBox}
           iconUrl={start ? undefined : selected?.iconUrl}

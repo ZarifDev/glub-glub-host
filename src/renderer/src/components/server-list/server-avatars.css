@@ -2,32 +2,175 @@
   display: flex;
   flex: none;
   height: var(--size-avatar-compact);
+  isolation: isolate;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
+/* Only the picture moves. Its place stays still under the pointer, so the hover never flickers. */
 .server-avatar {
-  display: flex;
+  --server-avatar-spread: 0px;
+  --server-avatar-scale: 1;
+  position: relative;
   flex: none;
-  align-items: center;
-  justify-content: center;
   width: var(--size-avatar-compact);
   height: var(--size-avatar-compact);
-  border-radius: var(--radius-pill);
-  box-shadow: 0 0 0 var(--size-outline) var(--avatar-cutout);
-  transition: box-shadow var(--duration-fast) var(--ease-standard);
+  anchor-name: --server-avatar;
+  anchor-scope: --server-avatar;
+  cursor: pointer;
 }
 
 .server-avatar + .server-avatar {
   margin-left: calc(-1 * var(--space-sm));
 }
 
-.server-avatar[data-in-game] {
+.server-avatar::before {
+  content: '';
+  position: absolute;
+  z-index: var(--server-avatar-layer);
+  inset: 0;
+}
+
+.server-avatar:hover {
+  --server-avatar-scale: var(--scale-avatar-hovered);
+}
+
+.server-avatar:active {
+  --server-avatar-scale: var(--scale-pressed-icon);
+}
+
+.server-avatar:active .server-avatar-picture {
+  transition-duration: var(--duration-fast);
+}
+
+.server-avatar:hover::before {
+  z-index: calc(var(--server-avatar-layer) + 1);
+}
+
+/* The nearest one moves the most, so the room comes from the others closing up. */
+.server-avatar:hover + .server-avatar {
+  --server-avatar-spread: var(--motion-avatar-step);
+}
+
+.server-avatar:hover + .server-avatar + .server-avatar {
+  --server-avatar-spread: calc(var(--motion-avatar-step) / 2);
+}
+
+.server-avatar:has(+ .server-avatar:hover) {
+  --server-avatar-spread: calc(-1 * var(--motion-avatar-step));
+}
+
+.server-avatar:has(+ .server-avatar + .server-avatar:hover) {
+  --server-avatar-spread: calc(var(--motion-avatar-step) / -2);
+}
+
+.server-avatar-picture {
+  position: relative;
+  z-index: var(--server-avatar-layer);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 var(--size-outline) var(--avatar-cutout);
+  pointer-events: none;
+  translate: var(--server-avatar-spread);
+  scale: var(--server-avatar-scale);
+  transition:
+    translate var(--duration-base) var(--ease-standard),
+    scale var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.server-avatar[data-in-game] .server-avatar-picture {
   box-shadow: 0 0 0 var(--size-outline) var(--online);
 }
 
 .server-avatar-overflow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   background: var(--surface-track);
   color: var(--text-muted);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
+}
+
+/* A popover, since the list's mask would cut anything drawn inside it. */
+.server-avatar-tooltip {
+  position: fixed;
+  inset: auto;
+  position-anchor: --server-avatar;
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  container-type: anchored;
+  max-width: var(--size-name-tooltip-max);
+  margin: calc(var(--space-sm) + var(--space-xs)) var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: visible;
+  background: var(--surface-name-tooltip);
+  color: var(--text-on-name-tooltip);
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+  white-space: pre;
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 var(--motion-avatar-step);
+  scale: var(--scale-popover-hidden);
+  transform-origin: center bottom;
+  transition:
+    opacity var(--duration-fast) var(--ease-exit),
+    translate var(--duration-fast) var(--ease-exit),
+    scale var(--duration-fast) var(--ease-exit),
+    display var(--duration-fast) allow-discrete,
+    overlay var(--duration-fast) allow-discrete;
+}
+
+.server-avatar-tooltip-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A turned square: the corner left pointing at the picture is the rounded tip. */
+.server-avatar-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: var(--size-tooltip-arrow);
+  height: var(--size-tooltip-arrow);
+  border-end-end-radius: var(--radius-tooltip-tip);
+  background: inherit;
+  translate: -50% -50%;
+  rotate: 45deg;
+}
+
+@container anchored(fallback: flip-block) {
+  .server-avatar-tooltip::after {
+    top: 0;
+    rotate: 225deg;
+  }
+}
+
+.server-avatar-tooltip:popover-open {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition-duration: var(--duration-popover);
+  transition-timing-function: var(--ease-standard);
+}
+
+@starting-style {
+  .server-avatar-tooltip:popover-open {
+    opacity: 0;
+    translate: 0 var(--motion-avatar-step);
+    scale: var(--scale-popover-hidden);
+  }
 }

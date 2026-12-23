@@ -8,7 +8,8 @@ export function AutoSwitchRow({ groupInfo, canEdit, isSessionActive }: { groupIn
   return (
     <>
       <ToggleRow
-        label="Troca automática"
+        label="Conexão adaptativa"
+        hint="Mantém duas rotas e segue pela outra se uma cair"
         isOn={options?.isAutoSwitchEnabled ?? false}
         isDisabled={isDisabled}
         onChange={(isAutoSwitchEnabled) => void change({ isAutoSwitchEnabled })}
