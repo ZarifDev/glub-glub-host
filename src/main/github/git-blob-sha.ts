@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto'
+import { hashObject } from '../git-pack/git-objects'
 
-export function gitBlobSha(content: Buffer): string {
-  return createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex')
-}
+export const gitBlobSha = (content: Buffer): string => hashObject('blob', content)

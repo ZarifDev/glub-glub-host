@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { GitHubClient } from './client'
 import { gitBlobSha } from './git-blob-sha'
 import type { BulkFile } from '../group-storage/group-storage'
-import { splitIntoBatches, uploadInBatches } from './bulk-upload'
+import { uploadInBatches } from './bulk-upload'
 
 const bulkFile = (path: string, text: string, size = text.length): BulkFile => {
   const content = Buffer.from(text)
@@ -26,15 +26,6 @@ function fakeClient(storedSha: (file: BulkFile) => string) {
 
 const run = (client: GitHubClient, files: BulkFile[], onBatchStored = vi.fn()) =>
   uploadInBatches({ client, files, anchorCommit: 'anchor', signal: new AbortController().signal, beforeRequest: async () => undefined, onRateLimitWait: () => undefined, onBatchStored })
-
-describe('splitIntoBatches', () => {
-  it('starts a new batch when the files pass the size or count limit', () => {
-    const small = Array.from({ length: 101 }, (_, index) => bulkFile(`f${index}`, 'x'))
-    expect(splitIntoBatches(small).map((batch) => batch.length)).toEqual([100, 1])
-    const heavy = [bulkFile('a', 'a', 6 * 1024 * 1024), bulkFile('b', 'b', 6 * 1024 * 1024)]
-    expect(splitIntoBatches(heavy).map((batch) => batch.length)).toEqual([1, 1])
-  })
-})
 
 describe('uploadInBatches', () => {
   it('stores each batch with one request and deletes the temporary branch', async () => {

@@ -1,6 +1,7 @@
 import type { LastUpload } from '../../shared/contract'
 import { decideSync, type SyncAction } from '../sync/sync-decision'
-import { isUnsendableWorld, type WorldSync } from '../sync/world-sync'
+import { isUnsendableWorld } from '../sync/world-errors'
+import type { WorldSync } from '../sync/world-sync'
 import { NO_SERVER_ADDRESS } from '../../shared/host-lock'
 import type { HostLease } from './host-lease'
 

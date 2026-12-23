@@ -3,9 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GitHubStorage } from '../github/github-storage'
+import { BranchMovedError } from '../group-storage/group-storage'
 import { HashCache } from './hash-cache'
 import { inMemoryFile } from './local-files'
-import { pushFiles, WorldChangedError, WorldMissingError, WorldSync } from './world-sync'
+import { SectorMaps } from './sector-maps'
+import { pushFiles } from './push-files'
+import { WorldMissingError } from './world-errors'
+import { WorldSync } from './world-sync'
 
 const credentials = { token: 't', onUnauthorized: () => undefined }
 
@@ -25,12 +29,14 @@ describe('pushFiles', () => {
       storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
       files: new Map([['world/level.dat', inMemoryFile(Buffer.from('mundo novo'))]]),
       cache: new HashCache(),
+      sectorMaps: new SectorMaps(),
+      authorName: 'ana',
       baseCommit: 'commit-base',
       message: 'Mundo salvo',
       listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },
       signal: new AbortController().signal
     })
-    await expect(push).rejects.toBeInstanceOf(WorldChangedError)
+    await expect(push).rejects.toBeInstanceOf(BranchMovedError)
     expect(requests.every((request) => request.startsWith('GET'))).toBe(true)
   })
 })
@@ -49,6 +55,8 @@ describe('pushFiles after a write', () => {
       storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
       files: new Map(),
       cache: new HashCache(),
+      sectorMaps: new SectorMaps(),
+      authorName: 'ana',
       baseCommit: 'base',
       message: 'Mundo salvo',
       listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },

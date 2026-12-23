@@ -1,8 +1,11 @@
+import { ReadableStream } from 'node:stream/web'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WorldRepo } from '../../shared/contract'
 import { HttpStatus, isServerError } from './http-status'
 
 const API_ROOT = 'https://api.github.com'
+const GIT_ROOT = 'https://github.com'
+const GIT_USER = 'x-access-token'
 const API_VERSION = '2022-11-28'
 const JSON_MEDIA_TYPE = 'application/vnd.github+json'
 const RAW_MEDIA_TYPE = 'application/vnd.github.raw+json'
@@ -132,6 +135,33 @@ export class GitHubClient {
   /** A repository archive: GitHub answers with a redirect to the download address. */
   requestArchive(path: string, options: RequestOptions = {}): Promise<Buffer> {
     return this.readBytes(path, JSON_MEDIA_TYPE, options)
+  }
+
+  /** Git's own protocol, for this repository. Not repeated here: the body is written as it goes. */
+  async requestGit(service: 'git-receive-pack', body: AsyncIterable<Buffer>, signal: AbortSignal): Promise<Buffer> {
+    const init: RequestInit & { duplex: 'half' } = {
+      method: 'POST',
+      signal,
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${GIT_USER}:${this.credentials.token}`).toString('base64')}`,
+        'Content-Type': `application/x-${service}-request`,
+        Accept: `application/x-${service}-result`
+      },
+      body: ReadableStream.from(body) as RequestInit['body'],
+      duplex: 'half'
+    }
+    let response: Response
+    let answer: Buffer
+    try {
+      response = await fetch(`${GIT_ROOT}/${this.repositoryName}.git/${service}`, init)
+      answer = Buffer.from(await response.arrayBuffer())
+    } catch (error) {
+      signal.throwIfAborted()
+      throw new GitHubConnectionError(NO_CONNECTION_MESSAGE, { cause: error })
+    }
+    if (response.ok) return answer
+    if (response.status === HttpStatus.unauthorized) this.credentials.onUnauthorized()
+    throw new GitHubError(response.status, answer.toString('utf8'))
   }
 
   private async readBytes(path: string, mediaType: string, options: RequestOptions): Promise<Buffer> {

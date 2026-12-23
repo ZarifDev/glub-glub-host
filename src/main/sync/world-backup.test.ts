@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -71,6 +71,32 @@ it('rotates only completed app backups and never overwrites a collision', async 
     await backupWorld(world, backups, last, 1)
     await expect(backupWorld(world, backups, last, 1)).rejects.toThrow()
     expect((await readdir(backups)).sort()).toEqual([personal, opened, '2026-01-02T00-00-00', 'manual.partial'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('copies only what changed since the last backup, and pruning that one keeps the rest whole', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'backup-'))
+  try {
+    const world = join(root, 'world')
+    const backups = join(root, 'backups')
+    await mkdir(join(world, 'region'), { recursive: true })
+    await mkdir(join(world, 'empty'))
+    await writeFile(join(world, 'level.dat'), 'first')
+    await writeFile(join(world, 'region', 'far.mca'), 'untouched')
+    await backupWorld(world, backups, new Date('2026-01-01T00:00:00Z'), 2)
+    await writeFile(join(world, 'level.dat'), 'later')
+    await backupWorld(world, backups, new Date('2026-01-02T00:00:00Z'), 2)
+    const [first, second] = ['2026-01-01T00-00-00', '2026-01-02T00-00-00'].map((name) => join(backups, name, 'world'))
+    const idOf = async (path: string) => (await stat(path, { bigint: true })).ino
+    expect(await idOf(join(second, 'region', 'far.mca'))).toBe(await idOf(join(first, 'region', 'far.mca')))
+    expect(await idOf(join(second, 'region', 'far.mca'))).not.toBe(await idOf(join(world, 'region', 'far.mca')))
+    expect([await readFile(join(first, 'level.dat'), 'utf8'), await readFile(join(second, 'level.dat'), 'utf8')]).toEqual(['first', 'later'])
+    expect(await readdir(second)).toContain('empty')
+    await backupWorld(world, backups, new Date('2026-01-03T00:00:00Z'), 1)
+    expect(await readdir(backups)).toEqual(['2026-01-03T00-00-00'])
+    expect(await readFile(join(backups, '2026-01-03T00-00-00', 'world', 'region', 'far.mca'), 'utf8')).toBe('untouched')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

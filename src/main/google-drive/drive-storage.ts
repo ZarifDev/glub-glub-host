@@ -1,13 +1,15 @@
 import { gitBlobSha } from '../github/git-blob-sha'
 import {
   BranchMovedError,
+  publishInSteps,
   type AssetStore,
-  type BulkFile,
   type CommitRequest,
   type FileChange,
   type FileLocation,
   type FileWrite,
   type GroupStorage,
+  type PatchHistory,
+  type PublishRequest,
   type Snapshot,
   type SnapshotAuthor,
   type StoredBlob,
@@ -22,19 +24,16 @@ import { DocRegister, DriveConflictError, type RegisterState } from './doc-regis
 import type { DriveCredentials } from './drive-credentials'
 import { BLOB_NAME, findUnusedFiles, RETIRED_NAME, SNAPSHOT_NAME } from './drive-cleanup'
 import { copyDriveFile, createDriveItem, driveDownloadUrl, inFolder, listDriveFiles, nameContains, named, ownedBy, updateDriveItem, uploadDriveFile } from './drive-files'
-import { decodeSnapshot, encodeSnapshot, type DriveSnapshot } from './drive-snapshot'
+import { DriveBlobs } from './drive-blobs'
+import { decodeSnapshot, encodeSnapshot, fileIdsOf, type DriveSnapshot } from './drive-snapshot'
 import { GoogleClient, isAmbiguousGoogleFailure } from './google-client'
 import { readFolder, REGISTER_BRANCHES, registerIdOf } from './group-folder'
 
 const WRITE_ATTEMPTS = 4
 const MAX_CACHED_SNAPSHOTS = 4
-// Settings and player profiles are read again and again; world files are not worth the memory.
-const MAX_CACHED_FILE_BYTES = 256 * 1024
-const MAX_CACHED_FILES = 32
 const ASSET_PREFIX = 'mod-'
 const GROUP_GONE_MESSAGE = 'Servidor não encontrado no Google Drive'
 const UNREADABLE_REGISTER_MESSAGE = 'Registro do servidor ilegível'
-const DAMAGED_FILE_MESSAGE = 'Arquivo do mundo estragado no Drive'
 const UNKNOWN_BRANCH_MESSAGE = 'Cópia não encontrada'
 
 interface HeadValue {
@@ -55,7 +54,7 @@ interface LockValue {
 export class DriveStorage implements GroupStorage {
   private readonly client: GoogleClient
   private readonly snapshots = new RecentValues<DriveSnapshot>(MAX_CACHED_SNAPSHOTS)
-  private readonly smallFiles = new RecentValues<Buffer>(MAX_CACHED_FILES)
+  private readonly blobs: DriveBlobs
   private registers?: Promise<Map<string, DocRegister>>
 
   constructor(
@@ -63,6 +62,7 @@ export class DriveStorage implements GroupStorage {
     private readonly credentials: DriveCredentials
   ) {
     this.client = new GoogleClient(credentials)
+    this.blobs = new DriveBlobs(this.client, folderId)
   }
 
   serverNow(): Date {
@@ -73,7 +73,7 @@ export class DriveStorage implements GroupStorage {
     if (branch === LOCK_BRANCH) return this.lockIn(await (await this.registerOf(branch)).read(signal))
     const commit = await this.readHead(branch, signal)
     const blob = commit && (await this.loadSnapshot(commit, signal)).blobs.get(path)
-    return blob ? { sha: blob.sha, content: await this.readBlob(blob, signal) } : undefined
+    return blob ? { sha: blob.sha, content: await this.blobs.read(blob, signal) } : undefined
   }
 
   async writeFile(file: FileWrite): Promise<{ sha: string; commitSha: string }> {
@@ -83,7 +83,7 @@ export class DriveStorage implements GroupStorage {
       await this.replaceLock(file.sha, { sha, content: content.toString('base64') })
       return { sha, commitSha: sha }
     }
-    const blob = await this.storeBlob(file.content)
+    const blob = await this.blobs.store(file.content)
     const commitSha = await this.changeFile(file, blob)
     return { sha: blob.sha, commitSha }
   }
@@ -134,24 +134,16 @@ export class DriveStorage implements GroupStorage {
     return [...new Set(copies.map(({ name }) => name))].filter((name) => name.startsWith(prefix)).sort()
   }
 
-  async downloadBlob({ sha, fileId }: StoredBlob, signal?: AbortSignal): Promise<Buffer> {
-    if (!fileId) throw new Error(DAMAGED_FILE_MESSAGE)
-    const content = await this.client.requestBytes(driveDownloadUrl(fileId), { signal })
-    if (gitBlobSha(content) !== sha) throw new Error(DAMAGED_FILE_MESSAGE)
-    return content
+  downloadBlob(blob: StoredBlob, signal?: AbortSignal): Promise<Buffer> {
+    return this.blobs.download(blob, signal)
   }
 
-  async uploadFiles({ files, signal, onRateLimitWait, onStored }: UploadFilesRequest): Promise<FileChange[]> {
-    const changes: FileChange[] = []
-    await runConcurrently(
-      files,
-      async (file: BulkFile, taskSignal) => {
-        changes.push({ path: file.path, blob: await this.storeBlob(await file.read(), taskSignal, onRateLimitWait) })
-        onStored(file)
-      },
-      signal
-    )
-    return changes
+  async readPatchHistory(): Promise<PatchHistory> {
+    return this.blobs.patchHistory
+  }
+
+  uploadFiles(request: UploadFilesRequest): Promise<FileChange[]> {
+    return this.blobs.storeAll(request)
   }
 
   async commit({ branch, baseCommit, changes, message, signal }: CommitRequest): Promise<string> {
@@ -161,6 +153,10 @@ export class DriveStorage implements GroupStorage {
       this.dropUnusedFiles().catch((error: unknown) => console.warn('Sobras do Drive não apagadas', error))
     }
     return commit
+  }
+
+  publish(request: PublishRequest): Promise<string> {
+    return publishInSteps(this, request)
   }
 
   async openAssetStore(signal?: AbortSignal): Promise<AssetStore> {
@@ -191,7 +187,7 @@ export class DriveStorage implements GroupStorage {
     const keep = async (commit: string | undefined): Promise<void> => {
       if (commit === undefined) return
       kept.add(commit)
-      for (const { fileId } of (await this.loadSnapshot(commit)).blobs.values()) kept.add(fileId!)
+      for (const blob of (await this.loadSnapshot(commit)).blobs.values()) for (const id of fileIdsOf(blob)) kept.add(id)
     }
     for (const head of heads) {
       await keep(head)
@@ -231,14 +227,19 @@ export class DriveStorage implements GroupStorage {
   private async adoptVersion(commit: string, theirs: Set<string>, copies: Map<string, Promise<string>>, signal: AbortSignal): Promise<string> {
     const { author, message, blobs: current } = await this.loadSnapshot(commit, signal)
     const blobs = new Map(current)
-    const leaving = [...blobs].filter(([, { fileId }]) => theirs.has(fileId!))
+    const leaving = [...blobs].filter(([, blob]) => fileIdsOf(blob).some((id) => theirs.has(id)))
     if (leaving.length === 0 && !theirs.has(commit)) return commit
     await runConcurrently(
       leaving,
       async ([path, blob], taskSignal) => {
-        const copying = copies.get(blob.fileId!) ?? copyDriveFile(this.client, blob.fileId!, { name: BLOB_NAME, parents: [this.folderId] }, taskSignal)
-        copies.set(blob.fileId!, copying)
-        blobs.set(path, { ...blob, fileId: await copying })
+        const adopt = (id: string): Promise<string> => {
+          if (!theirs.has(id)) return Promise.resolve(id)
+          const copying = copies.get(id) ?? copyDriveFile(this.client, id, { name: BLOB_NAME, parents: [this.folderId] }, taskSignal)
+          copies.set(id, copying)
+          return copying
+        }
+        const patches = blob.patches && (await Promise.all(blob.patches.map(async (patch) => ({ ...patch, fileId: await adopt(patch.fileId) }))))
+        blobs.set(path, { ...blob, fileId: await adopt(blob.fileId!), patches })
       },
       signal
     )
@@ -334,19 +335,6 @@ export class DriveStorage implements GroupStorage {
         if (!(error instanceof BranchMovedError) || attempt === WRITE_ATTEMPTS) throw error
       }
     }
-  }
-
-  private async readBlob(blob: StoredBlob, signal?: AbortSignal): Promise<Buffer> {
-    const known = this.smallFiles.get(blob.sha)
-    if (known) return known
-    const content = await this.downloadBlob(blob, signal)
-    if (content.length <= MAX_CACHED_FILE_BYTES) this.smallFiles.remember(blob.sha, content)
-    return content
-  }
-
-  private async storeBlob(content: Buffer, signal?: AbortSignal, onRateLimitWait?: (waitMs: number) => void): Promise<StoredBlob> {
-    const fileId = await uploadDriveFile(this.client, { name: BLOB_NAME, parents: [this.folderId] }, content, { signal, onRateLimitWait })
-    return { sha: gitBlobSha(content), size: content.length, fileId }
   }
 
   private async storeSnapshot(parent: string | undefined, changes: FileChange[], message: string, signal?: AbortSignal): Promise<string> {

@@ -91,9 +91,9 @@ async function copyVersion(version: StoredVersion, base: string, stored: Map<str
   for (const blob of held.values()) stored.set(blob.sha, blob)
   const missing = contentsOf(version.blobs, stored)
   countCopied(version, run, missing)
-  const reader = await openBlobReader(source, version, missing.length, signal)
+  const reader = await openBlobReader(source, version, missing.map(([path, blob]) => ({ path, blob })), signal)
   try {
-    const files = missing.map(([path, blob]) => ({ path, sha: blob.sha, size: blob.size, read: () => reader.read(path, blob, signal) }))
+    const files = missing.map(([path, blob]) => ({ path, sha: blob.sha, size: blob.size, read: () => reader.read({ path, blob }, signal) }))
     const uploaded = await target.uploadFiles({ files, baseCommit: base, signal, onRateLimitWait: () => undefined, onStored: ({ size }) => addDone(size) })
     for (const { blob } of uploaded) if (blob) stored.set(blob.sha, blob)
   } finally {
@@ -115,12 +115,12 @@ async function assertCopied(version: StoredVersion, copied: StoredBranch, checke
   const isSameList = copied.blobs.size === version.blobs.size && [...version.blobs].every(([path, { sha }]) => copied.blobs.get(path)?.sha === sha)
   if (!isSameList) throw new Error(COPIED_DIFFERENTLY_MESSAGE)
   const unchecked = contentsOf(copied.blobs, checked)
-  const reader = await openBlobReader(target, copied, unchecked.length, signal)
+  const reader = await openBlobReader(target, copied, unchecked.map(([path, blob]) => ({ path, blob })), signal)
   try {
     await runConcurrently(
       unchecked,
       async ([path, blob], taskSignal) => {
-        if (gitBlobSha(await reader.read(path, blob, taskSignal)) !== blob.sha) throw new Error(COPIED_DIFFERENTLY_MESSAGE)
+        if (gitBlobSha(await reader.read({ path, blob }, taskSignal)) !== blob.sha) throw new Error(COPIED_DIFFERENTLY_MESSAGE)
         checked.add(blob.sha)
         addDone(blob.size)
       },

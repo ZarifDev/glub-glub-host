@@ -1,4 +1,5 @@
 /** The real sync over a Google in memory: worlds passed around, cut uploads and hosts that meet. */
+import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +8,8 @@ import { backUpWorldBranch } from '../group/backup-branches'
 import { updateGroupSettings, writeGroupSettings, readGroupSettings } from '../group/group-settings'
 import { publishPlayerProfile, readPlayerProfile } from '../group/player-profiles'
 import { listCloudBackups } from '../group/world-backups'
-import { WorldChangedError, WorldSync } from '../sync/world-sync'
+import { BranchMovedError } from '../group-storage/group-storage'
+import { WorldSync } from '../sync/world-sync'
 import { DriveAccess } from './drive-access'
 import { resolveDriveGroup } from './drive-groups'
 import { DriveStorage } from './drive-storage'
@@ -151,7 +153,7 @@ describe('a world in Google Drive', () => {
     const results = await Promise.allSettled([ana.close(), bia.close()])
     expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1)
     const loser = results.find((result) => result.status === 'rejected')
-    expect((loser as PromiseRejectedResult).reason).toBeInstanceOf(WorldChangedError)
+    expect((loser as PromiseRejectedResult).reason).toBeInstanceOf(BranchMovedError)
   })
 
   it('refuses an upload from an old world even when the read says nothing changed', async () => {
@@ -233,7 +235,7 @@ describe('settings, players and copies in Google Drive', () => {
   it('trashes what no world uses any more, a day later, and never a copy', async () => {
     const { ana } = await shareFirstWorld()
     await backUpWorldBranch(storageOf(ANA), 5, signal)
-    const named = (content: string) => [...google.files.values()].find((file) => file.content.toString() === content)!
+    const named = (content: string) => [...google.files.values()].find((file) => file.content.toString().includes(content))!
     for (const text of ['mundo 2', 'mundo 3', 'mundo 4']) {
       await ana.write('level.dat', text)
       await ana.close()
@@ -245,6 +247,26 @@ describe('settings, players and copies in Google Drive', () => {
     // In the copy, replaced long ago, the one just before, and the current one.
     expect(['mundo 1', 'mundo 2', 'mundo 3', 'mundo 4'].map((text) => named(text).trashed)).toEqual([false, true, false, false])
     expect(await listCloudBackups(storageOf(BIA), signal)).toHaveLength(1)
+  })
+
+  it('sends and downloads only the chunks that changed, and a newcomer still gets it whole', async () => {
+    const { ana, bia } = await shareFirstWorld()
+    const region = randomBytes(2 * 1024 * 1024)
+    await ana.write('region/r.0.0.mca', region)
+    await ana.close()
+    await bia.sync.pull(signal)
+    const before = new Set(google.files.keys())
+    for (const sector of [3, 200]) {
+      randomBytes(4096).copy(region, sector * 4096)
+      await ana.write('region/r.0.0.mca', region)
+      await ana.close()
+    }
+    const sent = [...google.files].filter(([id]) => !before.has(id)).reduce((sum, [, { content }]) => sum + content.length, 0)
+    expect(sent).toBeLessThan(40_000)
+    await bia.sync.pull(signal)
+    expect(await bia.read('region/r.0.0.mca')).toBe(region.toString('utf8'))
+    const { blobs } = await storageOf(BIA).readSnapshot((await storageOf(BIA).readHead('main', signal))!, signal)
+    expect((await storageOf(BIA).downloadBlob(blobs.get('world/region/r.0.0.mca')!, signal)).equals(region)).toBe(true)
   })
 
   it('drops the oldest copies even when another member made them', async () => {

@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { join, sep } from 'node:path'
 import { isSameDate } from '../storage/copy-changed'
 import { runConcurrently } from '../storage/run-concurrently'
-import { copyFileAtomic, PARTIAL_FILE_SUFFIX, isMissingFileError, pathExists, readOwnJson, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
+import { copyFileAtomic, PARTIAL_FILE_SUFFIX, pathExists, readOwnJson, statIfExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 import { adaptToFolder } from './folder-marks'
 import { backupSettings } from './settings-backups'
 
@@ -27,15 +27,6 @@ async function enteredWorld(gameDir: string): Promise<boolean> {
     return false
   } finally {
     log.destroy()
-  }
-}
-
-async function statIfExists(path: string) {
-  try {
-    return await stat(path)
-  } catch (error) {
-    if (isMissingFileError(error)) return undefined
-    throw error
   }
 }
 

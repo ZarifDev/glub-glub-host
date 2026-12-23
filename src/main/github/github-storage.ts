@@ -1,12 +1,17 @@
 import type { WorldRepo } from '../../shared/contract'
 import {
   assertHead,
+  BranchMovedError,
+  publishInSteps,
   type AssetStore,
+  type BulkFile,
   type CommitRequest,
   type FileChange,
   type FileLocation,
   type FileWrite,
   type GroupStorage,
+  type PatchHistory,
+  type PublishRequest,
   type Snapshot,
   type SnapshotAuthor,
   type SnapshotFiles,
@@ -28,12 +33,15 @@ import {
   readCommitAuthor,
   readCommitTree
 } from './git-data'
+import { readPatchHistory } from './patch-branch'
+import { publishVersion } from './publish-version'
 import { openReleaseStore } from './release-assets'
 import { deleteRepoFile, isWriteConflict, readRepoFile, writeRepoFile } from './repo-file'
 import { downloadSnapshot } from './snapshot-download'
 import { uploadBlobs } from './upload-blobs'
 
 const MODS_RELEASE_TAG = 'mods'
+const GIT_ATTEMPTS = 2
 
 /** One private repository per group. */
 export class GitHubStorage implements GroupStorage {
@@ -119,6 +127,33 @@ export class GitHubStorage implements GroupStorage {
     if (baseCommit === undefined) await createBranch(this.client, branch, commit, signal)
     else await moveBranch(this.client, branch, commit, signal)
     return commit
+  }
+
+  /** Through git itself, which takes only what changed; the API stays as the way around any trouble with it. */
+  async publish(request: PublishRequest): Promise<string> {
+    const counted = new Set<string>()
+    // What was already told as sent is not told again when the way around sends it once more.
+    const onStored = (file: BulkFile): void => {
+      if (counted.has(file.path)) return
+      counted.add(file.path)
+      request.onStored(file)
+    }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await publishVersion(this.client, { ...request, onStored })
+      } catch (error) {
+        request.signal.throwIfAborted()
+        if (error instanceof BranchMovedError) throw error
+        // A dropped connection says nothing against git itself, and the API would take several times longer.
+        if (isAmbiguousFailure(error) && attempt < GIT_ATTEMPTS) continue
+        console.warn('Envio pelo Git falhou, enviando pela API', error)
+        return publishInSteps(this, { ...request, onStored })
+      }
+    }
+  }
+
+  readPatchHistory(signal: AbortSignal): Promise<PatchHistory> {
+    return readPatchHistory(this.client, signal)
   }
 
   openAssetStore(signal?: AbortSignal): Promise<AssetStore> {

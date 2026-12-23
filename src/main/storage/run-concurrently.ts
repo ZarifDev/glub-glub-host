@@ -1,7 +1,7 @@
 const TRANSFER_CONCURRENCY = 6
 
 /** Every worker stops at the first failure instead of finishing its queue. */
-export async function runConcurrently<T>(items: T[], task: (item: T, signal: AbortSignal) => Promise<void>, signal: AbortSignal): Promise<void> {
+export async function runConcurrently<T>(items: T[], task: (item: T, signal: AbortSignal) => Promise<void>, signal: AbortSignal, concurrency = TRANSFER_CONCURRENCY): Promise<void> {
   signal.throwIfAborted()
   const stopAll = new AbortController()
   const forwardAbort = (): void => stopAll.abort(signal.reason)
@@ -16,7 +16,7 @@ export async function runConcurrently<T>(items: T[], task: (item: T, signal: Abo
     stopAll.abort(error)
   }
   try {
-    await Promise.all(Array.from({ length: Math.min(TRANSFER_CONCURRENCY, items.length) }, () => worker().catch(failFast)))
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker().catch(failFast)))
   } finally {
     signal.removeEventListener('abort', forwardAbort)
   }

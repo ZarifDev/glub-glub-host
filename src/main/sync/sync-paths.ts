@@ -17,6 +17,8 @@ const TEMPORARY_FILE_PATTERN = /^level\d+\.dat$|^[\da-f]{8}(-[\da-f]{4}){3}-[\da
 export interface SyncPaths {
   syncState: string
   hashCache: string
+  /** What the regions in sync are made of. */
+  sectorMaps: string
   staging: string
   backups: string
   /** Game folder of a group with mods: its own mods, settings and saves. */
@@ -38,6 +40,7 @@ export function syncPathsFor(serverDir: string): SyncPaths {
   return {
     syncState: join(stateDir, 'sync-state.json'),
     hashCache: join(stateDir, 'hash-cache.json'),
+    sectorMaps: join(stateDir, 'sector-maps.bin'),
     staging: join(stateDir, 'staging'),
     backups: join(stateDir, 'backups'),
     game: join(stateDir, 'game'),

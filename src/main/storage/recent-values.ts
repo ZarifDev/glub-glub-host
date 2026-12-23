@@ -8,6 +8,10 @@ export class RecentValues<T> {
     return this.values.get(key)
   }
 
+  forget(key: string): void {
+    this.values.delete(key)
+  }
+
   remember(key: string, value: T): void {
     this.values.delete(key)
     this.values.set(key, value)

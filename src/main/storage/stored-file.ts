@@ -1,10 +1,19 @@
-import { chmod, access, cp, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, access, cp, mkdir, open, readFile, rename, rm, writeFile, stat } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 
 export const PARTIAL_FILE_SUFFIX = '.partial'
 
 export const isMissingFileError = (error: unknown): boolean =>
   (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
+
+export async function statIfExists(path: string) {
+  try {
+    return await stat(path)
+  } catch (error) {
+    if (isMissingFileError(error)) return undefined
+    throw error
+  }
+}
 
 export async function pathExists(path: string): Promise<boolean> {
   try {

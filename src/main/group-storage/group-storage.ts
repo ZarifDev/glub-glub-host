@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import type { SectorMap } from '../git-pack/sector-delta'
 
 const BRANCH_MOVED_MESSAGE = 'O mundo mudou na nuvem'
 // A read may answer with the previous head for a moment after a write.
@@ -11,6 +12,17 @@ export interface StoredBlob {
   size: number
   /** Where the storage keeps the bytes, when the sha alone does not find them. */
   fileId?: string
+  /** The piece of that file they are, for small files kept together. */
+  part?: { offset: number; length: number }
+  /** What to apply over it to get this version, oldest first. */
+  patches?: StoredPatch[]
+}
+
+export interface StoredPatch {
+  /** The version it starts from. */
+  from: string
+  fileId: string
+  size: number
 }
 
 /** What a branch holds at one moment; never changes once created. */
@@ -51,6 +63,8 @@ export interface BulkFile {
   size: number
   sha: string
   read(): Promise<Buffer>
+  /** The version of it the storage has, when what it is made of is known. */
+  base?: { blob: StoredBlob; sectors: SectorMap }
 }
 
 export interface UploadFilesRequest {
@@ -69,6 +83,31 @@ export interface CommitRequest {
   message: string
   signal: AbortSignal
 }
+
+/** A new version of a branch, given by what differs from the one it goes on top of. */
+export interface PublishRequest {
+  branch: string
+  /** Published only if the branch still points at it. */
+  baseCommit: string | undefined
+  base: Map<string, StoredBlob>
+  files: BulkFile[]
+  removed: string[]
+  message: string
+  authorName: string
+  signal: AbortSignal
+  onRateLimitWait(waitMs: number): void
+  onStored(file: BulkFile): void
+}
+
+/** What turns the version `from` of a file into the next one. */
+export interface PatchStep {
+  from: string
+  size: number
+  read(signal: AbortSignal): Promise<Buffer>
+}
+
+/** The steps that lead to a file, the last one first. */
+export type PatchHistory = (blob: StoredBlob) => Iterable<PatchStep>
 
 export interface SnapshotFiles {
   /** The file's bytes, only when they are exactly the blob asked for; undefined otherwise. */
@@ -110,6 +149,11 @@ export interface GroupStorage {
   /** All the changes at once, or none; throws BranchMovedError when the branch left `baseCommit`. */
   commit(request: CommitRequest): Promise<string>
 
+  /** The files and the commit at once; throws BranchMovedError when the branch left `baseCommit`. */
+  publish(request: PublishRequest): Promise<string>
+  /** For the storages that keep what changed between versions. */
+  readPatchHistory?(signal: AbortSignal): Promise<PatchHistory>
+
   openAssetStore(signal?: AbortSignal): Promise<AssetStore>
 }
 
@@ -117,6 +161,13 @@ export class BranchMovedError extends Error {
   constructor() {
     super(BRANCH_MOVED_MESSAGE)
   }
+}
+
+/** For a storage without a faster way: the files first, then the commit that names them. */
+export async function publishInSteps(storage: GroupStorage, { branch, baseCommit, files, removed, message, signal, onRateLimitWait, onStored }: PublishRequest): Promise<string> {
+  const uploaded = files.length > 0 ? await storage.uploadFiles({ files, baseCommit, signal, onRateLimitWait, onStored }) : []
+  const changes = [...removed.map((path): FileChange => ({ path, blob: null })), ...uploaded]
+  return storage.commit({ branch, baseCommit, changes, message, signal })
 }
 
 export async function assertHead(storage: Pick<GroupStorage, 'readHead'>, branch: string, commit: string | undefined, signal: AbortSignal): Promise<void> {

@@ -19,6 +19,8 @@ function fakeGitHub() {
   const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status })
 
   return async (url: string, init: RequestInit): Promise<Response> => {
+    // Without git's own protocol, everything goes through the API.
+    if (url.startsWith('https://github.com')) return json({ message: 'Not Found' }, 404)
     const path = url.split('/repos/amigos/mundo')[1]
     const body = init.body ? JSON.parse(String(init.body)) : undefined
     const id = path.split('/').pop()!.split('?')[0]
@@ -37,7 +39,8 @@ function fakeGitHub() {
       return json({ sha: `tree-${sequence}` })
     }
     if (path.startsWith('/git/trees/')) {
-      const treeSha = commits.get(id)!
+      const treeSha = commits.get(id)
+      if (!treeSha) return json({ message: 'Not Found' }, 404)
       const tree = [...trees.get(treeSha)!].map(([file, sha]) => ({ path: file, type: 'blob', sha, size: blobs.get(sha)!.length }))
       return json({ sha: treeSha, truncated: false, tree })
     }

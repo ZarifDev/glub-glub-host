@@ -1,8 +1,11 @@
-import { cp, lstat, mkdir, readdir, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { copyFile, cp, lstat, mkdir, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { MIN_AGE_MS, WORK_MARKER } from '../storage/work-folder'
-import { basename, join, sep } from 'node:path'
+import { basename, join, relative, sep } from 'node:path'
+import { isSameDate } from '../storage/copy-changed'
+import { linkOrCopy } from '../storage/link-or-copy'
+import { runConcurrently } from '../storage/run-concurrently'
 import { WORLD_FOLDER } from '../group/repo-layout'
-import { isMissingFileError, PARTIAL_FILE_SUFFIX, pathExists } from '../storage/stored-file'
+import { isMissingFileError, PARTIAL_FILE_SUFFIX, pathExists, statIfExists } from '../storage/stored-file'
 import { LEVEL_FILE, SESSION_LOCK_FILE } from '../world/world-files'
 import { backupDate, backupName, backupsToPrune } from './backup-retention'
 
@@ -13,6 +16,27 @@ export const copyWorld = async (source: string, target: string, signal?: AbortSi
     signal?.throwIfAborted()
     return basename(path) !== SESSION_LOCK_FILE
   } })
+
+/** The previous backup already holds most of the world: those files get a second name there instead of a second copy. */
+async function reuseOrCopy(source: string, target: string, previous: string): Promise<void> {
+  const [wanted, kept] = await Promise.all([stat(source), statIfExists(previous)])
+  if (kept?.size === wanted.size && isSameDate(kept, wanted)) return linkOrCopy(previous, target)
+  await copyFile(source, target)
+}
+
+async function copyWorldOver(source: string, target: string, previous: string, signal: AbortSignal): Promise<void> {
+  const entries = await readdir(source, { recursive: true, withFileTypes: true })
+  await mkdir(target)
+  for (const entry of entries) if (entry.isDirectory()) await mkdir(join(target, relative(source, join(entry.parentPath, entry.name))), { recursive: true })
+  await runConcurrently(
+    entries.filter((entry) => entry.isFile() && entry.name !== SESSION_LOCK_FILE),
+    async (entry) => {
+      const file = relative(source, join(entry.parentPath, entry.name))
+      await reuseOrCopy(join(source, file), join(target, file), join(previous, file))
+    },
+    signal
+  )
+}
 
 async function hasLevel(world: string): Promise<boolean> {
   try {
@@ -42,6 +66,12 @@ async function discardInterruptedBackup(path: string, now: number): Promise<void
   if (!folder.isDirectory() || now - Math.max(folder.birthtimeMs, folder.mtimeMs) < MIN_AGE_MS) return
   if (await pathExists(join(path, WORLD_FOLDER, SESSION_LOCK_FILE))) return
   await rm(path, { recursive: true })
+}
+
+async function findLatestBackup(dir: string, before: string): Promise<string | undefined> {
+  const names = (await readdir(dir)).filter((name) => name < before && backupDate(name)).sort().reverse()
+  for (const name of names) if (await isBackupFolder(join(dir, name))) return join(dir, name)
+  return undefined
 }
 
 async function pruneBackups(dir: string, now: Date, limit: number): Promise<void> {
@@ -84,7 +114,9 @@ export async function backupWorld(worldDir: string, backupsDir: string, now: Dat
   const marker = join(partial, WORK_MARKER)
   try {
     await writeFile(marker, '', { flag: 'wx' })
-    await copyWorld(source, join(partial, WORLD_FOLDER), signal)
+    const latest = await findLatestBackup(dir, current)
+    if (latest) await copyWorldOver(source, join(partial, WORLD_FOLDER), join(latest, WORLD_FOLDER), signal ?? new AbortController().signal)
+    else await copyWorld(source, join(partial, WORLD_FOLDER), signal)
     await rm(marker)
     if (!(await isBackupFolder(partial))) throw new Error('Cópia do mundo incompleta')
     await rename(partial, target)

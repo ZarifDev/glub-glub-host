@@ -49,6 +49,8 @@ export class FakeGitHub {
     init.signal?.throwIfAborted()
     const fault = this.findFault({ user, method, path: url.pathname })
     if (fault) throw new TypeError(fault)
+    // Without git's own protocol, everything goes through the API.
+    if (url.hostname === 'github.com') return this.json({ message: 'Not Found' }, 404)
     if (url.pathname === '/graphql') return this.json({ errors: [{ message: 'sem lote' }] })
     if (url.pathname === '/user/repos') return this.createRepo(user, JSON.parse(String(init.body)).name)
     const [, name, path] = /^\/repos\/([^/]+\/[^/]+)(.*)$/.exec(decodeURIComponent(url.pathname))!
@@ -140,7 +142,8 @@ export class FakeGitHub {
       return this.json({ sha: `tree-${this.sequence}` })
     }
     if (path.startsWith('/git/trees/')) {
-      const sha = this.commits.get(id)!
+      const sha = this.commits.get(id)
+      if (!sha) return this.json({ message: 'Not Found' }, 404)
       const tree = [...this.trees.get(sha)!].map(([file, blob]) => ({ path: file, type: 'blob', sha: blob, size: this.blobs.get(blob)!.length }))
       return this.json({ sha, truncated: false, tree })
     }

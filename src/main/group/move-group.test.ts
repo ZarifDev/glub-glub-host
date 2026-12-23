@@ -276,7 +276,9 @@ it('does not leave for a place that holds something different', async () => {
     const url = new URL(address instanceof Request ? address.url : address)
     if (url.hostname.endsWith('github.com')) return github.fetch(address, init)
     const response = await fetch(address, init)
-    const isWorldFile = url.searchParams.get('alt') === 'media' && (await response.clone().text()) === 'casa'
+    const text = await response.clone().text()
+    // Small files travel together, so the region is somewhere inside one.
+    const isWorldFile = url.searchParams.get('alt') === 'media' && text.includes('casa') && text !== String(MOD)
     return isWorldFile ? new Response('cama') : response
   })
   await expect(ana.service.moveGroup(group, 'google-drive')).rejects.toThrow('estragado')

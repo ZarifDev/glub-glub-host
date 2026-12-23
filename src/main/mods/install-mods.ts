@@ -1,9 +1,10 @@
-import { cp, link, lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ModDownload, ModFile, ModPack, StoredRepo } from '../../shared/contract'
 import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
 import { downloadVerified, hashFile, type ProgressListener } from '../setup/download-file'
 import { isSafeVersion } from '../setup/version-manifest'
+import { linkOrCopy } from '../storage/link-or-copy'
 import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { copyChangedFiles } from '../storage/copy-changed'
@@ -156,18 +157,6 @@ export async function installMods(
   if (dropped.length + missing.length > 0) await writeFile(join(gameDir, MODS_CHANGED_FILE), '')
   // A first install has no open game to reopen.
   return hadMods && dropped.length + missing.length > 0
-}
-
-const LINK_UNSUPPORTED_CODES = new Set(['EPERM', 'EXDEV', 'ENOTSUP', 'EMLINK'])
-
-/** One file under two names, so the server's mods take no space. A disk that cannot link gets a copy. */
-async function linkOrCopy(source: string, target: string): Promise<void> {
-  try {
-    await link(source, target)
-  } catch (error) {
-    if (!LINK_UNSUPPORTED_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error
-    await cp(source, target)
-  }
 }
 
 /** The server gets the same mods and settings, minus the mods that only change a player's screen. */
