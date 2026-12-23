@@ -13,7 +13,7 @@ import { chunkDistances, MINECRAFT_PORT } from '../minecraft/server-files'
 import type { ServerFailure, ServerLogEvent } from '../minecraft/server-log'
 import type { LanAgent, LanGame, StartLanAgent } from './lan-agent'
 import { GameLogTail } from './lan-log'
-import { bringWorldHome, bringWorldTo, BUSY_FOLDER_CODES, findLastPlayedGame, levelNameOf } from './lan-world-place'
+import { bringWorldHome, bringWorldTo, BUSY_FOLDER_CODES, findLastPlayedGame, levelNameOf, placeNameOf } from './lan-world-place'
 
 const POLL_MS = 1_000
 const EVENT_OF_WORD: Partial<Record<string, 'ready' | 'lan-failed' | 'game-window'>> = {
@@ -41,7 +41,7 @@ export interface LanLaunch {
   options?: ServerOptions
   startAgent: StartLanAgent
   signal?: AbortSignal
-  onWorldListed?(levelName: string): void
+  onWorldListed?(): void
   /** The games running now that may open the world. */
   findOpenGames?(reachedDirs?: string[]): Promise<string[]>
 }
@@ -92,7 +92,6 @@ export class LanWorld implements HostedServer {
 
   private constructor(
     private readonly worldDir: string,
-    readonly levelName: string,
     private readonly onWorldListed: LanLaunch['onWorldListed'],
     private readonly gameDirs: string[],
     onEvent: EventListener,
@@ -110,7 +109,7 @@ export class LanWorld implements HostedServer {
     const levelName = await levelNameOf(worldDir)
     if (!levelName) throw new Error(MISSING_WORLD_MESSAGE)
     const config = ['config', levelName, isOnlineMode, options?.difficulty ?? '', options?.isPvpAllowed ?? '', MINECRAFT_PORT].join('\t')
-    const world = new LanWorld(worldDir, levelName, launch.onWorldListed, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
+    const world = new LanWorld(worldDir, launch.onWorldListed, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
     try {
       world.agent = await launch.startAgent(config, (line, game) => world.hear(line, game))
       const installing = world.install()
@@ -264,14 +263,23 @@ export class LanWorld implements HostedServer {
     const arrived = candidates.filter((dir) => !this.agentGames.has(dir.toLowerCase()))
     const isHolderThere = candidates.some((dir) => dir.toLowerCase() === this.holder?.toLowerCase())
     const target = (await findLastPlayedGame(arrived)) ?? (isHolderThere ? this.holder : await findLastPlayedGame(candidates))
-    if (target && target !== this.holder) {
+    const isMoving = target !== this.holder
+    if (target && isMoving) {
+      this.offerWorld('')
       if (!(await bringWorldTo(this.worldDir, target))) return
       this.holder = target
-      this.onWorldListed?.(this.levelName)
+      this.onWorldListed?.()
       console.log('Mundo em LAN na lista de', target)
     }
+    // Told again to a game that came back.
+    if (target && (isMoving || arrived.length > 0)) this.offerWorld(await placeNameOf(this.worldDir))
     // Only after the move, so one that failed is tried again.
     this.agentGames = new Set(candidates.map((dir) => dir.toLowerCase()))
+  }
+
+  /** The folder the game opens from its multiplayer list; none takes the world out of it. */
+  private offerWorld(folder: string): void {
+    if (this.holder) this.agent?.send(`offer\t${folder}`, this.holder)
   }
 
   /** One move at a time. */

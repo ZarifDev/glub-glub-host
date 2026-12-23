@@ -4,6 +4,7 @@ import java.io.PrintStream;
 import java.lang.instrument.Instrumentation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.BindException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -20,11 +21,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 /**
- * Loaded by the app into the player's running game, with no mod: opens the group's world to LAN and obeys the
+ * Loaded by the app, through LanAgentLoader, into the player's running game, with no mod: opens the group's world to LAN and obeys the
  * app over a loopback socket. The m_ and f_ names are Forge 1.20.1's, the only game it knows so far.
  *
  * <p>args: "port;token;gameDir", the folder empty when the app does not know it. From the app: "config levelName isOnlineMode difficulty isPvpAllowed port", tab
- * separated, then commands as typed into a server. To the app: the token, "game" with the
+ * separated, "offer folder" with the world's folder, empty when it is no longer this game's, then commands as typed
+ * into a server. To the app: the token, "game" with the
  * folders this one may be, then "open" or "failed reason".
  */
 public class GlubLanAgent {
@@ -33,6 +35,8 @@ public class GlubLanAgent {
   private static final int SETTLED_LOOK_MILLISECONDS = 250;
   // A game whose classes are not the ones known is looked at rarely: searching them all costs.
   private static final int UNKNOWN_GAME_LOOK_MILLISECONDS = 5_000;
+  private static final int MENU_LOOK_MILLISECONDS = 1_000;
+  private static final String TITLE_SCREEN = "net.minecraft.client.gui.screens.TitleScreen";
   private static final int SERVER_THREAD_SECONDS = 60;
   private static final String WRONG_IDENTITY = "Glub Glub: a LAN falhou, use Abrir servidor";
   private static final String WRONG_WORLD = "Glub Glub: essa é uma cópia, abra o mundo do grupo";
@@ -51,6 +55,10 @@ public class GlubLanAgent {
   private final ConcurrentLinkedQueue<String[]> commands = new ConcurrentLinkedQueue<>();
   private volatile boolean isClosed;
   private volatile String[] config;
+  /** The folder, in this game's saves, of the group's world. */
+  private volatile String lentFolder = "";
+  private volatile String offeredFolder;
+  private long lastMenuLook;
   private Class<?> minecraftClass;
   private volatile Object server;
   private volatile LanSimulation simulation;
@@ -77,6 +85,7 @@ public class GlubLanAgent {
     session.out.println(parts[1]);
     // Launchers start the game in its own folder.
     session.out.println("game\t" + System.getProperty("user.dir") + "\t" + (parts.length > 2 ? parts[2] : ""));
+    LanHide.rememberLauncher();
     start("glub-glub-lan-reader", session::read);
     start("glub-glub-lan", session::work);
   }
@@ -96,6 +105,7 @@ public class GlubLanAgent {
     try (BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
       for (String line = in.readLine(); line != null; line = in.readLine()) {
         if (line.startsWith("config\t")) config = line.split("\t", -1);
+        else if (line.startsWith("offer\t")) lentFolder = line.split("\t", -1)[1];
         else commands.add(line.split(" ", 3));
       }
     } catch (Exception closed) {
@@ -106,6 +116,8 @@ public class GlubLanAgent {
 
   private void work() {
     boolean hasFailed = false;
+    // An earlier session of the app may have left it open.
+    closeDoor();
     while (!isClosed) {
       try {
         try {
@@ -130,6 +142,7 @@ public class GlubLanAgent {
     if (current == socket) {
       // Nobody would be left to close a held world, nor to send what is played there.
       LanStay.quit();
+      closeDoor();
     }
   }
 
@@ -143,7 +156,10 @@ public class GlubLanAgent {
     // Nothing of the game is touched before a world is opening: looking into its classes while it is still
     // starting loads them ahead of the mods that change them, which breaks.
     boolean isWorldRunning = !isUnknownGame && (server != null || hasServerThread());
-    if (!isWorldRunning && server == null) return;
+    if (!isWorldRunning && server == null) {
+      if (!isUnknownGame) attempt(this::offerWorld);
+      return;
+    }
     Object minecraft = call(minecraftClass, "m_91087_");
     Object running = isWorldRunning ? call(minecraft, "m_91092_") : null;
     if (running == null) running = LanStay.heldServer();
@@ -284,11 +300,47 @@ public class GlubLanAgent {
     return false;
   }
 
+  /** Shows the world in the multiplayer list, once the game got to its menus. */
+  private void offerWorld() throws Exception {
+    String folder = lentFolder;
+    if (folder.equals(offeredFolder) || System.currentTimeMillis() - lastMenuLook < MENU_LOOK_MILLISECONDS) return;
+    lastMenuLook = System.currentTimeMillis();
+    if (folder.isEmpty()) {
+      closeDoor();
+      return;
+    }
+    // Before that its classes are not to be touched.
+    if (findClass(TITLE_SCREEN) == null) return;
+    // First, so trouble here is told once: it only leaves the world out of that list.
+    offeredFolder = folder;
+    Object minecraft = call(minecraftClass, "m_91087_");
+    if (minecraft == null || field(minecraft, "f_91081_") != null || field(minecraft, "f_91080_") == null) {
+      offeredFolder = "";
+      return;
+    }
+    // Not waited for: a world may start opening meanwhile, and it cannot open without the nick.
+    ((Executor) minecraft).execute(() -> attempt(() -> {
+      if (server != null || isClosed || !folder.equals(lentFolder)) return;
+      try {
+        LanDoor.offer(minecraft, folder, config[1], Integer.parseInt(config[5]));
+      } catch (BindException taken) {
+        // Whoever has it, such as the game that had the world before, may be leaving.
+        offeredFolder = "";
+      }
+    }));
+  }
+
+  private void closeDoor() {
+    offeredFolder = "";
+    attempt(LanDoor::close);
+  }
+
   /** A world was opened or closed. The host plays as their nick, set before the game asks who is joining. */
   private void enter(Object next) throws Exception {
     boolean isNextGroup = next != null && config[1].equals(call(call(next, "m_129910_"), "m_5462_"));
     releaseView();
     LanStay.unwatch();
+    closeDoor();
     simulation = null;
     combat = null;
     terrain = null;

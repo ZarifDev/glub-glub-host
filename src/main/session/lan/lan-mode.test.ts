@@ -32,10 +32,10 @@ vi.mock('../../mods/running-games', () => ({ listOpenGames: async () => [{ pid: 
 
 /** Stands for the agent: what the app sends is kept, and the test speaks for the game. */
 const fakeAgent = (connected: () => string[] = () => []) => {
-  const agent = { sent: [] as string[], say: (_line: string, _game?: LanGame) => {} }
+  const agent = { sent: [] as string[], offers: [] as string[], say: (_line: string, _game?: LanGame) => {} }
   const start: StartLanAgent = async (_config, onLine) => {
     agent.say = onLine
-    return { send: (line) => agent.sent.push(line), attachOpenGames: async () => {}, connectedGames: () => new Set(connected().map(folderKey)), close: () => {} }
+    return { send: (line, folder) => (line.startsWith('offer\t') ? agent.offers.push(`${folder} ${line.split('\t')[1]}`) : agent.sent.push(line)), attachOpenGames: async () => {}, connectedGames: () => new Set(connected().map(folderKey)), close: () => {} }
   }
   return { agent, start }
 }
@@ -360,7 +360,8 @@ describe('LanWorld', () => {
       return running
     }
     const onWorldListed = vi.fn()
-    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, startAgent: fakeAgent(() => connected).start, findOpenGames, onWorldListed }, () => {})
+    const { agent, start } = fakeAgent(() => connected)
+    const world = await LanWorld.prepare({ worldDir, gameDirs: [first], isOnlineMode: true, startAgent: start, findOpenGames, onWorldListed }, () => {})
     expect(world.isListed).toBe(false)
     expect(onWorldListed).not.toHaveBeenCalled()
     // Without the agent in a game, opening the world would give the host another character.
@@ -373,7 +374,9 @@ describe('LanWorld', () => {
     expect(await readdir(join(first, 'saves'))).toEqual([])
     // A launcher may not tell the game's folder: the app hears it from the agent.
     expect(reached).toContain(folderKey(later))
-    expect(onWorldListed).toHaveBeenCalledWith('Amigos')
+    expect(onWorldListed).toHaveBeenCalledTimes(2)
+    // The first game stops showing it before the other one does.
+    await expect.poll(() => agent.offers).toEqual([`${first} Amigos`, `${first} `, `${later} Amigos`])
     expect(world.isListed).toBe(true)
     await world.stop()
     expect(await readdir(join(later, 'saves'))).toEqual([])

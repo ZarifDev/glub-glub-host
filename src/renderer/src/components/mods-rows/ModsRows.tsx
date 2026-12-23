@@ -74,14 +74,14 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
                 key={mod.path}
                 name={mod.name}
                 detail={
-                  <span className={mod.error ? 'tone-danger' : 'tone-warning'} title={mod.error ?? 'Vai quando o servidor fechar'}>
+                  <span className={mod.error ? 'tone-danger' : 'tone-warning'} title={mod.error}>
                     {mod.error ?? 'Pendente'}
                   </span>
                 }
                 icon={faPuzzlePiece}
                 tone="muted"
                 confirmLabel="Tirar"
-                warning="O mod deixa a fila e não vai para o servidor."
+                warning="O mod sai da fila."
                 isDisabled={false}
                 onRemove={() => void group.removePending(mod.path)}
               />

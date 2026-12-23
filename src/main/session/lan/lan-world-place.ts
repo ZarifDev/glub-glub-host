@@ -146,6 +146,9 @@ export async function bringWorldTo(worldDir: string, gameDir: string): Promise<b
   }
 }
 
+/** What the folder of a world is called where it is now. */
+export const placeNameOf = async (worldDir: string): Promise<string> => basename((await readJsonIfExists<string>(worldDir + AWAY_NOTE_SUFFIX)) ?? worldDir)
+
 /** Takes out the shortcuts to the world that an older version left in the games. */
 export async function removeWorldLinks(worldDir: string, gameDirs: string[]): Promise<void> {
   // A game playing it saves through its shortcut.

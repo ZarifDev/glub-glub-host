@@ -7,7 +7,8 @@ import net.minecraftforge.eventbus.EventBus;
 public class LanStayTest {
   private static final String SCREENS = "net.minecraft.client.gui.screens.";
   private static final String SINGLEPLAYER = SCREENS + "worldselection.SelectWorldScreen";
-  private static final String CONNECTING = SCREENS + "ConnectScreen";
+  private static final String LOADING = SCREENS + "LevelLoadingScreen";
+  private static final String MULTIPLAYER = SCREENS + "multiplayer.JoinMultiplayerScreen";
   private static final String FAILED = SCREENS + "DisconnectedScreen";
   private static final String TITLE = SCREENS + "TitleScreen";
 
@@ -279,7 +280,8 @@ public class LanStayTest {
   private static void neverSharesTheGameWithAnotherWorld() throws Exception {
     Server server = new Server();
     play(server).leave();
-    assert !LanStay.opens(CONNECTING);
+    assert !LanStay.opens(MULTIPLAYER) && server.isRunning : "Only a list of servers";
+    assert !LanStay.opens(LOADING);
     assert !server.isRunning : "Another world would renumber the blocks of this one";
   }
 

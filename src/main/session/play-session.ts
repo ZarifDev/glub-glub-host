@@ -55,8 +55,8 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const OPENING_PHASES: SessionPhase[] = ['checking', 'downloading', 'starting']
 const STOP_REQUESTED = new Error('Parado')
 
+const enterWorldMessage = (repo: WorldRepo): string => `Abra Multijogador › ${repo.name}`
 const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do servidor'
-const openWorldMessage = (levelName: string): string => `Abra Um jogador › ${levelName}`
 // The only game the LAN agent knows the insides of.
 const LAN_MINECRAFT_VERSION = '1.20.1'
 const LAN_UNSUPPORTED_MESSAGE = 'A LAN só abre em Forge 1.20.1'
@@ -400,8 +400,8 @@ export class PlaySession {
         findOpenGames: this.deps.findOpenGames,
         startAgent: this.deps.startLanAgent,
         signal,
-        onWorldListed: (levelName) => {
-          if (this.phase === 'starting') this.publish('starting', { message: openWorldMessage(levelName), isWaitingForPlayer: true })
+        onWorldListed: () => {
+          if (this.phase === 'starting') this.publish('starting', { message: enterWorldMessage(this.deps.repo), isWaitingForPlayer: true })
         },
         isOnlineMode,
         options: settings.serverOptions
@@ -411,7 +411,7 @@ export class PlaySession {
     if (signal.aborted) await server.stop()
     signal.throwIfAborted()
     this.runHosted({ server, wasWorldOwed: await this.worldSync.markServerStarted() })
-    this.publish('starting', { message: server.isListed ? openWorldMessage(server.levelName) : WAITING_GAME_MESSAGE, isWaitingForPlayer: true })
+    this.publish('starting', { message: server.isListed ? enterWorldMessage(this.deps.repo) : WAITING_GAME_MESSAGE, isWaitingForPlayer: true })
   }
 
   /** Same rules as the background sync, then singleplayer's player moves to playerdata so the server loads it. */

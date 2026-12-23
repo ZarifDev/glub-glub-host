@@ -23,6 +23,13 @@ describe('server list entry', () => {
     expect(written).toEqual(['turma 127.0.0.1:25570', 'turma 26.1.2.3'])
   })
 
+  it('lists the LAN world before anyone opens it, and only until the wait ends', async () => {
+    const { written, list } = setUp()
+    await list(group, { ...IDLE_SESSION_STATUS, phase: 'starting', isWaitingForPlayer: true })
+    await list(group, IDLE_SESSION_STATUS)
+    expect(written).toEqual(['turma localhost'])
+  })
+
   it('writes no fallback into the list of whoever hosted', async () => {
     const { written, list } = setUp()
     await list(group, { ...IDLE_SESSION_STATUS, phase: 'hosting', host })

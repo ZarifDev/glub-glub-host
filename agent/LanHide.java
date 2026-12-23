@@ -12,6 +12,7 @@ final class LanHide {
   /** Nobody is watching: enough for the game's own tasks, and next to nothing for the processor. */
   private static final long HIDDEN_FRAME_MILLISECONDS = 100;
   private static final String SAVING = "Saindo do mundo";
+  private static final int KEPT_ON_TOP = 0x00020007;
 
   private enum Window { SHOWN, LEAVING_FULLSCREEN, HIDDEN }
 
@@ -23,11 +24,26 @@ final class LanHide {
   private static long handle;
   private static boolean isCloseAsked;
   private static boolean isLettingGo;
+  private static ClassLoader loader;
+  private static volatile String launcher;
+  private static LauncherWatch launcherWatch;
 
   private LanHide() {}
 
+  /** As early as possible: some launchers close once the game is open. */
+  static void rememberLauncher() {
+    try {
+      if (launcher == null) launcher = WindowsDesktop.launcher();
+    } catch (ClassNotFoundException olderJava) {
+      // The app still brings the game back.
+    } catch (Exception error) {
+      error.printStackTrace();
+    }
+  }
+
   static void prepare(Object minecraft) throws Exception {
-    glfw = Class.forName("org.lwjgl.glfw.GLFW", false, minecraft.getClass().getClassLoader());
+    loader = minecraft.getClass().getClassLoader();
+    glfw = Class.forName("org.lwjgl.glfw.GLFW", false, loader);
     handle = (Long) GlubLanAgent.call(GlubLanAgent.field(minecraft, "f_90990_"), "m_85439_");
     isLettingGo = false;
   }
@@ -73,12 +89,13 @@ final class LanHide {
 
   static void beforeFrame(Object minecraft) throws Exception {
     if (window == Window.SHOWN) return;
-    if (wantsShow) {
+    boolean isWorldHeld = LanStay.heldServer() != null;
+    if (wantsShow || isWorldHeld && isWantedFromLauncher()) {
       bringBack(minecraft);
       LanStay.askReturn();
       return;
     }
-    if (LanStay.heldServer() == null) {
+    if (!isWorldHeld) {
       // The world is over: the game goes the way it was first asked to.
       letGo(minecraft);
       return;
@@ -111,6 +128,27 @@ final class LanHide {
   private static void hide() throws Exception {
     window = Window.HIDDEN;
     onWindow("glfwHideWindow");
+    launcherWatch = watchLauncher();
+  }
+
+  private static LauncherWatch watchLauncher() {
+    if (launcher == null) return null;
+    try {
+      return new LauncherWatch(new WindowsDesktop(loader), launcher);
+    } catch (Exception | LinkageError error) {
+      error.printStackTrace();
+      return null;
+    }
+  }
+
+  private static boolean isWantedFromLauncher() {
+    try {
+      return launcherWatch != null && launcherWatch.isGameWanted(System.currentTimeMillis());
+    } catch (Exception | LinkageError error) {
+      launcherWatch = null;
+      error.printStackTrace();
+      return false;
+    }
   }
 
   private static void rest(Object minecraft) throws Exception {
@@ -121,12 +159,20 @@ final class LanHide {
 
   private static void bringBack(Object minecraft) throws Exception {
     wantsShow = false;
+    launcherWatch = null;
     window = Window.SHOWN;
     GlubLanAgent.setField(minecraft, "f_91079_", false);
     if (wasFullscreen) toggleFullscreen(minecraft);
     onWindow("glfwShowWindow");
+    // Windows may refuse the focus to a program that is not in use, and the game would open behind the launcher.
+    keepOnTop(true);
+    keepOnTop(false);
     onWindow("glfwFocusWindow");
     app.accept("shown");
+  }
+
+  private static void keepOnTop(boolean isKept) throws Exception {
+    glfw.getMethod("glfwSetWindowAttrib", long.class, int.class, int.class).invoke(null, handle, KEPT_ON_TOP, isKept ? 1 : 0);
   }
 
   private static void setCloseAsked(boolean isAsked) throws Exception {

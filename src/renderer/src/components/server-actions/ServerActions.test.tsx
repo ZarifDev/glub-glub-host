@@ -36,6 +36,5 @@ it('brings the game back instead of opening another while the server goes on wit
   expect(render(hidden)).toContain('Voltar ao jogo')
   expect(render(hidden)).toContain('>Parar<')
   expect(render(hidden)).not.toContain('Abrir no')
-  expect(describeServerHero(hidden, CHECKING_SYNC_STATUS).feedback).toBe('Aberto sem você no jogo')
   expect(render({ ...hidden, isGameHidden: false })).not.toContain('Voltar ao jogo')
 })

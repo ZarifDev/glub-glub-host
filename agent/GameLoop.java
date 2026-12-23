@@ -23,7 +23,7 @@ final class GameLoop {
   /** On the game's thread. Once is enough for as long as the game runs. */
   static void listen(Object minecraft, Listener listener) throws Exception {
     Object recorder = GlubLanAgent.field(minecraft, "f_167846_");
-    if (Proxy.isProxyClass(recorder.getClass())) return;
+    if (isOurs(recorder)) return;
     Class<?> type = GlubLanAgent.find(minecraft.getClass(), "f_167846_").getType();
     GlubLanAgent.open(type);
     GlubLanAgent.setField(minecraft, "f_167846_", Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> {
@@ -35,6 +35,11 @@ final class GameLoop {
         throw error.getCause();
       }
     }));
+  }
+
+  /** One left by another version of the agent only tells that one. */
+  private static boolean isOurs(Object recorder) {
+    return Proxy.isProxyClass(recorder.getClass()) && Proxy.getInvocationHandler(recorder).getClass().getClassLoader() == GameLoop.class.getClassLoader();
   }
 
   private static void tell(Listener listener, String moment) {

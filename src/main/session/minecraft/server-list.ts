@@ -47,8 +47,9 @@ export const findGoneGroups = <Listed extends { name: string }>(known: Listed[],
   known.filter((group) => !current.some(({ name }) => name === group.name))
 
 /** Where the group's server answers right now, if anywhere. */
-export function serverAddressOf({ phase, host, hostAddress }: SessionStatus): string | undefined {
-  if (phase === 'hosting') return OWN_SERVER_ADDRESS
+export function serverAddressOf({ phase, host, hostAddress, isWaitingForPlayer }: SessionStatus): string | undefined {
+  // The game that has the world answers there even before opening it.
+  if (phase === 'hosting' || isWaitingForPlayer) return OWN_SERVER_ADDRESS
   if (phase !== 'remote-host' || !host || isUploadLock(host)) return undefined
   return hostAddress ?? host.radminIp
 }

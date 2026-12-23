@@ -18,10 +18,10 @@ import java.util.function.Consumer;
  */
 final class LanStay {
   private static final String SCREENS = "net.minecraft.client.gui.screens.";
-  /** Where a player goes to enter a world: it takes them back to theirs. */
-  private static final Set<String> WORLD_MENUS = screens("worldselection.SelectWorldScreen", "worldselection.CreateWorldScreen", "multiplayer.JoinMultiplayerScreen");
+  /** Where a player goes to open a world: it takes them back to theirs. */
+  private static final Set<String> WORLD_MENUS = screens("worldselection.SelectWorldScreen", "worldselection.CreateWorldScreen");
   /** Already on the way into another one, with no menu before it: the held world has to end first. */
-  private static final Set<String> OTHER_WORLDS = screens("ConnectScreen", "GenericDirtMessageScreen", "LevelLoadingScreen");
+  private static final Set<String> OTHER_WORLDS = screens("GenericDirtMessageScreen", "LevelLoadingScreen");
   private static final String FAILED_CONNECTION = SCREENS + "DisconnectedScreen";
   private static final long RETURN_MILLISECONDS = 60_000;
   private static final long END_LOOK_MILLISECONDS = 50;
@@ -129,22 +129,18 @@ final class LanStay {
         Class.forName("net.minecraftforge.event.TickEvent$ClientTickEvent", false, loader), Class.forName("net.minecraftforge.event.TickEvent$RenderTickEvent", false, loader));
     subscribe(loader, "net.minecraftforge.event.entity.player.PlayerEvent$PlayerLoggedOutEvent", (event) -> loggedOut(GlubLanAgent.call(event, "getEntity")));
     subscribe(loader, "net.minecraftforge.event.GameShuttingDownEvent", (event) -> quit());
-    subscribe(loader, "net.minecraftforge.client.event.ScreenEvent$Opening", (event) -> {
-      Object screen = GlubLanAgent.call(event, "getNewScreen");
-      if (screen == null || GlubLanAgent.field(minecraft, "f_91073_") != null) return;
-      if (opens(screen.getClass().getName())) GlubLanAgent.call(event, "setCanceled", true);
-    });
+    LanDoor.listen(minecraft);
     mods.holdBack(Class.forName("net.minecraftforge.event.GameShuttingDownEvent", false, loader), LanHide::letsClose);
     // For a game that ends without saying so.
     Runtime.getRuntime().addShutdownHook(new Thread(LanStay::end, "glub-glub-lan-end"));
     isListening = true;
   }
 
-  private interface Listener {
+  interface Listener {
     void hear(Object event) throws Exception;
   }
 
-  private static void subscribe(ClassLoader loader, String event, Listener listener) throws Exception {
+  static void subscribe(ClassLoader loader, String event, Listener listener) throws Exception {
     Class<?> priority = Class.forName("net.minecraftforge.eventbus.api.EventPriority", false, loader);
     Object bus = Class.forName("net.minecraftforge.common.MinecraftForge", false, loader).getField("EVENT_BUS").get(null);
     Consumer<Object> guarded = (heard) -> {
@@ -276,7 +272,6 @@ final class LanStay {
   /** On the game's thread: the same steps it takes after starting a world of its own. */
   static void connect(Object minecraft, Object server) throws Exception {
     ClassLoader loader = minecraft.getClass().getClassLoader();
-    Object title = GlubLanAgent.field(minecraft, "f_91080_");
     GlubLanAgent.call(minecraft, "m_91152_", messageScreen(minecraft, RETURNING));
     GlubLanAgent.setField(minecraft, "f_91007_", server);
     GlubLanAgent.setField(minecraft, "f_91010_", true);
@@ -285,7 +280,7 @@ final class LanStay {
     Object connection = GlubLanAgent.call(Class.forName("net.minecraft.network.Connection", false, loader), "m_129493_", address);
     Consumer<Object> ignoreProgress = (status) -> {};
     GlubLanAgent.call(connection, "m_129505_", construct(loader, "net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl",
-        connection, minecraft, null, title, false, null, ignoreProgress));
+        connection, minecraft, null, null, false, null, ignoreProgress));
     Object login = Class.forName("net.minecraft.network.ConnectionProtocol", false, loader).getField("LOGIN").get(null);
     GlubLanAgent.call(connection, "m_129512_", construct(loader, "net.minecraft.network.protocol.handshake.ClientIntentionPacket", address.toString(), 0, login));
     Object user = GlubLanAgent.call(minecraft, "m_91094_");
@@ -296,8 +291,11 @@ final class LanStay {
 
   static Object messageScreen(Object minecraft, String words) throws Exception {
     ClassLoader loader = minecraft.getClass().getClassLoader();
-    Object message = GlubLanAgent.call(Class.forName("net.minecraft.network.chat.Component", false, loader), "m_237113_", words);
-    return construct(loader, SCREENS + "GenericDirtMessageScreen", message);
+    return construct(loader, SCREENS + "GenericDirtMessageScreen", message(loader, words));
+  }
+
+  static Object message(ClassLoader loader, String words) throws Exception {
+    return GlubLanAgent.call(Class.forName("net.minecraft.network.chat.Component", false, loader), "m_237113_", words);
   }
 
   static boolean isReturning() {
@@ -326,7 +324,7 @@ final class LanStay {
     GlubLanAgent.call(minecraft, "m_91152_", (Object) null);
   }
 
-  private static Object construct(ClassLoader loader, String name, Object... args) throws Exception {
+  static Object construct(ClassLoader loader, String name, Object... args) throws Exception {
     Class<?> type = Class.forName(name, false, loader);
     for (Constructor<?> candidate : type.getDeclaredConstructors()) {
       if (!GlubLanAgent.accepts(candidate.getParameterTypes(), args)) continue;

@@ -128,6 +128,30 @@ public class LanHideTest {
     closesWhenHidingFails();
     hidesWhateverAskedToClose();
     ignoresClosingWhileComingBack();
+    comesBackFromTheLauncher();
+  }
+
+  private static void comesBackFromTheLauncher() throws Exception {
+    Game game = play(new Server(), false);
+    GLFW.isCloseAsked = true;
+    game.frame();
+    boolean[] isUsed = new boolean[1];
+    LauncherWatch.Desktop desktop = new LauncherWatch.Desktop() {
+      @Override public Object frontWindow() { return "launcher"; }
+      @Override public String programOf(Object window) { return (String) window; }
+      @Override public boolean isPressing() { return isUsed[0]; }
+    };
+    GlubLanAgent.find(LanHide.class, "launcherWatch").set(null, new LauncherWatch(desktop, "launcher"));
+    game.frame();
+    game.frame();
+    assert !GLFW.isVisible;
+    isUsed[0] = true;
+    game.frame();
+    assert !GLFW.isVisible : "It may be closing the launcher";
+    Thread.sleep(800);
+    game.frame();
+    assert GLFW.isVisible && !GLFW.isOnTop && LanStay.isReturnAsked() && told.equals(Arrays.asList("hidden", "shown"));
+    LanStay.quit();
   }
 
   private static void ignoresClosingWhileComingBack() throws Exception {

@@ -42,9 +42,9 @@ O mundo, os backups e os mods podem ficar no Google Drive em vez do GitHub. A op
 **Ninguém hospedando? Abra você:**
 
 - **Ligar Servidor:** roda um servidor à parte do seu jogo. Leva mais para abrir e usa mais memória.
-- **Abrir LAN:** o servidor roda dentro do seu próprio jogo, sem um segundo programa. Depois de clicar, entre no mundo por **Um jogador**. Só para servidores em Forge 1.20.1.
+- **Abrir LAN:** o servidor roda dentro do seu próprio jogo, sem um segundo programa. Depois de clicar, abra o Minecraft, vá em **Multijogador** e entre em **Nome do servidor (Glub Glub)**. O mundo também abre por **Um jogador**. Só para servidores em Forge 1.20.1.
 
-Nos dois, você pode sair e os outros continuam. Na LAN, fechar o Minecraft, pelo X, Alt+F4 ou menu, só esconde a janela: use **Voltar ao jogo** no app para voltar e **Parar** para encerrar de vez. Enquanto escondido, o jogo segue ocupando memória. Não encerre o Minecraft pelo Gerenciador de Tarefas: isso derruba o servidor.
+Nos dois, você pode sair e os outros continuam. Na LAN, fechar o Minecraft, pelo X, Alt+F4 ou menu, só esconde a janela: para voltar, clique em jogar no launcher ou use **Voltar ao jogo** no app, e **Parar** para encerrar de vez. Enquanto escondido, o jogo segue ocupando memória. Não encerre o Minecraft pelo Gerenciador de Tarefas nem pelo launcher: isso derruba o servidor.
 
 **Alguém já hospedando?** Deixe o app aberto e, no Minecraft, vá em **Multijogador** e escolha **Nome do servidor (Glub Glub)**.
 
@@ -54,7 +54,7 @@ Nos dois, você pode sair e os outros continuam. Na LAN, fechar o Minecraft, pel
 
 **Por evento**, o padrão, confere o servidor ao abrir o app, trocar de servidor, hospedar ou detectar uma mudança de anfitrião. Enquanto outra pessoa hospeda, você joga no servidor dela. A cópia local é atualizada depois que o anfitrião termina o envio. As verificações por intervalo são **experimentais**: escolha um em **Servidor > Sincronização de mundos** só se precisar.
 
-Na LAN, aguarde o app mostrar o nome do mundo. Se o jogo já estava aberto, reabra **Um jogador** para atualizar a lista. O nome do mundo pode ser diferente do nome do servidor.
+Na LAN, aguarde o app mostrar **Abra Multijogador**. Se a tela já estava aberta, volte ao menu e entre nela de novo para atualizar a lista.
 
 ## Desempenho
 

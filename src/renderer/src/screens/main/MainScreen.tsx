@@ -169,7 +169,7 @@ function MainContent(props: MainScreenProps) {
       {!demo && closingHost && (
         <ConfirmDialog
           title="Fechar servidor"
-          warning={`Todos saem do jogo. ${closingHost.playerName} salva e envia o mundo.`}
+          warning="Todos saem do jogo."
           confirmLabel="Fechar servidor"
           onConfirm={closeRemoteServer}
           onCancel={() => setClosingHost(undefined)}
