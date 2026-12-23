@@ -12,7 +12,8 @@ import { createGroupLease, HostLease, readLock, isHostActive } from '../session/
 import { fetchOnlinePlayers } from '../session/minecraft/server-list-ping'
 import { GitHubStorage } from '../github/github-storage'
 import { fetchRepoSummary } from '../github/repo-summary'
-import { readGroupSettings, requireGroupSettings } from './group-settings'
+import { RecoverableError } from '../../shared/describe-error'
+import { readGroupSettings, requireGroupSettings, updateGroupSettings } from './group-settings'
 import { GroupService, type GroupServiceDeps } from './group-service'
 
 vi.mock('./collaborators', () => ({ listMembers: vi.fn() }))
@@ -24,7 +25,7 @@ vi.mock('../session/host-lease', async (importOriginal) => ({
 }))
 vi.mock('../github/repo-summary', () => ({ fetchRepoSummary: vi.fn() }))
 vi.mock('../session/minecraft/server-list-ping', () => ({ fetchOnlinePlayers: vi.fn() }))
-vi.mock('./group-settings', () => ({ readGroupSettings: vi.fn(async () => undefined), requireGroupSettings: vi.fn() }))
+vi.mock('./group-settings', () => ({ readGroupSettings: vi.fn(async () => undefined), requireGroupSettings: vi.fn(), updateGroupSettings: vi.fn() }))
 vi.mock('./player-profiles', () => ({ readPlayerProfile: vi.fn(async () => undefined) }))
 
 const group = (name: string, radminNetwork: string): Group => ({ owner: 'dono', name, radminNetwork, radminPassword: 'senha' })
@@ -45,6 +46,7 @@ function setUp(groups: Group[]) {
   const publishModUpload = vi.fn()
   const publishGroupInfoChanged = vi.fn()
   const leave = vi.fn(async () => true)
+  const join = vi.fn(async (_network: { radminNetwork: string }) => true)
   const isGroupInUse = vi.fn(() => false)
   const hasUnsentWorld = vi.fn(async () => false)
   const service = new GroupService({
@@ -56,7 +58,7 @@ function setUp(groups: Group[]) {
       load: async () => profile,
       update: async (change: (current: LocalProfile) => LocalProfile) => (profile = change(profile))
     },
-    radmin: { leave },
+    radmin: { leave, join },
     beacon: { onlinePlayerNames: () => new Map([['amigo', 'Amigo']]) },
     loadCredentials: async () => CREDENTIALS,
     isSessionActive: () => false,
@@ -66,7 +68,7 @@ function setUp(groups: Group[]) {
     publishModUpload,
     publishJoinState: vi.fn()
   } as unknown as GroupServiceDeps)
-  return { service, publishGroupInfoChanged, publishModUpload, leave, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name),
+  return { service, publishGroupInfoChanged, publishModUpload, leave, join, isGroupInUse, hasUnsentWorld, active: () => profile.activeGroup, groupNames: () => profile.groups.map((known) => known.name),
     networks: () => profile.groups.map((known) => known.radminNetwork),
     saveGroupsAgain: () => { profile = { ...profile, groups: profile.groups.map((known) => ({ ...known, hasMods: true })) } } }
 }
@@ -100,6 +102,38 @@ describe('group activity', () => {
     await expect(service.overview.getGroupActivity(other)).resolves.toBe('closed')
     expect(createGroupLease).toHaveBeenLastCalledWith(storage, 'dono')
     expect(active()).toBe(selected)
+  })
+})
+
+describe('the network of a group', () => {
+  const taken = group('drive', 'google')
+  const refuseGoogle = async ({ radminNetwork }: { radminNetwork: string }) => {
+    if (radminNetwork === 'google') throw new RecoverableError('Este nome de rede já está em uso', 'open-radmin')
+    return true
+  }
+
+  it('gets another name by itself when the one chosen belongs to someone else', async () => {
+    const { service, join, networks } = setUp([taken])
+    join.mockImplementation(refuseGoogle)
+    const joined = await service.joinNetwork(taken)
+    expect(joined?.radminNetwork).toMatch(/^google-\d{4}$/)
+    expect(networks()).toEqual([joined?.radminNetwork])
+    expect(updateGroupSettings).toHaveBeenLastCalledWith(taken, { radminNetwork: joined?.radminNetwork }, CREDENTIALS)
+  })
+
+  it('stays as it is when it works, when Radmin cannot be driven, or for who does not own it', async () => {
+    vi.mocked(updateGroupSettings).mockClear()
+    const { service, join, networks } = setUp([taken])
+    expect(await service.joinNetwork(taken)).toEqual(taken)
+    join.mockResolvedValue(false)
+    expect(await service.joinNetwork(taken)).toBeUndefined()
+    const member = { ...taken, owner: 'outro' }
+    const invited = setUp([member])
+    invited.join.mockImplementation(refuseGoogle)
+    await expect(invited.service.joinNetwork(member)).rejects.toThrow('em uso')
+    expect(invited.join).toHaveBeenCalledOnce()
+    expect([...networks(), ...invited.networks()]).toEqual(['google', 'google'])
+    expect(updateGroupSettings).not.toHaveBeenCalled()
   })
 })
 

@@ -25,6 +25,7 @@ Estas regras valem para todo o projeto: código, arquivos, UI, testes e document
 - Funções curtas, com um propósito. Poucos parâmetros. Retorno cedo em vez de aninhamento profundo.
 - Sem duplicação, sem código morto, sem código comentado, sem abstração para um uso só.
 - Não otimizar sem medir. Medir antes de trocar de algoritmo ou de linguagem.
+- O app resolve sozinho todo erro que puder (outro nome, outro caminho, nova tentativa). Só pede algo ao usuário quando não há como fazer por ele.
 - Tratar erros de verdade. Nada de `catch` vazio ou erro engolido.
 - Segurança: sem `eval`; `contextIsolation` ligado e `nodeIntegration` desligado; nenhuma senha ou segredo gravado em fluxo ou no repositório.
 

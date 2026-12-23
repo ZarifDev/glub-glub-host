@@ -4,7 +4,7 @@ import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import { MINECRAFT_VERSIONS_KEY } from '../../hooks/cache-keys'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
-import { generateNetworkSuffix, generateRadminPassword } from './generate-radmin-password'
+import { generateNetworkSuffix, generateRadminPassword } from '../../../../shared/generate-radmin-access'
 
 export const NEW_REPO_VALUE = ''
 

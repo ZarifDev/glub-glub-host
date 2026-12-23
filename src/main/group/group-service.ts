@@ -29,6 +29,7 @@ import { SerialQueue } from '../storage/serial-queue'
 import { publishPlayerProfile, readPlayerProfile, type PlayerProfile } from './player-profiles'
 import { createGroup } from './create-group'
 import { readGroupSettings, requireGroupSettings, updateGroupSettings, type SettingsChange } from './group-settings'
+import { joinOwnNetwork } from './own-network'
 import { readCommandAccess, writeCommandAccess } from './stored-command-access'
 import { decodeInvite, encodeInvite } from './invite-code'
 import { JoinFlow } from './join-flow'
@@ -159,9 +160,21 @@ export class GroupService {
     const { credentials, profile } = await this.saved.requireSignedIn(request.storage)
     const group = await createGroup(request, profile.account.login, credentials)
     await this.saved.save(group)
-    // Created now, so the invite code works as soon as it is shared; opening the server tries again if this fails.
-    this.deps.radmin.join(group, true).catch((error: unknown) => console.warn('Rede do servidor não criada', error))
-    return encodeInvite(group)
+    // Waited for, since the invite carries the network's name; opening the server tries again if this fails.
+    const ready = await this.joinNetwork(group).catch((error: unknown) => void console.warn('Rede do servidor não criada', error))
+    return encodeInvite(ready ?? group)
+  }
+
+  /** The group as it is once in its network, whose name may have to change for the owner. Undefined when Radmin could not be driven. */
+  async joinNetwork(repo: WorldRepo, signal?: AbortSignal): Promise<Group | undefined> {
+    const { credentials, group, profile } = await this.saved.requireGroup(repo)
+    if (!isOwnedBy(group, profile.account.login)) return (await this.deps.radmin.join(group, false, signal)) ? group : undefined
+    const radminNetwork = await joinOwnNetwork(this.deps.radmin, group, signal)
+    if (radminNetwork === undefined) return undefined
+    if (radminNetwork === group.radminNetwork) return group
+    await updateGroupSettings(group, { radminNetwork }, credentials)
+    await this.saved.update(group, { radminNetwork })
+    return { ...group, radminNetwork }
   }
 
   async moveGroup(repo: WorldRepo, kind: StorageKind): Promise<void> {
@@ -312,9 +325,8 @@ export class GroupService {
   }
 
   async joinRadmin(): Promise<void> {
-    const { group, profile } = await this.saved.requireActiveGroup()
-    const isReady = await this.deps.radmin.join(group, isOwnedBy(group, profile.account.login))
-    if (!isReady) throw new Error(MANUAL_JOIN_MESSAGE)
+    const { group } = await this.saved.requireActiveGroup()
+    if (!(await this.joinNetwork(group))) throw new Error(MANUAL_JOIN_MESSAGE)
   }
 
   async updateRadmin(repo: WorldRepo, radminNetwork: string, radminPassword: string): Promise<void> {
@@ -326,7 +338,9 @@ export class GroupService {
     const isRenamed = radminNetwork !== group.radminNetwork
     // Radmin goes first, so a failure there leaves the group pointing at a network that still works.
     if (isRenamed) {
-      if (!(await this.deps.radmin.join(next, true))) throw new Error(MANUAL_JOIN_MESSAGE)
+      const joined = await joinOwnNetwork(this.deps.radmin, next)
+      if (!joined) throw new Error(MANUAL_JOIN_MESSAGE)
+      next.radminNetwork = joined
     } else if (radminPassword !== group.radminPassword && !(await this.deps.radmin.changePassword(next))) {
       throw new Error(MANUAL_PASSWORD_MESSAGE)
     }

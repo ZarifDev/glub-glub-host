@@ -61,7 +61,7 @@ import { moveFolder } from './world/move-folder'
 import { detectSavesDir, diskEnvironment } from './world/saves-dir'
 import { WorldLocation } from './world/world-location'
 import { accountOf } from '../shared/storage-account'
-import { findActiveGroup, isOwnedBy } from '../shared/world-repo'
+import { findActiveGroup } from '../shared/world-repo'
 import { MODS_FOLDER } from './mods/pack-folders'
 
 const APP_ID = 'com.glubglubhost.app'
@@ -187,8 +187,7 @@ function startApp(): void {
         joinRadminNetwork: async (signal) => {
           // The owner may have changed the network since the app opened.
           await groups.refreshGroupSettings().catch((error: unknown) => console.warn('Rede do servidor não conferida', error))
-          const current = findActiveGroup(await profiles.load()) ?? group
-          await radminNetworks.join(current, isOwnedBy(group, account.login), signal)
+          await groups.joinNetwork(group, signal)
         },
         ensureRuntime,
         ensureFirewallRules: () => ensureFirewallRules(firewall),

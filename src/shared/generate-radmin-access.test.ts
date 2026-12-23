@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generateRadminPassword } from './generate-radmin-password'
+import { generateRadminPassword } from './generate-radmin-access'
 
 describe('generateRadminPassword', () => {
   it('gera 12 caracteres sem ambíguos', () => {
