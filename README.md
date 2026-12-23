@@ -6,10 +6,10 @@ Jogue o mesmo mundo de Minecraft Java com amigos, sem alugar servidor: quem esti
 
 ## Instalar
 
-Você precisa de Windows 10 ou 11, Minecraft Java e uma conta no GitHub (gratuita).
+Você precisa de Windows 10 ou 11, Minecraft Java e uma conta no GitHub ou no [Google](#google-drive) (gratuitas).
 
 1. Abra o arquivo baixado. Se o Windows avisar que o editor é desconhecido, clique em **Mais informações** e **Executar assim mesmo**.
-2. No app, clique em **Entrar com GitHub** (ao continuar, você aceita o EULA do Minecraft), depois em **Entrar**, e confirme no GitHub o código mostrado.
+2. No app, clique em **Entrar com GitHub** (ao continuar, você aceita o EULA do Minecraft), depois em **Entrar**, e confirme no GitHub o código mostrado. Com o Google, permita o acesso no navegador.
 3. Escolha o seu nick do Minecraft.
 4. Se o app pedir o Radmin VPN, clique em **Baixar Radmin**. É ele que liga os PCs do servidor.
 
@@ -31,7 +31,7 @@ O dono aceita o pedido.
 
 ## Google Drive
 
-**Em breve.** O mundo, os backups e os mods vão poder ficar no Google Drive em vez do GitHub. Por enquanto a opção aparece desativada. Quando estiver ativa:
+O mundo, os backups e os mods podem ficar no Google Drive em vez do GitHub.
 
 - **Servidor novo:** escolha em **Guardar em**, ao criar.
 - **Servidor que já existe:** o dono muda em **Mundo > Guardar em**. Cada membro precisa de uma conta de lá e de um novo aceite, e os operadores são escolhidos de novo. O lugar antigo continua com a cópia daquele dia.
