@@ -84,6 +84,12 @@ npm run dev
 
 Verificação: `npm test`, `npm run typecheck`, `npm run build`. Instalador local: `npm run dist`.
 
-Em um fork, ponha o Client ID de um OAuth App com **Device Flow** em `src/main/github/oauth-app.ts`. Para o Google Drive, ponha o Client ID de um app do tipo "Desktop app" em `src/shared/google-oauth-app.ts` e passe o segredo dele em `MAIN_VITE_GOOGLE_CLIENT_SECRET` no build; no GitHub Actions, é o segredo `GOOGLE_CLIENT_SECRET`.
+Em um fork, ponha o Client ID de um OAuth App com **Device Flow** em `src/main/github/oauth-app.ts`.
+
+Para o Google Drive, a chave secreta fica numa função gratuita do Cloudflare Workers, nunca no app nem no repositório:
+
+1. No Google Cloud, crie um cliente do tipo "Desktop app" e ponha o Client ID em `src/shared/google-oauth-app.ts` e em `google-login-relay/wrangler.toml`.
+2. Em `google-login-relay`, rode `npx wrangler deploy` e depois `npx wrangler secret put GOOGLE_CLIENT_SECRET`, que pede a chave.
+3. Ponha o endereço mostrado (`https://<nome>.workers.dev`) em `src/shared/google-oauth-app.ts`. Sem ele, o Google Drive aparece como "em breve".
 
 [Arquitetura](CONTEXTO.md) e [Regras](AGENTS.md)
