@@ -92,4 +92,4 @@ Para o Google Drive, a chave secreta fica numa função gratuita do Cloudflare W
 2. Em `google-login-relay`, rode `npx wrangler deploy` e depois `npx wrangler secret put GOOGLE_CLIENT_SECRET`, que pede a chave.
 3. Ponha o endereço mostrado (`https://<nome>.workers.dev`) em `src/shared/google-oauth-app.ts`. Sem ele, o Google Drive aparece como "em breve".
 
-[Arquitetura](CONTEXTO.md) e [Regras](AGENTS.md)
+[Arquitetura](CONTEXTO.md), [Regras](AGENTS.md) e [Privacidade](PRIVACIDADE.md)
