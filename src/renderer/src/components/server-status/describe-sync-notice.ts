@@ -8,6 +8,6 @@ export function describeSyncNotice(status: SyncStatus): string | undefined {
     case 'retrying':
       return status.retryAt ? 'Nova tentativa às ' + formatTime(status.retryAt) : 'Sincronização interrompida'
     case 'conflict-saved':
-      return status.conflictCopy && 'Sua versão ficou na pasta ' + status.conflictCopy
+      return 'Sua versão ficou nos backups'
   }
 }

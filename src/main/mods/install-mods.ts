@@ -71,9 +71,9 @@ export async function requestFor(url: string, access: ModAccess): Promise<string
 }
 
 /** Only files inside the pack's own folders are touched, whatever the record says. */
-async function removeDroppedExtras(gameDir: string, previous: string[], current: string[]): Promise<void> {
+async function removeDroppedExtras(gameDir: string, previous: string[], current: string[], shipped: ShippedExtras = {}): Promise<void> {
   const kept = new Set(current)
-  for (const file of previous.filter((old) => !kept.has(old) && isPackFolderFile(old))) await removeExtra(gameDir, file)
+  for (const file of previous.filter((old) => !kept.has(old) && isPackFolderFile(old))) await removeExtra(gameDir, file, shipped[file])
 }
 
 /**
@@ -160,7 +160,7 @@ export async function installMods(
       try {
         const extras = (await fetchExtras({ pack, access, sources: extrasSources, workDir, onDownload, signal }))!
         const extraFiles = Object.keys(extras.files)
-        await removeDroppedExtras(gameDir, record.extraFiles ?? [], extraFiles)
+        await removeDroppedExtras(gameDir, record.extraFiles ?? [], extraFiles, record.shippedExtras)
         const hasPlaced = await placeExtras(extras, gameDir, record.shippedExtras ?? (record.extras ? undefined : {}), signal)
         record.shippedExtras = extras.files
         record.extras = pack.extras!.sha1

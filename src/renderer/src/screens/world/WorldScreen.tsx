@@ -54,7 +54,7 @@ export function WorldScreen({ group, groupInfo, settings, canEdit, isSessionActi
       heroActions={canEdit && (
         <div className="world-actions">
           <ReplaceWorldButton isDisabled={isDisabled} onReplace={(folder) => void run(() => hostApi.replaceWorld(group, folder))} />
-          <Button size="prominent" variant="secondary" label="Gerar mundo novo" hint="Começa um mundo do zero, para todos" icon={faRotateRight} isDisabled={isDisabled} onClick={() => setIsMakingWorld(true)} />
+          <Button size="prominent" variant="danger-secondary" label="Recriar mundo" hint="Começa um mundo do zero, para todos" icon={faRotateRight} isDisabled={isDisabled} onClick={() => setIsMakingWorld(true)} />
         </div>
       )}
     >

@@ -12,7 +12,7 @@ const SUSPENDED = new Error('Pausado pelo jogo')
 const ACTION_PHASES: Record<Exclude<SyncAction, 'none'>, SyncStatus['phase']> = {
   download: 'downloading',
   upload: 'uploading',
-  'keep-copy': 'downloading'
+  'replace-changed': 'downloading'
 }
 
 export interface AutoSyncDeps extends Omit<SyncPassDeps, 'onAction'> {
@@ -39,7 +39,7 @@ export class AutoSync {
   private isSuspended = false
   private failures = 0
   private status: SyncStatus = { phase: 'checking' }
-  private conflictCopy?: string
+  private hasMetConflict = false
   private details: Pick<SyncStatus, 'worldBytes' | 'lastUpload'> = {}
   private pausedUntil = 0
   private pendingWake = false
@@ -153,16 +153,16 @@ export class AutoSync {
   }
 
   /** A conflict met when hosting starts is shown like one met in the background. */
-  noteConflictCopy(folder: string): void {
-    this.conflictCopy = folder
+  noteConflict(): void {
+    this.hasMetConflict = true
   }
 
   private showOutcome(outcome: SyncPassOutcome): void {
     if (outcome.kind !== 'done') return this.publish({ phase: outcome.kind })
-    this.conflictCopy = outcome.conflictCopy ?? this.conflictCopy
+    this.hasMetConflict ||= outcome.hasConflict
     this.details = { worldBytes: outcome.worldBytes, lastUpload: outcome.lastUpload }
-    // The copy stays on screen until the app restarts, so a conflict is never noticed only by chance.
-    if (this.conflictCopy) return this.publish({ phase: 'conflict-saved', conflictCopy: this.conflictCopy })
+    // It stays on screen until the app restarts, so a conflict is never noticed only by chance.
+    if (this.hasMetConflict) return this.publish({ phase: 'conflict-saved' })
     this.publish({ phase: 'up-to-date' })
   }
 

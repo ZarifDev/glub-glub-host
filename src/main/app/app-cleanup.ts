@@ -2,7 +2,6 @@ import type { Stats } from 'node:fs'
 import { lstat, readdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { MIN_AGE_MS, WORK_MARKER } from '../storage/work-folder'
-import { pruneSettingsBackups } from '../mods/settings-backups'
 import { isMissingFileError, readJsonIfExists } from '../storage/stored-file'
 import { hashFile } from '../setup/download-file'
 
@@ -137,9 +136,9 @@ export async function discardInstalledDuplicate(
 /** Names the app leaves when a copy is cut short, by the kind of folder. */
 const LEFTOVER_IN = {
   mods: /\.jar\.(partial|glub-link)$/,
-  state: /^(hash-cache|rejected-mods|picked-server-mods)\.json\.(partial|damaged)$/,
+  state: /^[\w-]+\.json\.(partial|damaged)$/,
   // The game folder also holds what mods write: only the app's own names.
-  game: /^glub-glub-(mods\.json\.(partial|damaged)|extras\.zip(\.partial)?)$/,
+  game: /^glub-glub-([\w-]+\.json\.(partial|damaged)|extras\.zip(\.partial)?)$/,
   // Work folders of mod lists and packs, and the Radmin installer once run. Not the tunnel's key, nor a world
   // snapshot being brought down (`glub-snapshot-`).
   temp: /^glub-glub-(add|remove|jar|curseforge|download|mods|radmin|snapshot)-[a-zA-Z0-9]{6}(\.removing)?$/
@@ -201,7 +200,7 @@ async function remove(path: string, plan: CleanupPlan): Promise<boolean> {
 
 /**
  * Removes what the app made and no longer needs: copies of older versions, what operations cut short left and
- * caches of things already installed. Preserves world backups and distinct versions of player settings.
+ * caches of things already installed. Preserves world backups.
  * Answers what went.
  */
 export async function cleanApp(plan: CleanupPlan): Promise<string[]> {
@@ -211,6 +210,7 @@ export async function cleanApp(plan: CleanupPlan): Promise<string[]> {
   const candidates = [
     ...runtime,
     join(plan.logsDir, 'easytier.log'),
+    join(plan.logsDir, 'main.old.log'),
     join(plan.userDataDir, 'network.pid'),
     ...(await pickFolderLeftovers(plan))
   ]
@@ -229,10 +229,6 @@ export async function cleanApp(plan: CleanupPlan): Promise<string[]> {
   if (plan.updater && !plan.isBusy()) {
     const duplicate = await discardInstalledDuplicate(plan.updater, plan).catch((error) => console.warn('Instalador anterior mantido', error))
     if (duplicate) removed.push(duplicate)
-  }
-  for (const dir of plan.gameDirs) {
-    if (plan.isBusy()) break
-    if (await isDirectory(dir)) removed.push(...await pruneSettingsBackups(dir, now, plan.isBusy))
   }
   return removed
 }

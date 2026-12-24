@@ -9,15 +9,15 @@ export interface SyncFacts {
   isRemoteWorldChanged: boolean
 }
 
-export type SyncAction = 'none' | 'download' | 'upload' | 'keep-copy'
+export type SyncAction = 'none' | 'download' | 'upload' | 'replace-changed'
 
 /**
  * The remote world is the official one: it wins every tie, and a local change it would overwrite
- * is kept aside as a copy instead. A missing local world never uploads, or it would erase the real one.
+ * goes to the backups first. A missing local world never uploads, or it would erase the real one.
  */
 export function decideSync(facts: SyncFacts): SyncAction {
   // A group without a world still has server files to download.
   if (!facts.hasLocalWorld) return facts.hasRemoteWorld || facts.isRemoteMoved ? 'download' : 'none'
-  if (facts.isLocalChanged) return facts.isRemoteWorldChanged ? 'keep-copy' : 'upload'
+  if (facts.isLocalChanged) return facts.isRemoteWorldChanged ? 'replace-changed' : 'upload'
   return facts.isRemoteMoved ? 'download' : 'none'
 }

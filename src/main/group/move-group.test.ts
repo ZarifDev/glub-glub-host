@@ -12,6 +12,7 @@ import { FakeGoogle } from '../google-drive/fake-google.test-support'
 import { DriveAccess } from '../google-drive/drive-access'
 import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { createGroupLease, HostLease } from '../session/host-lease'
+import { runSyncPass } from '../session/sync-pass'
 import { WorldSync } from '../sync/world-sync'
 import { backUpWorldBranch } from './backup-branches'
 import { createGroup } from './create-group'
@@ -107,6 +108,7 @@ function openApp(person: string, { accounts = ['github', 'google-drive'] }: Pers
       await writeFile(join(worldDir, file), text)
     },
     read: (file: string) => readFile(join(worldDir, file), 'utf8'),
+    sync: syncOf,
     open: async () => {
       const sync = await syncOf()
       return sync.reconcile((await sync.inspect(signal)).facts, signal)
@@ -178,11 +180,33 @@ for (const [from, to] of [['github', 'google-drive'], ['google-drive', 'github']
     expect(ana.progress.at(-1)).toBeUndefined()
 
     // The world on this PC is the same one, so playing goes on without a copy or a new download.
-    expect(await ana.open()).toBeUndefined()
+    expect(await ana.open()).toBe(false)
     await ana.write('level.dat', 'mundo 3')
     await ana.close()
     expect((await worldIn(ana, moved))['world/level.dat']).toBe('mundo 3')
     expect((await worldIn(ana, group))['world/level.dat']).toBe('mundo 2')
+  })
+
+  it(`leaves nothing heavy in ${from} when asked to, and a friend who was away still finds the way`, async () => {
+    const { ana, bia, group } = await startGroup(from)
+    await publishPlayerProfile(await bia.storage(), from === 'github' ? 'bia' : 'bia@x.com', { nick: 'Biazinha' })
+    expect(await ana.service.moveGroup(group, to, true)).toBeUndefined()
+    expect(await worldIn(ana, ana.group())).toEqual(WORLD)
+    const [backup] = await (await ana.storage()).listBranches('backup-', signal)
+    expect(await worldIn(ana, ana.group(), backup)).toEqual({ ...WORLD, 'world/level.dat': 'mundo 1' })
+    const old = await ana.storage(group)
+    expect(await worldIn(ana, group)).toEqual({})
+    expect(await old.listBranches('backup-', signal)).toEqual([])
+    // Not told yet, a friend's app must not take the emptied place for the world.
+    const lease = createGroupLease(await bia.storage(), from === 'github' ? 'bia' : 'bia@x.com')
+    const pass = { worldSync: await bia.sync(), lease, playerName: 'bia', isWorldOpen: async () => false, onAction: () => undefined }
+    expect(await runSyncPass(pass, signal)).toEqual({ kind: 'waiting-host' })
+    expect(await bia.read('level.dat')).toBe('mundo 2')
+    if (from === 'github') expect(github.assetNames('ana/mundo')).toEqual([])
+    else expect([...google.files.values()].filter(({ name, trashed }) => name?.startsWith('mod-') && !trashed)).toEqual([])
+    await bia.service.refreshGroupSettings()
+    expect(storageKindOf(bia.group())).toBe(to)
+    expect(bia.group().previousNicks).toEqual(['Biazinha'])
   })
 
   it(`is followed by a friend who was away while it went from ${from} to ${to}`, async () => {

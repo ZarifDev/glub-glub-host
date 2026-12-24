@@ -74,6 +74,23 @@ async function findLatestBackup(dir: string, before: string): Promise<string | u
   return undefined
 }
 
+async function listBackups(dir: string): Promise<string[]> {
+  const names = await readdir(dir).catch((error: unknown) => {
+    if (isMissingFileError(error)) return []
+    throw error
+  })
+  const backups: string[] = []
+  for (const name of names) if (backupDate(name) && (await isBackupFolder(join(dir, name)))) backups.push(name)
+  return backups
+}
+
+/** The number chosen counts for all the folders together: changing where they go leaves the ones before in the other. */
+export async function keepNewestBackups(dirs: string[], limit: number): Promise<void> {
+  const kept = (await Promise.all(dirs.map(async (dir) => (await listBackups(dir)).map((name) => ({ name, path: join(dir, name) }))))).flat()
+  const stale = new Set(backupsToPrune(kept.map(({ name }) => name), limit))
+  for (const { name, path } of kept) if (stale.has(name)) await rm(path, { recursive: true })
+}
+
 async function pruneBackups(dir: string, now: Date, limit: number): Promise<void> {
   const current = backupName(now)
   const complete: string[] = []

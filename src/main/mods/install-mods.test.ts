@@ -79,27 +79,30 @@ describe('installMods', () => {
         await writeFile(join(content, file), text)
       }
       const archive = join(content, 'extras.zip')
-      await zipFolders(content, ['config', 'kubejs'], archive)
+      await zipFolders(content, ['config', 'kubejs', 'mapmod'], archive)
       const bytes = await readFile(archive)
       vi.stubGlobal('fetch', async () => new Response(bytes))
       return { sha1: createHash('sha1').update(bytes).digest('hex'), size: bytes.length, url: extrasUrl }
     }
     const read = (file: string) => readFile(join(game, file), 'utf8')
     const setup = 'config/display.toml'
-    const first = { [setup]: 'fps = 60\nsetupDoneFor = "owner"\n', 'config/video.toml': 'blur = 1\n', 'config/jei/world/a.json': 'owner', 'kubejs/a.js': '1' }
+    const first = { [setup]: 'fps = 60\nsetupDoneFor = "owner"\n', 'config/video.toml': 'blur = 1\n', 'config/jei/world/a.json': 'owner', 'kubejs/a.js': '1', 'mapmod/marks.txt': 'spawn', 'mapmod/theme.txt': 'dark' }
     await install({ ...packOf(), extras: await build(first) })
     expect(await read(setup)).toBe(first[setup])
 
     await writeFile(join(game, setup), 'fps = 144\nsetupDoneFor = "mine"\n')
     await writeFile(join(game, 'config/video.toml'), 'blur = 9\n')
     await writeFile(join(game, 'config/jei/world/a.json'), 'mine')
-    await install({ ...packOf(), extras: await build({ ...first, [setup]: 'fps = 30\nsetupDoneFor = "owner"\n', 'config/jei/world/a.json': 'owner 2', 'kubejs/a.js': '2' }) })
+    await writeFile(join(game, 'mapmod/marks.txt'), 'spawn, my house')
+    await install({ ...packOf(), extras: await build({ ...first, [setup]: 'fps = 30\nsetupDoneFor = "owner"\n', 'config/jei/world/a.json': 'owner 2', 'kubejs/a.js': '2', 'mapmod/marks.txt': 'spawn, mine', 'mapmod/theme.txt': 'light' }) })
 
     expect(await read(setup)).toBe('fps = 30\nsetupDoneFor = "mine"\n')
-    expect(await read(`glub-glub-backup/${setup}`)).toContain('fps = 144')
+    expect(await readdir(game)).not.toContain('glub-glub-backup')
     expect(await read('config/video.toml')).toBe('blur = 9\n')
     expect(await read('config/jei/world/a.json')).toBe('mine')
     expect(await read('kubejs/a.js')).toBe('2')
+    expect(await read('mapmod/marks.txt')).toBe('spawn, my house')
+    expect(await read('mapmod/theme.txt')).toBe('light')
 
     const recordPath = join(game, 'glub-glub-mods.json')
     const { shippedExtras: _, ...olderRecord } = JSON.parse(await readFile(recordPath, 'utf8'))
@@ -166,10 +169,11 @@ describe('installMods', () => {
       vi.stubGlobal('fetch', async (source: string | Request) => (new Request(source).url === extrasUrl ? new Response(bytes) : modFetch(source)))
       return { sha1: createHash('sha1').update(bytes).digest('hex'), size: bytes.length, url: extrasUrl }
     }
-    await install({ ...packOf(own), extras: await buildExtras('old.toml', 'kept.toml') })
+    await install({ ...packOf(own), extras: await buildExtras('old.toml', 'changed.toml', 'kept.toml') })
+    await writeFile(join(root, 'game', 'config', 'changed.toml'), 'set by the player')
     await writeFile(join(root, 'game', 'config', 'player.toml'), 'added by the player')
     await install({ ...packOf(own), extras: await buildExtras('kept.toml') })
-    expect((await readdir(join(root, 'game', 'config'))).sort()).toEqual(['kept.toml', 'player.toml'])
+    expect((await readdir(join(root, 'game', 'config'))).sort()).toEqual(['changed.toml', 'kept.toml', 'player.toml'])
   })
 
   it('takes no jar out of the archive of settings', async () => {

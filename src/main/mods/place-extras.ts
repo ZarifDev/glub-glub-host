@@ -6,8 +6,7 @@ import { copyFileUnflushed, isMissingFileError, isZeroed, pathExists, startsZero
 import type { FileHashes } from './extras-index'
 import type { FetchedExtras } from './fetch-extras'
 import { adaptToFolder } from './folder-marks'
-import { rootOf, SMALL_FILES_CONCURRENCY } from './pack-folders'
-import { backupSettings } from './settings-backups'
+import { isUsualFolder, rootOf, SMALL_FILES_CONCURRENCY } from './pack-folders'
 
 /** What the pack last brought to a game folder, each file with its content's hash. */
 export type ShippedExtras = FileHashes
@@ -19,6 +18,10 @@ const COLLECTED_FOLDER = 'config/jei/world/'
 
 const isSetByPlayer = (file: string): boolean => !RULES_FOLDERS.has(rootOf(file))
 
+/** Whether what the player has stays even when the pack brings news of it. */
+const isPlayerData = (file: string, own: string, shipped: string | undefined): boolean =>
+  file.startsWith(COLLECTED_FOLDER) || (isSetByPlayer(file) && !isUsualFolder(rootOf(file)) && own !== shipped)
+
 async function readIfThere(path: string): Promise<Buffer | undefined> {
   try {
     return await readFile(path)
@@ -28,7 +31,7 @@ async function readIfThere(path: string): Promise<Buffer | undefined> {
   }
 }
 
-/** A file the player may have changed is only replaced by news from the pack, with a copy kept. */
+/** A file the player may have changed is only replaced by news from the pack. */
 async function placeOne(source: string, gameDir: string, file: string, isNews: boolean): Promise<void> {
   const target = join(gameDir, file)
   const own = await readIfThere(target)
@@ -36,11 +39,10 @@ async function placeOne(source: string, gameDir: string, file: string, isNews: b
   const incoming = await readFile(source)
   if (incoming.equals(own)) return
   if (!isSetByPlayer(file)) return copyFileUnflushed(source, target)
-  if (!isNews || file.startsWith(COLLECTED_FOLDER)) return
+  if (!isNews) return
   // What the game wrote about its own first run stays, or a pack made from another folder would ask it all again.
   const adapted = adaptToFolder(file, incoming, own) ?? incoming
   if (adapted.equals(own)) return
-  await backupSettings(target, gameDir, file)
   await writeFileAtomic(target, adapted)
 }
 
@@ -53,7 +55,7 @@ export async function placeExtras({ files, collect }: Pick<FetchedExtras, 'files
   const needed: string[] = []
   await runConcurrently(Object.keys(files), async (file) => {
     const own = await hashFile(join(gameDir, file), 'sha1')
-    const isKept = own !== undefined && isSetByPlayer(file) && (!isNews(file) || file.startsWith(COLLECTED_FOLDER)) && !(await startsZeroed(join(gameDir, file)))
+    const isKept = own !== undefined && isSetByPlayer(file) && (!isNews(file) || isPlayerData(file, own, shipped?.[file])) && !(await startsZeroed(join(gameDir, file)))
     if (own !== files[file] && !isKept) needed.push(file)
   }, signal, SMALL_FILES_CONCURRENCY)
   if (needed.length === 0) return false
@@ -64,10 +66,10 @@ export async function placeExtras({ files, collect }: Pick<FetchedExtras, 'files
   return true
 }
 
-/** A file the pack no longer brings goes, with a copy kept of one the player may have changed. */
-export async function removeExtra(gameDir: string, file: string): Promise<void> {
+/** A file the pack no longer brings goes, unless the player made it something else than what was `shipped`. */
+export async function removeExtra(gameDir: string, file: string, shipped: string | undefined): Promise<void> {
   if (file.startsWith(COLLECTED_FOLDER)) return
-  const target = join(gameDir, file)
-  if (isSetByPlayer(file) && (await readIfThere(target))) await backupSettings(target, gameDir, file)
-  await rm(target, { force: true })
+  const path = join(gameDir, file)
+  if (isSetByPlayer(file) && (await hashFile(path, 'sha1')) !== shipped) return
+  await rm(path, { force: true })
 }

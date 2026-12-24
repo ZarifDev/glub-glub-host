@@ -2,6 +2,7 @@ import { cp, lstat, mkdir, realpath, rename, rm, rmdir, stat, symlink } from 'no
 import { basename, dirname, join, parse } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { gunzipSync } from 'node:zlib'
+import { pickFreeName } from '../../storage/pick-free-name'
 import { pathExists, readFileIfExists, readJsonIfExists, writeJsonAtomic } from '../../storage/stored-file'
 import { readLevelName } from '../../world/level-data'
 import { SAVES_FOLDER } from '../../world/saves-dir'
@@ -17,8 +18,6 @@ export async function findLastPlayedGame(gameDirs: string[]): Promise<string | u
 
 // Tells the group's world apart from a folder of the player's that already has its name.
 const OCCUPIED_SUFFIX = ' (Glub Glub)'
-// Beside the saves folder, where the game does not list worlds.
-const SET_ASIDE_FOLDER = 'Mundos antigos (Glub Glub)'
 // Written beside the world before it leaves, so it is found again after the app or the PC dies.
 const AWAY_NOTE_SUFFIX = '.lan.json'
 const PARTIAL_SUFFIX = '.partial'
@@ -97,30 +96,18 @@ async function returnClosedWorld(worldDir: string): Promise<void> {
   await rm(note, { force: true })
 }
 
-/** An old copy of the group's world would be opened by mistake, so it is moved out of the game's list. Nothing is lost. */
-async function setAsideOldCopy(gameDir: string, copy: string, worldDir: string): Promise<void> {
-  const nameOfCopy = await levelNameOf(copy)
-  if (!nameOfCopy || nameOfCopy !== (await levelNameOf(worldDir)) || (await isWorldOpen(copy))) return
-  const folder = join(gameDir, SET_ASIDE_FOLDER)
-  await mkdir(folder, { recursive: true })
-  await rename(copy, join(folder, `${basename(copy)} ${Date.now()}`))
-}
-
 /** A name in the game's saves that no world of the player's holds. */
 async function freePlace(gameDir: string, worldDir: string): Promise<string> {
   const wanted = join(gameDir, SAVES_FOLDER, basename(worldDir))
   for (const place of [wanted, wanted + OCCUPIED_SUFFIX]) {
     if (await isSameFolder(place, worldDir)) await rmdir(place)
-    if (await isRealFolder(place)) {
-      await setAsideOldCopy(gameDir, place, worldDir).catch((error: unknown) => console.warn('Cópia antiga não movida', place, error))
-    }
     if (!(await pathExists(place))) {
       // A junction that leads nowhere is left over and holds nothing.
       if (await isLink(place)) await rmdir(place)
       return place
     }
   }
-  throw new Error(`Sem nome livre para o mundo em ${gameDir}`)
+  return join(gameDir, SAVES_FOLDER, await pickFreeName(basename(wanted) + OCCUPIED_SUFFIX, (name) => pathExists(join(gameDir, SAVES_FOLDER, name))))
 }
 
 /**

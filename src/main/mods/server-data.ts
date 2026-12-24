@@ -1,19 +1,14 @@
 /**
  * Xaero and JEI keep maps, waypoints and bookmarks per server address, so each new address looked like a new
  * world. This brings what every address of the group collected into the one the app now always uses.
- * Nothing is deleted: what is merged away or written over goes to the game's backup folder.
+ * Nothing is lost: what is added up is all there before the address it came from goes.
  */
-import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
 import { copyFileAtomic, pathExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 
 const MAP_ROOTS = [join('xaero', 'world-map'), join('xaero', 'minimap'), 'XaeroWorldMap', 'XaeroWaypoints']
 const BOOKMARKS_ROOT = join('config', 'jei', 'world', 'server')
-const BACKUP_FOLDER = 'glub-glub-backup'
-const UNIFIED_PREFIX = 'unified-'
-// Inside a backup: what was written over, and what went back to the game.
-const REPLACED_FOLDER = 'replaced'
-const RETURNED_FOLDER = 'returned'
 // Written once, after the copies of the pack in every launcher have been put together.
 const UNIFIED_MARK = 'glub-glub-unified.json'
 const STABLE_ADDRESS = 'localhost'
@@ -91,6 +86,12 @@ function mergeBookmarks(kept: string, added: string): string {
   return `[\n${unique.map((entry) => `  ${JSON.stringify(entry)}`).join(',\n')}\n]`
 }
 
+/** How two versions of the file are put together, for the ones that are lists of what the player marked. */
+export function mergerOf(file: string): ((kept: string, added: string) => string) | undefined {
+  if (/(mw\$.*|[\\/]waypoints)\.txt$/.test(file)) return mergeWaypoints
+  return file.endsWith('bookmarks.json') ? mergeBookmarks : undefined
+}
+
 /** The drawing kept of a piece of map that changed would hide what was added to it. */
 async function dropCache(region: string): Promise<void> {
   const folder = dirname(region)
@@ -103,27 +104,23 @@ async function dropCache(region: string): Promise<void> {
 }
 
 /** Waypoints and bookmarks are added up; of a piece of map, the more explored one stays; settings stay as they are. */
-async function mergeFile(source: string, target: string, replaced: string): Promise<void> {
+async function mergeFile(source: string, target: string): Promise<void> {
   if (MAP_CACHE_FILE.test(source)) return
   if (!(await pathExists(target))) return copyFileAtomic(source, target)
-  const merge = /mw\$.*\.txt$/.test(target) ? mergeWaypoints : target.endsWith('bookmarks.json') ? mergeBookmarks : undefined
+  const merge = mergerOf(target)
   if (merge) {
     const before = await readFile(target, 'utf8')
     const merged = merge(before, await readFile(source, 'utf8'))
-    if (merged === before) return
-    await copyFileAtomic(target, replaced)
-    return writeFileAtomic(target, Buffer.from(merged))
+    if (merged !== before) await writeFileAtomic(target, Buffer.from(merged))
+    return
   }
   if (!target.endsWith('.zip') || (await stat(source)).size <= (await stat(target)).size) return
-  await copyFileAtomic(target, replaced)
   await copyFileAtomic(source, target)
   await dropCache(target)
 }
 
-async function mergeFolder(source: string, target: string, replacedDir: string): Promise<void> {
-  for (const file of await listFiles(source)) {
-    await mergeFile(join(source, file), join(target, file), join(replacedDir, file))
-  }
+async function mergeFolder(source: string, target: string): Promise<void> {
+  for (const file of await listFiles(source)) await mergeFile(join(source, file), join(target, file))
 }
 
 /** The data folders of one game that the group's stable one must receive, by root. */
@@ -146,49 +143,24 @@ async function strayFolders(gameDir: string, serverName: string, addresses: Set<
 }
 
 async function gather(gameDir: string, serverName: string, addresses: Set<string>, ids: Set<string>): Promise<void> {
-  const backup = join(gameDir, BACKUP_FOLDER, `${UNIFIED_PREFIX}${Date.now()}`)
   for (const { root, name, target } of await strayFolders(gameDir, serverName, addresses, ids)) {
     const source = join(gameDir, root, name)
-    await mergeFolder(source, join(gameDir, root, target), join(backup, REPLACED_FOLDER, root, target))
-    await mkdir(join(backup, root), { recursive: true })
-    await rename(source, join(backup, root, name))
+    await mergeFolder(source, join(gameDir, root, target))
+    await rm(source, { recursive: true })
   }
 }
 
-async function listUnifiedBackups(gameDir: string): Promise<string[]> {
-  const names = (await list(join(gameDir, BACKUP_FOLDER))).filter((name) => name.startsWith(UNIFIED_PREFIX))
-  return names.sort().map((name) => join(gameDir, BACKUP_FOLDER, name))
-}
-
-/** Older versions took a copy of the world on another server for the group's: its maps go back to their own address. */
-async function returnOthersMaps(gameDir: string, serverName: string, addresses: Set<string>): Promise<void> {
-  const backups = await listUnifiedBackups(gameDir)
-  const once = await addressFoldersOfGroup(backups, serverName)
-  for (const backup of backups) {
-    for (const root of MAP_ROOTS) {
-      for (const name of await list(join(backup, root))) {
-        if (!ADDRESS_FOLDER.test(name) || APP_ADDRESS_FOLDER.test(name) || addresses.has(name) || once.has(name)) continue
-        const source = join(backup, root, name)
-        await mergeFolder(source, join(gameDir, root, name), join(backup, REPLACED_FOLDER, root, name))
-        await mkdir(join(backup, RETURNED_FOLDER, root), { recursive: true })
-        await rename(source, join(backup, RETURNED_FOLDER, root, name))
-      }
-    }
-  }
-}
-
-/** What each launcher's copy, and what earlier copies between them set aside, still holds of the group. */
+/** What each launcher's copy still holds of the group. */
 async function addFromOtherGames(gameDir: string, gameDirs: string[], serverName: string, addresses: Set<string>): Promise<void> {
-  const replaced = join(gameDir, BACKUP_FOLDER, `${UNIFIED_PREFIX}${Date.now()}`, REPLACED_FOLDER)
   const slugs = [STABLE_ADDRESS, ...[...addresses].map((folder) => folder.slice('Multiplayer_'.length).replaceAll('.', '_'))]
   const stable = [
     ...MAP_ROOTS.map((root) => ({ into: join(root, STABLE_MAP_FOLDER), from: [STABLE_MAP_FOLDER, ...addresses].map((name) => join(root, name)) })),
     { into: join(BOOKMARKS_ROOT, `${serverName} (${STABLE_ADDRESS})`), from: slugs.map((slug) => join(BOOKMARKS_ROOT, `${serverName} (${slug})`)) }
   ]
-  for (const other of gameDirs.flatMap((dir) => [dir, join(dir, BACKUP_FOLDER)])) {
+  for (const other of gameDirs) {
     if (other === gameDir) continue
     for (const { into, from } of stable) {
-      for (const folder of new Set(from)) await mergeFolder(join(other, folder), join(gameDir, into), join(replaced, into))
+      for (const folder of new Set(from)) await mergeFolder(join(other, folder), join(gameDir, into))
     }
   }
 }
@@ -201,10 +173,7 @@ export async function unifyServerData(gameDirs: string[], serverName: string): P
   // Never listed for this group on this PC: whatever is at these addresses is somebody else's.
   if (addresses.size === 0) return
   const ids = await worldIdsOfGroup(unique, addresses)
-  for (const gameDir of unique) {
-    await returnOthersMaps(gameDir, serverName, addresses)
-    await gather(gameDir, serverName, addresses, ids)
-  }
+  for (const gameDir of unique) await gather(gameDir, serverName, addresses, ids)
   for (const gameDir of unique) {
     const mark = join(gameDir, UNIFIED_MARK)
     if (await pathExists(mark)) continue

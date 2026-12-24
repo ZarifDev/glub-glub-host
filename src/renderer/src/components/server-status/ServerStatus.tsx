@@ -1,10 +1,11 @@
-import { faClock, faUser } from '@fortawesome/free-solid-svg-icons'
+import { faUser } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { ReactNode } from 'react'
 import type { SessionStatus, SyncStatus, TransferProgress } from '../../../../shared/contract'
 import { Button } from '../button/Button'
 import { RECOVERY_ICONS, RECOVERY_LABELS, type OfferedRecovery } from '../recovery-row/recovery-actions'
 import { describeModsTransfer, describeServerHero } from './describe-server-hero'
+import { OpenTime } from './OpenTime'
 import { ServerHero, type ServerGlowChoices } from './ServerHero'
 
 interface ServerStatusProps extends ServerGlowChoices {
@@ -30,7 +31,7 @@ export function ServerStatus({ status, sync, title, modsProgress, actionError, r
           <span title="Jogadores online">
             <FontAwesomeIcon icon={faUser} aria-label="Jogadores online" /> <span>{view.players}</span>
           </span>
-          {view.startedAt && <span title="Horário de abertura"><FontAwesomeIcon icon={faClock} aria-label="Aberto às" /> {view.startedAt}</span>}
+          {view.startedAt && <OpenTime startedAt={view.startedAt} />}
         </div>
       )}
       {heroRecovery && (

@@ -24,6 +24,17 @@ async function findOrCreateRelease(client: GitHubClient, tag: string, signal?: A
   }
 }
 
+/** With everything it holds, and the tag it was made for. */
+export async function deleteRelease(client: GitHubClient, tag: string, signal: AbortSignal): Promise<void> {
+  try {
+    const { id } = await client.requestJson<Release>('GET', `/releases/tags/${tag}`, { signal })
+    await client.requestJson('DELETE', `/releases/${id}`, { signal })
+    await client.requestJson('DELETE', `/git/refs/tags/${tag}`, { signal })
+  } catch (error) {
+    if (!hasStatus(error, HttpStatus.notFound)) throw error
+  }
+}
+
 /** Release assets hold files too big or too many for the repository itself. */
 export async function openReleaseStore(repo: WorldRepo, credentials: GitHubCredentials, tag: string, signal?: AbortSignal): Promise<AssetStore> {
   const client = GitHubClient.forRepo(repo, credentials)

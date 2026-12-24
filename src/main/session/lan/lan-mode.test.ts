@@ -201,14 +201,14 @@ describe('lending the world to a game', () => {
     expect(await readdir(join(root, 'home', 'saves'))).toEqual([])
   })
 
-  it('sets an old copy of the group world aside, keeping it', async () => {
+  it('goes beside an old copy of the group world, leaving it where the player has it', async () => {
     await mkdir(lent(), { recursive: true })
     await writeFile(join(lent(), 'level.dat'), levelDat('Amigos'))
     await writeFile(join(lent(), 'velho'), 'velho')
     await bringWorldTo(world, game)
-    expect(await readdir(join(game, 'saves'))).toEqual(['Amigos'])
-    const [kept] = await readdir(join(game, 'Mundos antigos (Glub Glub)'))
-    expect(await readFile(join(game, 'Mundos antigos (Glub Glub)', kept, 'velho'), 'utf8')).toBe('velho')
+    expect(await readdir(join(game, 'saves'))).toEqual(['Amigos', 'Amigos (Glub Glub)'])
+    expect(await readFile(join(lent(), 'velho'), 'utf8')).toBe('velho')
+    expect(await readdir(game)).toEqual(['saves'])
   })
 
   it('goes beside a different world that already has its name', async () => {

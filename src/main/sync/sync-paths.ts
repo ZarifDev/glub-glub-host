@@ -27,6 +27,8 @@ export interface SyncPaths {
   rejectedMods: string
   pendingMods: string
   pickedServerMods: string
+  /** How the player's settings were when every launcher last had the same. */
+  sharedSettings: string
 }
 
 export function isIgnoredPath(repoPath: string): boolean {
@@ -46,6 +48,7 @@ export function syncPathsFor(serverDir: string): SyncPaths {
     game: join(stateDir, 'game'),
     rejectedMods: join(stateDir, 'rejected-mods.json'),
     pendingMods: join(stateDir, 'pending-mods.json'),
-    pickedServerMods: join(stateDir, 'picked-server-mods.json')
+    pickedServerMods: join(stateDir, 'picked-server-mods.json'),
+    sharedSettings: join(stateDir, 'shared-settings.json')
   }
 }

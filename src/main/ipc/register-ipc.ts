@@ -151,7 +151,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
     groups.mods.sendPendingMods().then((hasSent) => hasSent && sessions.wakeSync(), (error: unknown) => console.warn('Mods do servidor novo não enviados', error))
     return uninvited
   })
-  handle(IpcChannel.moveGroup, (_event, repo: WorldRepo, storage: StorageKind) => groups.moveGroup(repo, storage))
+  handle(IpcChannel.moveGroup, (_event, repo: WorldRepo, storage: StorageKind, isOldErased: boolean) => groups.moveGroup(repo, storage, isOldErased))
   handle(IpcChannel.cancelGroupMove, () => groups.cancelGroupMove())
   handle(IpcChannel.requestJoin, (_event, repo: StoredRepo) => groups.requestJoin(repo))
   handle(IpcChannel.requestJoinWithCode, (_event, inviteCode: string) => groups.requestJoinWithCode(inviteCode))

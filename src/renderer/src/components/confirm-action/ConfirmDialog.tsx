@@ -14,12 +14,14 @@ interface ConfirmDialogProps {
   confirmLabel: string
   /** For what cannot be taken back: the button only opens after the time it takes to read, and then shows this icon. */
   readingIcon?: IconDefinition
+  /** Another way to say yes, without what the first one takes away. */
+  alternative?: { label: string; onConfirm: () => void }
   onConfirm: () => void
   onCancel: () => void
 }
 
 /** Floats over the screen, so asking never moves the content under it. */
-export function ConfirmDialog({ title, warning, confirmLabel, readingIcon, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, warning, confirmLabel, readingIcon, alternative, onConfirm, onCancel }: ConfirmDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
@@ -55,6 +57,7 @@ export function ConfirmDialog({ title, warning, confirmLabel, readingIcon, onCon
         <h3 className="confirm-dialog-title">{title}</h3>
         <p className="confirm-dialog-warning">{warning}</p>
         <Button label={confirmLabel} icon={readingIcon} countdown={secondsLeft} variant="danger" isDisabled={secondsLeft > 0} onClick={() => void finish(onConfirm)} />
+        {alternative && <Button label={alternative.label} variant="secondary" onClick={() => void finish(alternative.onConfirm)} />}
         <Button label="Cancelar" variant="danger-secondary" onClick={() => void finish(onCancel)} />
       </div>
     </dialog>

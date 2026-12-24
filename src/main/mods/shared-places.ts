@@ -3,16 +3,16 @@
  * Without knowing the mod or its format, this keeps the files of both the same, removals included.
  */
 import { createHash } from 'node:crypto'
-import { readdir, rm } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import { copyFileAtomic, isZeroed, PARTIAL_FILE_SUFFIX, readFileIfExists, readOwnJson, statIfExists, writeJsonAtomic } from '../storage/stored-file'
-import { backupSettings } from './settings-backups'
 import { FEW_REMOVALS, KNOWN_FORMAT_FOLDERS } from './shared-marks'
 import { findWorldPlaces, isInside, type WorldNames, type WorldPlace } from './world-places'
 
 const STATE_FILE = 'glub-glub-places.json'
 // Folders where many mods write side by side: the mod is the one inside.
 const SHARED_PARENTS = new Set(['config', 'local'])
+const DRAWING = /\.(png|jpe?g|webp)$/i
 // Made again by the mod itself. Only folders: a player may give a mark any name.
 const TEMPORARY = /cache[^\\/]*[\\/]/i
 
@@ -86,13 +86,26 @@ async function readVersion(gameDir: string, path: string, synced: SyncedFiles): 
   return { path, hash: createHash('sha1').update(content).digest('hex'), size: content.length, changedAt: stats.mtimeMs, isUsable: !isZeroed(content) }
 }
 
-/** The version the others follow: the one changed since they were the same, or at first the one with most in it. */
-function chooseVersion(versions: Version[], synced: SyncedFiles): Version | undefined {
+const linesOf = async (path: string): Promise<Set<string>> => new Set((await readFile(path, 'latin1')).split(/\r?\n/).filter(Boolean))
+
+/** The one that has all the others have. Without knowing the format, two that each lack something cannot be put together. */
+async function findWhole(gameDir: string, versions: Version[]): Promise<Version | undefined> {
+  const [largest, ...others] = [...new Map(versions.map((version) => [version.hash, version])).values()].sort((first, second) => second.size - first.size)
+  // Of a piece of a drawn map, the more explored one; the rest is drawn again by walking there.
+  if (!largest || others.length === 0 || DRAWING.test(largest.path)) return largest
+  const lines = await linesOf(join(gameDir, largest.path))
+  for (const other of others) for (const line of await linesOf(join(gameDir, other.path))) if (!lines.has(line)) return undefined
+  return largest
+}
+
+/** The version the others follow: the one changed since they were the same. Undefined leaves each as it is, so nothing is lost. */
+async function chooseVersion(gameDir: string, versions: Version[], synced: SyncedFiles): Promise<Version | undefined> {
   const usable = versions.filter(({ isUsable }) => isUsable)
-  const known = usable.filter(({ path }) => synced[path] !== undefined)
-  const changed = known.filter(({ path, hash }) => synced[path].hash !== hash)
-  if (changed.length > 0) return changed.sort((first, second) => second.changedAt - first.changedAt)[0]
-  return known[0] ?? usable.sort((first, second) => second.size - first.size || second.changedAt - first.changedAt)[0]
+  const settled = usable.filter(({ path, hash }) => synced[path]?.hash === hash)
+  const news = usable.filter((version) => !settled.includes(version))
+  if (news.length === 0) return settled[0]
+  const isFirstTime = news.some(({ path }) => synced[path] === undefined)
+  return findWhole(gameDir, isFirstTime ? [...news, ...settled] : news)
 }
 
 /** Places that lost files in a way that looks like the player removing them, not like a folder replaced. */
@@ -114,12 +127,11 @@ async function syncPlaces(gameDir: string, places: WorldPlace[], synced: SyncedF
     const versions = await Promise.all(paths.map((place) => readVersion(gameDir, join(place, file), synced)))
     const isRemoved = versions.some(({ path, hash }, index) => hash === undefined && synced[path] !== undefined && trusted.has(paths[index])) &&
       versions.every(({ path, hash }) => hash === undefined || hash === synced[path]?.hash)
-    const chosen = isRemoved ? undefined : chooseVersion(versions, synced)
+    const chosen = isRemoved ? undefined : await chooseVersion(gameDir, versions, synced)
     if (!isRemoved && !chosen) continue
     for (const { path, hash } of versions) {
       if (hash !== chosen?.hash) {
         const target = join(gameDir, path)
-        if (hash !== undefined) await backupSettings(target, gameDir, join('marks', path))
         if (chosen) await copyFileAtomic(join(gameDir, chosen.path), target)
         else await rm(target, { force: true })
       }

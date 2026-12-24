@@ -22,7 +22,7 @@ import { runConcurrently } from '../storage/run-concurrently'
 import { RecentValues } from '../storage/recent-values'
 import { DocRegister, DriveConflictError, type RegisterState } from './doc-register'
 import type { DriveCredentials } from './drive-credentials'
-import { BLOB_NAME, findUnusedFiles, RETIRED_NAME, SNAPSHOT_NAME } from './drive-cleanup'
+import { BLOB_NAME, findUnusedFiles, isDisposable, RETIRED_NAME, SNAPSHOT_NAME } from './drive-cleanup'
 import { copyDriveFile, createDriveItem, driveDownloadUrl, inFolder, listDriveFiles, nameContains, named, ownedBy, updateDriveItem, uploadDriveFile } from './drive-files'
 import { DriveBlobs } from './drive-blobs'
 import { decodeSnapshot, encodeSnapshot, fileIdsOf, type DriveSnapshot } from './drive-snapshot'
@@ -205,6 +205,19 @@ export class DriveStorage implements GroupStorage {
     // Someone sent a world meanwhile: what is in use has to be read again, which the next upload does.
     if (String(await readHeads()) !== String(heads)) return
     for (const { id } of findUnusedFiles(files, kept, this.serverNow())) await updateDriveItem(this.client, id, { trashed: true })
+  }
+
+  async dropLeftFiles(signal: AbortSignal): Promise<void> {
+    const kept = new Set<string>()
+    for (const branch of [WORLD_BRANCH, PLAYERS_BRANCH]) {
+      const head = await this.readHead(branch, signal)
+      if (!head) continue
+      kept.add(head)
+      for (const blob of (await this.loadSnapshot(head, signal)).blobs.values()) for (const id of fileIdsOf(blob)) kept.add(id)
+    }
+    const files = await listDriveFiles(this.client, `${inFolder(this.folderId)} and ${ownedBy('me')} and trashed = false`, 'id,name', signal)
+    const left = files.filter(({ id, name }) => !kept.has(id) && (isDisposable(name) || name.startsWith(ASSET_PREFIX)))
+    for (const { id } of left) await updateDriveItem(this.client, id, { trashed: true }, signal)
   }
 
   /**

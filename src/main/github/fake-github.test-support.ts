@@ -114,12 +114,19 @@ export class FakeGitHub {
     return this.json({ url: this.assetUrl(repoName, id) })
   }
 
+  assetNames = (repoName: string): string[] => this.repos.get(repoName)!.assets.map(({ name }) => name)
+
   private assetUrl = (repoName: string, id: number): string => `https://api.github.com/repos/${repoName}/releases/assets/${id}`
 
   private answerReleases(repoName: string, repo: FakeRepo, method: string, path: string): Response {
     const assetId = /^\/releases\/assets\/(\d+)$/.exec(path)?.[1]
     if (assetId) return new Response(new Uint8Array(repo.assets.find(({ id }) => id === Number(assetId))!.content))
     if (method === 'POST') repo.hasRelease = true
+    if (method === 'DELETE') {
+      repo.hasRelease = false
+      repo.assets = []
+      return this.json({}, 204)
+    }
     if (!repo.hasRelease) return this.json({ message: 'Not Found' }, 404)
     return this.json({ id: 1, assets: repo.assets.map(({ id, name }) => ({ id, name, state: 'uploaded', url: this.assetUrl(repoName, id) })) })
   }

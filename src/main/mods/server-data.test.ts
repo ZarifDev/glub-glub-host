@@ -49,21 +49,19 @@ describe('data kept by server address', () => {
     expect(await read(dir, region('localhost'))).toBe('muito mais explorado')
     expect(await read(dir, bookmarks('localhost'))).toContain('picareta')
     expect(await read(dir, bookmarks('localhost'))).toContain('mesa')
-    // The old folders left the game's list but are all kept, as is what was written over.
     expect(await readdir(join(dir, 'xaero/minimap'))).toEqual(['Multiplayer_localhost', 'Multiplayer_mc.alheio.net'])
-    const kept = await readdir(join(dir, 'glub-glub-backup'), { recursive: true })
-    expect(kept.filter((path) => path.endsWith(WORLD)).length).toBeGreaterThanOrEqual(3)
+    expect(await readdir(dir)).not.toContain('glub-glub-backup')
   })
 
-  it('brings together what each launcher had, and what a copy between them set aside', async () => {
+  it('brings together what each launcher had', async () => {
     const official = await game({ [bookmarks('localhost')]: '[{"value":"a"}]', [waypoints('localhost')]: 'waypoint:Oficial:O:1\n' })
-    const prism = await game({ [waypoints('26.1.2.3')]: 'waypoint:Prism:P:2\n', [`glub-glub-backup/${waypoints('localhost')}`]: 'waypoint:Sumido:S:3\n' })
+    const prism = await game({ [waypoints('26.1.2.3')]: 'waypoint:Prism:P:2\n' })
 
     await unifyServerData([official, prism], SERVER)
 
     for (const dir of [official, prism]) {
       const merged = await read(dir, waypoints('localhost'))
-      for (const name of ['Oficial', 'Prism', 'Sumido']) expect(merged).toContain(name)
+      for (const name of ['Oficial', 'Prism']) expect(merged).toContain(name)
       expect(await read(dir, bookmarks('localhost'))).toContain('"a"')
     }
   })
@@ -80,32 +78,22 @@ describe('data kept by server address', () => {
     expect(await read(dir, waypoints('localhost'))).not.toContain('Teste')
   })
 
-  it('leaves a copy of the world on another server apart, and gives back what was taken from it', async () => {
+  it('leaves a copy of the world on another server apart', async () => {
     const other = 'host.alheia.net'
-    const taken = 'glub-glub-backup/unified-1'
     const dir = await game({
       [bookmarks('localhost')]: '[]',
       [waypoints('localhost')]: 'waypoint:Servidor:G:1\n',
       [waypoints(other)]: 'waypoint:Novo:N:2\n',
-      [region(other)]: 'novo',
-      [`${taken}/${region(other)}`]: 'muito mais explorado',
-      [`${taken}/${waypoints(other)}`]: 'waypoint:Antigo:A:3\n',
-      [`${taken}/${region('26.1.2.3')}`]: 'do servidor'
+      [region(other)]: 'novo'
     })
 
     await unifyServerData([dir], SERVER)
     await unifyServerData([dir], SERVER)
 
-    expect(await read(dir, region(other))).toBe('muito mais explorado')
-    expect(await read(dir, waypoints(other))).toBe('waypoint:Novo:N:2\nwaypoint:Antigo:A:3\n')
+    expect(await read(dir, region(other))).toBe('novo')
+    expect(await read(dir, waypoints(other))).toBe('waypoint:Novo:N:2\n')
     expect(await read(dir, waypoints('localhost'))).toBe('waypoint:Servidor:G:1\n')
     expect(await readdir(join(dir, 'xaero/world-map'))).toEqual([`Multiplayer_${other}`])
-    expect(await read(dir, `${taken}/returned/${region(other)}`)).toBe('muito mais explorado')
-
-    // Explored there since: a second pass brings nothing old back.
-    await writeFile(join(dir, waypoints(other)), 'waypoint:Novo:N:2\n')
-    await unifyServerData([dir], SERVER)
-    expect(await read(dir, waypoints(other))).toBe('waypoint:Novo:N:2\n')
   })
 
   it('touches nothing of a server that was never the group', async () => {

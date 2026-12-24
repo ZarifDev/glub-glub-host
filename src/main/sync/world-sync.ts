@@ -6,7 +6,6 @@ import { bringWorldHome } from '../session/lan/lan-world-place'
 import { moveSingleplayerPlayer } from '../world/singleplayer-player'
 import { LEVEL_FILE } from '../world/world-files'
 import type { StoredVersion } from './blob-reader'
-import { saveConflictCopy } from './conflict-copy'
 import { repairFromPrevious } from './damaged-files'
 import { HashCache } from './hash-cache'
 import type { LocalFiles } from './local-files'
@@ -20,10 +19,11 @@ import { syncPathsFor, type SyncPaths } from './sync-paths'
 import { loadSyncState, saveSyncState, type SyncState } from './sync-state'
 import type { SyncListener } from './transfer-progress'
 import { findPushCandidates } from './upload-files'
-import { backupWorld } from './world-backup'
+import { backupWorld, keepNewestBackups } from './world-backup'
 import { assertWorldClosed, WorldMissingError } from './world-errors'
 import { isWorldPath, listLayoutFiles, localPathOf, type WorldLayout } from './world-layout'
 
+const BACKUP_FAILED_MESSAGE = 'O backup do mundo falhou'
 const LEVEL_PATH = `${WORLD_FOLDER}/${LEVEL_FILE}`
 const FINAL_COMMIT_TITLE = 'Mundo salvo'
 
@@ -84,21 +84,20 @@ export class WorldSync {
   }
 
   /**
-   * Leaves the local world ready to be the newest one: downloaded when only the remote changed, kept aside
-   * as a copy when both did. Returns the copy's folder name in that case.
+   * Leaves the local world ready to be the newest one: downloaded when the remote changed. When both did, the local
+   * version is in the backups, and the answer is true.
    */
-  async reconcile(facts: SyncFacts, signal: AbortSignal): Promise<string | undefined> {
+  async reconcile(facts: SyncFacts, signal: AbortSignal): Promise<boolean> {
     await this.assertWorldClosed()
     const action = decideSync(facts)
-    if (action === 'download') await this.pull(signal)
-    if (action === 'keep-copy') return this.keepLocalCopyThenPull(signal)
+    if (action === 'download' || action === 'replace-changed') await this.pull(signal)
     if (action === 'upload') await this.prepareUpload(facts, signal)
-    return undefined
+    return action === 'replace-changed'
   }
 
   async pull(signal: AbortSignal): Promise<void> {
     await this.assertWorldClosed()
-    if (await this.hasLocalChanges()) await this.backup(signal)
+    if ((await this.hasLocalChanges()) && !(await this.backup(signal))) throw new Error(BACKUP_FAILED_MESSAGE)
     const cache = (await this.loadCache()).fork()
     const head = await this.pullInto(cache, signal)
     await this.saveMemory(cache)
@@ -159,31 +158,29 @@ export class WorldSync {
     await assertWorldClosed(await this.deps.resolveWorldDir())
   }
 
-  async backup(signal?: AbortSignal): Promise<void> {
+  /** Answers whether there is one, or no world to keep. */
+  async backup(signal?: AbortSignal): Promise<boolean> {
     const chosen = (await this.deps.readBackupsDir?.()) ?? this.paths.backups
     // A chosen folder can be on a drive that is gone, and the world is about to be replaced.
-    for (const backupsDir of new Set([chosen, this.paths.backups])) {
+    const folders = [...new Set([chosen, this.paths.backups])]
+    for (const backupsDir of folders) {
       try {
-        await backupWorld(await this.deps.resolveWorldDir(), backupsDir, new Date(), await this.deps.readBackupLimit(), signal)
-        return
+        const limit = await this.deps.readBackupLimit()
+        await backupWorld(await this.deps.resolveWorldDir(), backupsDir, new Date(), limit, signal)
+        await keepNewestBackups(folders, limit).catch((error: unknown) => console.warn('Backups antigos mantidos', error))
+        return true
       } catch (error) {
         if (signal?.aborted) throw error
         console.warn('Backup local não feito', backupsDir, error)
       }
     }
+    return false
   }
 
   private async hasLocalChanges(): Promise<boolean> {
     const state = await this.readState()
     if (state.hasUnsentChanges) return true
     return !(await (await this.loadCache()).isUnchanged(await listLayoutFiles(await this.layout())))
-  }
-
-  /** `pull` backs up the local changes too, so the copy is never the only place they live. */
-  private async keepLocalCopyThenPull(signal: AbortSignal): Promise<string> {
-    const copy = await saveConflictCopy(await this.deps.resolveWorldDir(), new Date())
-    await this.pull(signal)
-    return copy
   }
 
   /** A settings-only commit moved the branch: take its server files, keep the local world, and push on top of it. */

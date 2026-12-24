@@ -15,6 +15,7 @@ import { ServerMemberMenu, type MemberMenuTarget } from '../member-menu/ServerMe
 import { ProfileButton } from '../profile-button/ProfileButton'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { Button } from '../button/Button'
+import { CardColorTuning } from '../card-color-tuning/CardColorTuning'
 import { ServerList } from '../server-list/ServerList'
 import { ServerMenu, type ServerMenuTarget } from '../server-removal/ServerMenu'
 import type { ServerRemoval } from '../server-removal/use-server-removal'
@@ -127,6 +128,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
                 onOpen={() => openMember(memberMenu.server, memberMenu.member.login)}
               />
             )}
+            {import.meta.env.DEV && <CardColorTuning />}
             <Button label="Entrar" hint="Entra em um servidor com convite" icon={faRightToBracket} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('code')} />
             <Button label="Criar" hint="Cria um servidor novo" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked || isDrafting} onClick={() => onChooseGroupStep('create')} />
           </footer>

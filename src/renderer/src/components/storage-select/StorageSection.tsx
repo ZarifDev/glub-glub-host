@@ -32,11 +32,12 @@ export function StorageSection({ group, profile, isEditable, moveProgress, onReq
     if (accountOfKind(profile, kind)) setChosen(kind)
     else onRequestLogin(kind)
   }
-  const move = (kind: StorageKind) => {
+  const move = (kind: StorageKind, isOldErased: boolean) => {
     setChosen(undefined)
     void run(async () => {
-      await hostApi.moveGroup(group, kind)
+      const leftover = await hostApi.moveGroup(group, kind, isOldErased)
       onMoved()
+      if (leftover) throw new Error(leftover)
     })
   }
   return (
@@ -52,9 +53,10 @@ export function StorageSection({ group, profile, isEditable, moveProgress, onReq
       {chosen && (
         <ConfirmDialog
           title={`Mudar para o ${STORAGE_LABELS[chosen]}?`}
-          warning="Cada membro aceita de novo. Os operadores são zerados."
-          confirmLabel="Mudar"
-          onConfirm={() => move(chosen)}
+          warning={`Cada membro aceita de novo e os operadores são zerados. Apagar do ${STORAGE_LABELS[current]} não tem volta.`}
+          confirmLabel="Mudar e apagar o antigo"
+          alternative={{ label: 'Mudar e manter o antigo', onConfirm: () => move(chosen, false) }}
+          onConfirm={() => move(chosen, true)}
           onCancel={() => setChosen(undefined)}
         />
       )}

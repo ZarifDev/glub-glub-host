@@ -1,12 +1,11 @@
 import { totalmem } from 'node:os'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { WorldRepo, ModPack } from '../../shared/contract'
 import { openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { readGroupSettings } from '../group/group-settings'
 import { timed } from '../session/step-timing'
 import { serverMemoryMb } from '../session/minecraft/memory-budget'
-import { restoreEntityTicks } from '../session/minecraft/entity-ticks'
 import type { ProgressListener } from '../setup/download-file'
 import { ensureJava } from '../setup/java-runtime'
 import { assertSafeVersion, fetchServerRelease } from '../setup/version-manifest'
@@ -24,6 +23,7 @@ import { extrasVersion } from './pack-extras'
 import { MODS_FOLDER } from './pack-folders'
 import { isStampedWith, readSettingsStamp, sharePlayerSettings, stampSettings } from './player-settings'
 import { unifyServerData } from './server-data'
+import { SettingsMemory } from './settings-memory'
 import { shareJarStorage } from './shared-jars'
 import { shareMarks } from './shared-marks'
 import { sharePlaces } from './shared-places'
@@ -40,6 +40,8 @@ import { prismInstanceId, savePrismInstance } from './prism-instance'
 
 // Nobody is in a match while the app waits for the host to open the world, so looking is cheap enough.
 const WAITING_LOOKUP_INTERVAL_MS = 10_000
+// Earlier versions kept here a copy of every setting they replaced.
+const OLD_COPIES_FOLDER = 'glub-glub-backup'
 const SETTINGS_RETRY_MS = 30_000
 const LOADER_PROFILE_TIMEOUT_MS = 120_000
 // In the app's data folder and in the names of the instances it makes.
@@ -159,19 +161,22 @@ export class GroupMods {
   private async shareSettings(gameDirs: string[], packSettings?: string): Promise<void> {
     if (this.isClosed) return
     try {
-      await restoreEntityTicks(gameDirs, async () => this.isClosed || isAnyGameRunning())
+      for (const dir of gameDirs) await rm(join(dir, OLD_COPIES_FOLDER), { recursive: true, force: true })
       const stamp = await readSettingsStamp(gameDirs, packSettings)
       if (await isStampedWith(stamp, gameDirs)) return
-      const isDone = !(await isAnyGameRunning()) && (await timed('levar os ajustes aos outros launchers', () => this.copySettings(gameDirs)))
-      if (isDone) await stampSettings(stamp, gameDirs)
-      else this.retrySettings(gameDirs, packSettings)
+      const memory = await SettingsMemory.load(syncPathsFor(this.deps.serverDir).sharedSettings, stamp)
+      const isDone = !(await isAnyGameRunning()) && (await timed('levar os ajustes aos outros launchers', () => this.copySettings(gameDirs, memory)))
+      if (isDone) {
+        await stampSettings(stamp, gameDirs)
+        await memory.save()
+      } else this.retrySettings(gameDirs, packSettings)
     } catch (error) {
       console.warn('Ajustes de jogo não copiados entre os launchers', error)
     }
   }
 
   /** Answers whether it got to the end, with no game opened on the way. */
-  private async copySettings(gameDirs: string[]): Promise<boolean> {
+  private async copySettings(gameDirs: string[], memory: SettingsMemory): Promise<boolean> {
     let unifyError: unknown
     // Before the copy between launchers, so what is copied is already whole.
     await unifyServerData(gameDirs, listedNameOf(this.deps.repo)).catch((error: unknown) => (unifyError = error))
@@ -179,7 +184,7 @@ export class GroupMods {
     // Both names the world may have in a game's saves.
     const world = basename(await this.deps.worldLocation.resolveWorldDir(this.deps.repo))
     const names = { worlds: [world, `${world} (Glub Glub)`], serverName: listedNameOf(this.deps.repo) }
-    if (!(await sharePlayerSettings(gameDirs, names, shouldPause))) return false
+    if (!(await sharePlayerSettings(gameDirs, names, shouldPause, memory))) return false
     if (await shouldPause()) return false
     await shareMarks(gameDirs, names.worlds, names.serverName)
     if (!(await sharePlaces(gameDirs, names, shouldPause))) return false

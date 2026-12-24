@@ -18,10 +18,10 @@ export interface SyncPassDeps {
 export type SyncPassOutcome =
   | { kind: 'waiting-host' }
   | { kind: 'waiting-world-closed' }
-  | { kind: 'done'; conflictCopy?: string; worldBytes: number; lastUpload?: LastUpload }
+  | { kind: 'done'; hasConflict: boolean; worldBytes: number; lastUpload?: LastUpload }
 
 /**
- * One look at the world: download what others sent, upload what was played here, keep a copy when both
+ * One look at the world: download what others sent, upload what was played here, take the others' when both
  * changed. Never touches a world another host holds or that Minecraft has open.
  */
 export async function runSyncPass(deps: SyncPassDeps, signal: AbortSignal): Promise<SyncPassOutcome> {
@@ -31,15 +31,15 @@ export async function runSyncPass(deps: SyncPassDeps, signal: AbortSignal): Prom
   const inspection = await worldSync.inspect(signal)
   const action = decideSync(inspection.facts)
   if (action !== 'none') deps.onAction(action)
-  let conflictCopy: string | undefined
+  let hasConflict = false
   if (action === 'upload') {
     if (!(await uploadWithLock(deps, signal))) return { kind: 'waiting-host' }
   } else {
-    conflictCopy = await worldSync.reconcile(inspection.facts, signal)
+    hasConflict = await worldSync.reconcile(inspection.facts, signal)
     await lease.releaseLeftoverUploadLock()
   }
   const after = action === 'none' ? inspection : await worldSync.inspect(signal)
-  return { kind: 'done', conflictCopy, worldBytes: after.worldBytes, lastUpload: after.lastUpload }
+  return { kind: 'done', hasConflict, worldBytes: after.worldBytes, lastUpload: after.lastUpload }
 }
 
 /**

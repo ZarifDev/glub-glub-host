@@ -35,11 +35,10 @@ it('keeps a file for each mark the same in both places, removals included', asyn
 
 it('keeps a single file the same, following the side changed last and not the date', async () => {
   const [alone, online] = [join('outro', 'Meus-Amigos.points'), join('outro', 'localhost.points')]
-  await put(alone, 'casa, mina, vila', new Date('2026-01-01'))
-  await put(online, 'novo')
+  await put(alone, 'casa\nmina\nvila', new Date('2026-01-01'))
+  await put(online, 'casa')
   await run()
-  expect(await read(online)).toBe('casa, mina, vila')
-  expect(await read(join('glub-glub-backup', 'marks', online))).toBe('novo')
+  expect(await read(online)).toBe('casa\nmina\nvila')
   await put(online, 'casa', new Date('2025-01-01'))
   await run()
   expect(await read(alone)).toBe('casa')
@@ -100,4 +99,23 @@ it('brings the drawn map too, and goes on from where a game stopped it', async (
   await put(join('mapa', 'localhost', '0_0.png'), 'mais explorado')
   await run()
   expect(await read(join('mapa', 'Meus-Amigos', '0_0.png'))).toBe('mais explorado')
+})
+
+it('never writes over what the other side lacks, and leaves no copy behind', async () => {
+  const [alone, online] = [join('outro', 'Meus-Amigos.points'), join('outro', 'localhost.points')]
+  await put(alone, 'casa\nmina')
+  await put(online, 'casa\nponte')
+  await run()
+  expect([await read(alone), await read(online)]).toEqual(['casa\nmina', 'casa\nponte'])
+  // Put together by the player on one side, it goes to the other.
+  await put(online, 'casa\nponte\nmina')
+  await run()
+  expect(await read(alone)).toBe('casa\nponte\nmina')
+  // Marked on both since then.
+  await put(alone, 'casa\nponte\nmina\nfarol')
+  await put(online, 'casa\nponte\nmina\nporto')
+  await run()
+  expect(await read(alone)).toContain('farol')
+  expect(await read(online)).toContain('porto')
+  expect((await readdir(game)).sort()).toEqual(['glub-glub-places.json', 'outro'])
 })

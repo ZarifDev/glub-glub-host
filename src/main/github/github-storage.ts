@@ -33,9 +33,9 @@ import {
   readCommitAuthor,
   readCommitTree
 } from './git-data'
-import { readPatchHistory } from './patch-branch'
+import { PATCH_BRANCH, readPatchHistory } from './patch-branch'
 import { publishVersion } from './publish-version'
-import { openReleaseStore } from './release-assets'
+import { deleteRelease, openReleaseStore } from './release-assets'
 import { deleteRepoFile, isWriteConflict, readRepoFile, writeRepoFile } from './repo-file'
 import { downloadSnapshot } from './snapshot-download'
 import { uploadBlobs } from './upload-blobs'
@@ -158,6 +158,12 @@ export class GitHubStorage implements GroupStorage {
 
   openAssetStore(signal?: AbortSignal): Promise<AssetStore> {
     return openReleaseStore(this.repo, this.credentials, MODS_RELEASE_TAG, signal)
+  }
+
+  /** GitHub itself clears what no branch has. */
+  async dropLeftFiles(signal: AbortSignal): Promise<void> {
+    if (await this.readHead(PATCH_BRANCH, signal)) await this.deleteBranch(PATCH_BRANCH, signal)
+    await deleteRelease(this.client, MODS_RELEASE_TAG, signal)
   }
 
   private async treeOf(commit: string | undefined, signal: AbortSignal): Promise<string | undefined> {

@@ -89,8 +89,6 @@ async function copyThroughPartial(source: string, target: string): Promise<void>
   await rename(partialPath, target)
 }
 
-const DAMAGED_FILE_SUFFIX = '.damaged'
-
 class DamagedFileError extends Error {
   constructor(path: string, cause: unknown) {
     super(`Arquivo estragado: ${basename(path)}`, { cause })
@@ -112,14 +110,14 @@ export async function startsZeroed(path: string): Promise<boolean> {
   }
 }
 
-/** For the app's own files, which it can write again: a damaged one is set aside instead of stopping the app for good. */
+/** For the app's own files, which it can write again: a damaged one goes instead of stopping the app for good. */
 export async function readOwnJson<T>(path: string): Promise<T | undefined> {
   try {
     return await readJsonIfExists<T>(path)
   } catch (error) {
     if (!(error instanceof DamagedFileError)) throw error
-    console.warn('Arquivo estragado, guardado à parte', path, error)
-    await rename(path, path + DAMAGED_FILE_SUFFIX)
+    console.warn('Arquivo estragado, apagado', path, error)
+    await rm(path, { force: true })
     return undefined
   }
 }

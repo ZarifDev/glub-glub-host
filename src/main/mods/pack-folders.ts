@@ -32,6 +32,9 @@ const canBeOfPack = (folder: string): boolean => !NEVER_OF_PACK.has(folder.toLow
 /** A list or archive from the group could name any file, such as a jar in the mods folder. */
 export const isPackFolderFile = (file: string): boolean => isSafeRelativePath(file) && file.includes('/') && canBeOfPack(rootOf(file))
 
+/** Any other may hold what a mod saves for the player, such as a map. */
+export const isUsualFolder = (folder: string): boolean => USUAL_FOLDERS.includes(folder.toLowerCase())
+
 export const isForServer = (folder: string): boolean => !ONLY_FOR_PLAYERS.has(folder.toLowerCase())
 
 async function readPackRecords(gameDir: string): Promise<string[]> {

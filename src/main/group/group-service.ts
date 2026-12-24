@@ -25,6 +25,7 @@ import { GROUP_CHANGED_MESSAGE, NO_GROUP_MESSAGE, SavedGroups, UNKNOWN_GROUP_MES
 import type { ProfileStore } from '../account/profile-store'
 import type { ExtrasCache } from '../mods/extras-cache'
 import type { GroupBeacon } from '../lan/group-beacon'
+import { dropGroupContents } from '../group-storage/drop-group-contents'
 import { createGroupRepo, isDriveCredentials, listGroupInvites, openGroupAccess, openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { SESSION_ACTIVE_MESSAGE, type RemoteActivityObservation } from '../session/session-controller'
 import type { RadminNetworks } from '../setup/radmin-network'
@@ -59,6 +60,7 @@ const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
 const MOVE_START: TransferProgress = { doneBytes: 0, totalBytes: 0 }
 const MOVING_MESSAGE = 'O servidor está mudando de lugar'
 const DELETING_MESSAGE = 'O servidor está sendo excluído'
+const OLD_PLACE_LEFT_MESSAGE = 'Mudou, mas o antigo não foi apagado'
 const NETWORK_LEFT_MESSAGE = 'Excluído, menos a rede no Radmin'
 const FILES_LEFT_MESSAGE = 'Excluído, menos arquivos abertos neste PC'
 const BOTH_LEFT_MESSAGE = 'Excluído, menos a rede no Radmin e arquivos abertos'
@@ -264,14 +266,16 @@ export class GroupService {
     return { ...group, radminNetwork }
   }
 
-  async moveGroup(repo: WorldRepo, kind: StorageKind): Promise<void> {
+  /** Answers with what could not be done after the group had already moved. */
+  async moveGroup(repo: WorldRepo, kind: StorageKind, isOldErased = false): Promise<string | undefined> {
     this.assertNoActiveSession()
     const { credentials, group, profile } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
-    if (storageKindOf(group) === kind) return
+    if (storageKindOf(group) === kind) return undefined
     const destination = await this.saved.requireSignedIn(kind)
     await this.assertNoUnsentWorld(group)
     this.assertGroupUnused()
     const abort = new AbortController()
+    let leftover: string | undefined
     const run = async (): Promise<void> => {
       try {
         this.deps.publishMoveProgress(MOVE_START)
@@ -282,6 +286,7 @@ export class GroupService {
         const moved = await moveGroup({ group, credentials, login, playerName: profile.playerName || login, to: { repo: target, credentials: destination.credentials }, onProgress, signal: abort.signal })
         await this.redirectEarlierPlaces(group, moved)
         await this.followMove(group, moved)
+        if (isOldErased) leftover = await this.eraseOldPlace(group, credentials)
       } catch (error) {
         if (!abort.signal.aborted) throw error
       } finally {
@@ -292,6 +297,18 @@ export class GroupService {
     }
     this.move = { abort, done: run() }
     await this.move.done
+    return leftover
+  }
+
+  /** The group is whole in the new place by now, so trouble here only leaves the copy. */
+  private async eraseOldPlace(group: Group, credentials: StorageCredentials): Promise<string | undefined> {
+    try {
+      await dropGroupContents(openGroupStorage(group, credentials), new AbortController().signal)
+      return undefined
+    } catch (error) {
+      console.warn('Lugar antigo do servidor não apagado', error)
+      return OLD_PLACE_LEFT_MESSAGE
+    }
   }
 
   /** Answers once the group's lock is free again. */

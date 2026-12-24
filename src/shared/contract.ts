@@ -299,8 +299,6 @@ export interface SyncStatus {
   progress?: TransferProgress
   message?: string
   retryAt?: string
-  /** Folder in saves holding the local version kept aside after a conflict. */
-  conflictCopy?: string
   lastUpload?: LastUpload
   worldBytes?: number
 }
@@ -453,8 +451,11 @@ export interface GlubGlubHostApi {
   listMinecraftVersions(): Promise<string[]>
   /** Answers with the logins that could not be invited. */
   createGroup(request: CreateGroupRequest): Promise<string[]>
-  /** Copies the group to the other storage and moves everyone there; the old one keeps what it had. */
-  moveGroup(repo: WorldRepo, storage: StorageKind): Promise<void>
+  /**
+   * Copies the group to the other storage and moves everyone there. The old one keeps what it had, unless it is to be
+   * erased, and then only the way to the new place stays. Answers with what was left undone.
+   */
+  moveGroup(repo: WorldRepo, storage: StorageKind, isOldErased: boolean): Promise<string | undefined>
   cancelGroupMove(): Promise<void>
   requestJoin(repo: StoredRepo): Promise<void>
   requestJoinWithCode(inviteCode: string): Promise<void>

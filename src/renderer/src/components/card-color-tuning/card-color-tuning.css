@@ -1,0 +1,20 @@
+.card-color-tuning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.card-color-tuning > input[type='color'] {
+  flex: none;
+  inline-size: var(--size-avatar);
+  block-size: var(--size-avatar-compact);
+  padding: 0;
+  cursor: pointer;
+}
+
+.card-color-tuning > input[type='range'] {
+  flex: 1;
+  min-inline-size: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

@@ -19,7 +19,7 @@ describe('decideSync', () => {
   })
 
   it('keeps a copy when both sides changed the world', () => {
-    expect(decideSync({ ...inSync, isLocalChanged: true, isRemoteMoved: true, isRemoteWorldChanged: true })).toBe('keep-copy')
+    expect(decideSync({ ...inSync, isLocalChanged: true, isRemoteMoved: true, isRemoteWorldChanged: true })).toBe('replace-changed')
   })
 
   it('downloads the group files even when there is no world yet', () => {

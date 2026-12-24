@@ -155,6 +155,8 @@ export interface GroupStorage {
   readPatchHistory?(signal: AbortSignal): Promise<PatchHistory>
 
   openAssetStore(signal?: AbortSignal): Promise<AssetStore>
+  /** For a group that is no longer here: the mods, and every file that belongs to no version. */
+  dropLeftFiles(signal: AbortSignal): Promise<void>
 }
 
 export class BranchMovedError extends Error {

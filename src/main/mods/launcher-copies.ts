@@ -1,4 +1,4 @@
-import { readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ModFile, ModPack } from '../../shared/contract'
 import { copyFileAtomic, isMissingFileError, startsZeroed, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
@@ -107,8 +107,8 @@ async function findClashes(extras: string[], kept: ModFile[], sourceDir: string,
 }
 
 /**
- * Brings the player's own copy of the pack up to the group's list. Nothing is deleted: an older version, or a
- * mod the group dropped after this app put it there, is only switched off. Answers whether anything changed.
+ * Brings the player's own copy of the pack up to the group's list. What this app put there and is no longer of the
+ * group goes; a jar of the player's that clashes with one of the group is only switched off. Answers whether anything changed.
  */
 export async function syncPackCopy(pack: ModPack, sourceDir: string, modsDir: string, readerFor = jarEntryReader): Promise<boolean> {
   const recordPath = join(dirname(modsDir), PLACED_RECORD)
@@ -126,10 +126,12 @@ export async function syncPackCopy(pack: ModPack, sourceDir: string, modsDir: st
   // Under a pack name but not the file the pack has, with the good one elsewhere: a power cut leaves this.
   const comingIn = new Set(incoming.map((file) => file.name))
   const spoiled = jars.filter((name) => wanted.has(name) && !kept.has(name) && !comingIn.has(name))
-  const leaving = [...new Set([...dropped, ...clashes, ...spoiled])]
-  if (leaving.length === 0 && incoming.length === 0) return false
+  const own = new Set([...dropped, ...spoiled])
+  const switchedOff = clashes.filter((name) => !own.has(name))
+  if (own.size + switchedOff.length === 0 && incoming.length === 0) return false
   // Out before in: a game holding a jar open stops here, never with two versions side by side.
-  for (const name of leaving) await rename(join(modsDir, name), join(modsDir, name + DISABLED_SUFFIX))
+  for (const name of own) await rm(join(modsDir, name), { force: true })
+  for (const name of switchedOff) await rename(join(modsDir, name), join(modsDir, name + DISABLED_SUFFIX))
   // Written first, so a copy cut short still knows which jars are its own.
   await writeJsonAtomic(recordPath, [...new Set([...placed, ...incoming.map((file) => file.name)])].filter((name) => wanted.has(name)))
   for (const file of incoming) await copyFileAtomic(join(sourceDir, file.name), join(modsDir, file.name))

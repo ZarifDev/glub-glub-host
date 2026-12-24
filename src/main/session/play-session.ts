@@ -73,7 +73,7 @@ const LAN_UNSUPPORTED_MESSAGE = 'Nesta versão, use Ligar Servidor'
 const KICKED_MESSAGE = 'Você foi expulso'
 const LAN_FAILED_MESSAGE = 'A LAN falhou, use Ligar Servidor'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
-const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
+const CONFLICT_MESSAGE = 'Sua versão ficou nos backups'
 
 export interface PlaySessionDeps {
   repo: WorldRepo
@@ -488,10 +488,9 @@ export class PlaySession {
     this.publish('checking', { message: CHECKING_WORLD_MESSAGE })
     const { facts } = await this.worldSync.inspect(signal)
     if (facts.isRemoteMoved || !facts.hasLocalWorld) this.publish('downloading', { message: PULLING_MESSAGE })
-    const conflictCopy = await this.worldSync.reconcile(facts, signal)
-    if (conflictCopy) {
-      this.autoSync.noteConflictCopy(conflictCopy)
-      this.publish('downloading', { message: conflictCopyMessage(conflictCopy) })
+    if (await this.worldSync.reconcile(facts, signal)) {
+      this.autoSync.noteConflict()
+      this.publish('downloading', { message: CONFLICT_MESSAGE })
     }
     await this.worldSync.detachSingleplayerPlayer()
   }

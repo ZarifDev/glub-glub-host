@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,7 @@ import { HashCache } from './hash-cache'
 import { inMemoryFile } from './local-files'
 import { SectorMaps } from './sector-maps'
 import { pushFiles } from './push-files'
+import { syncPathsFor } from './sync-paths'
 import { WorldMissingError } from './world-errors'
 import { WorldSync } from './world-sync'
 
@@ -67,6 +68,29 @@ describe('pushFiles after a write', () => {
 })
 
 describe('WorldSync', () => {
+  it('replaces nothing of what was played here when the backup cannot be made', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const serverDir = await mkdtemp(join(tmpdir(), 'servidor-'))
+    const worldDir = join(serverDir, 'mundo')
+    await mkdir(worldDir)
+    await writeFile(join(worldDir, 'level.dat'), 'jogado aqui')
+    const sync = new WorldSync({
+      storage: new GitHubStorage({ owner: 'amigos', name: 'mundo' }, credentials),
+      serverDir,
+      playerName: 'ana',
+      listener: { onProgress: () => undefined, onRateLimitWait: () => undefined },
+      resolveWorldDir: async () => worldDir,
+      readBackupLimit: async () => 1
+    })
+    await sync.markServerStarted()
+    // A file where the folder of the backups should be.
+    await writeFile(syncPathsFor(serverDir).backups, '')
+    await expect(sync.pull(new AbortController().signal)).rejects.toThrow('O backup do mundo falhou')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await readFile(join(worldDir, 'level.dat'), 'utf8')).toBe('jogado aqui')
+  })
+
   it('refuses to send when the local world folder lost its level.dat', async () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)

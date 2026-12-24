@@ -15,14 +15,14 @@ interface NewWorldScreenProps {
 export function NewWorldScreen({ isDisabled, onGenerate, onBack }: NewWorldScreenProps) {
   const [chosen, setChosen] = useState(DEFAULT_NEW_WORLD)
   return (
-    <Screen title="Gerar mundo novo" hasSections onBack={onBack}>
+    <Screen title="Recriar mundo" hasSections onBack={onBack}>
       <NewWorldFields chosen={chosen} isDisabled={isDisabled} onChange={(changed) => setChosen((current) => ({ ...current, ...changed }))} />
       <ConfirmAction
-        label="Gerar mundo novo"
+        label="Recriar mundo"
         hint="Começa um mundo do zero, para todos"
         icon={faRotateRight}
         warning="O mundo atual vai para os backups."
-        confirmLabel="Gerar mundo novo"
+        confirmLabel="Recriar mundo"
         isDisabled={isDisabled}
         onConfirm={() => onGenerate(chosen)}
       />

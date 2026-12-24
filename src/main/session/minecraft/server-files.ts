@@ -7,7 +7,6 @@ import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE, without
 import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
 import { readDifficulty, readGameMode, readHardcore } from '../../world/level-data'
 import { LEVEL_FILE } from '../../world/world-files'
-import { restoreEntityTicks } from './entity-ticks'
 import { newWorldProperties } from './new-world-properties'
 
 type ServerSettings = Pick<GroupSettings, 'isOnlineMode' | 'serverOptions' | 'minecraftVersion'>
@@ -97,5 +96,4 @@ export async function prepareServerFiles(serverDir: string, worldDir: string, se
   }
   for (const [key, value] of Object.entries(written)) properties = withServerProperty(properties, key, value)
   await writeFileAtomic(join(serverDir, PROPERTIES_FILE), properties)
-  await restoreEntityTicks([serverDir])
 }

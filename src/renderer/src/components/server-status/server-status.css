@@ -324,6 +324,11 @@
   gap: var(--space-xs);
 }
 
+/* Digits of one width, or the text would shake at every second. */
+.server-hero-open-time {
+  font-variant-numeric: tabular-nums;
+}
+
 .server-hero-feedback > span {
   display: inline-block;
   max-inline-size: 100%;

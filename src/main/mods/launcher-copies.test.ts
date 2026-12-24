@@ -26,7 +26,8 @@ describe('launcher copies', () => {
     expect((await readdir(mods)).sort()).toEqual(['base-1.jar.disabled', 'base-2.jar', 'own-1.jar', 'skin-1.jar'])
     expect(await syncPackCopy(pack(file('base-2.jar'), file('skin-1.jar', true)), source, mods, readerFor)).toBe(false)
     expect(await syncPackCopy(pack(file('base-2.jar')), source, mods, readerFor)).toBe(true)
-    expect(await readdir(mods)).toContain('skin-1.jar.disabled')
+    // Put there by the app, so nothing of it stays; the player's own is only switched off.
+    expect((await readdir(mods)).sort()).toEqual(['base-1.jar.disabled', 'base-2.jar', 'own-1.jar'])
     await rm(root, { recursive: true })
   })
 
@@ -78,7 +79,7 @@ describe('launcher copies', () => {
     // A zeroed jar under the pack's own name goes, with the good one beside it.
     await writeFile(join(mods, 'curseforge-1-2.jar'), '')
     expect(await syncPackCopy(group, source, mods, readerFor)).toBe(true)
-    expect((await readdir(mods)).sort()).toEqual(['curseforge-1-2.jar.disabled', 'jei-original.jar'])
+    expect((await readdir(mods)).sort()).toEqual(['jei-original.jar'])
     await rm(root, { recursive: true })
   })
 })

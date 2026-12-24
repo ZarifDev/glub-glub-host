@@ -3,7 +3,6 @@ import type { RecoveryAction, SessionStatus, SyncStatus, TransferProgress } from
 import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS } from '../../../../shared/initial-states'
 import { describeRemoteActivity } from '../../../../shared/session-phases'
 import { describeTransferProgress } from '../../format/format-bytes'
-import { formatTime } from '../../format/format-moment'
 import { describeSession } from './describe-session'
 import { describeLocalTransfer } from './local-transfer'
 import { resolveServerGlow, type ServerGlowState } from './server-glow-states'
@@ -72,7 +71,7 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
     showsProgress: isTransferring || Boolean(status.isLookingForHost && !status.lastKnownAvailability),
     fraction: progress?.fraction,
     players: isOpen && status.host ? status.players.length : undefined,
-    startedAt: startedAt ? formatTime(startedAt) : undefined
+    startedAt: startedAt || undefined
   }
 }
 

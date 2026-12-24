@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { backupWorld } from './world-backup'
+import { backupWorld, keepNewestBackups } from './world-backup'
 import { MIN_AGE_MS, WORK_MARKER } from '../storage/work-folder'
 
 describe('a backup cut short', () => {
@@ -100,4 +100,22 @@ it('copies only what changed since the last backup, and pruning that one keeps t
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+it('keeps the number chosen for all the folders together, and touches nothing else in them', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'backup-'))
+  const [chosen, before] = [join(root, 'chosen'), join(root, 'before')]
+  const make = async (dir: string, name: string) => {
+    await mkdir(join(dir, name, 'world'), { recursive: true })
+    await writeFile(join(dir, name, 'world', 'level.dat'), 'x')
+  }
+  await make(before, '2026-01-01T00-00-00')
+  await make(before, '2026-01-02T00-00-00')
+  await mkdir(join(before, 'minha pasta'))
+  await make(chosen, '2026-01-03T00-00-00')
+  await keepNewestBackups([chosen, before, join(root, 'gone')], 2)
+  expect([await readdir(chosen), await readdir(before)]).toEqual([['2026-01-03T00-00-00'], ['2026-01-02T00-00-00', 'minha pasta']])
+  await keepNewestBackups([chosen, before], 1)
+  expect([await readdir(chosen), await readdir(before)]).toEqual([['2026-01-03T00-00-00'], ['minha pasta']])
+  await rm(root, { recursive: true })
 })

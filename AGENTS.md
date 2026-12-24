@@ -27,6 +27,7 @@ Estas regras valem para todo o projeto: código, arquivos, UI, testes e document
 - Não otimizar sem medir. Medir antes de trocar de algoritmo ou de linguagem.
 - O app resolve sozinho todo erro que puder (outro nome, outro caminho, nova tentativa). Só pede algo ao usuário quando não há como fazer por ele.
 - Tratar erros de verdade. Nada de `catch` vazio ou erro engolido.
+- Sem cópia nem sobra: o único backup é o do mundo, na quantidade que o usuário escolheu. É proibido guardar cópia de qualquer outra coisa "por segurança". Na dúvida, não sobrescrever. O que o app criou e não usa mais, ele apaga.
 - Segurança: sem `eval`; `contextIsolation` ligado e `nodeIntegration` desligado; nenhuma senha ou segredo gravado em fluxo ou no repositório.
 
 ## Genérico
@@ -80,12 +81,13 @@ Antes de desenhar algo, achar aqui o caso e usar o componente dele. Caso novo en
 - **Ajuste ou navegação:** linha em grupo com cartão (`ActionRow`, `SelectRow`, `ToggleRow`), ícone à direita.
 - **Texto que se digita:** campo de verdade (`TextField`), com o rótulo em cima e o fundo dos campos. Nunca uma linha em cartão, que parece botão.
 - **Tela de um passo (entrar com código, login):** `StepScreen`: título, campo, opções em grupo e, por último, o botão. O que se escolhe vem sempre antes do botão que confirma.
-- **Criar servidor:** na própria tela do servidor (`NewServerScreen`), com as mesmas abas e opções. O hero começa como o campo do nome e se abre no hero normal ao salvar. Antes de salvar, passa pela aba Mundo, que é onde se escolhe como ele nasce (`NewWorldFields`, o mesmo de Gerar mundo novo).
+- **Criar servidor:** na própria tela do servidor (`NewServerScreen`), com as mesmas abas e opções. O hero começa como o campo do nome e se abre no hero normal ao salvar. Antes de salvar, passa pela aba Mundo, que é onde se escolhe como ele nasce (`NewWorldFields`, o mesmo de Recriar mundo).
 - **Pessoa para convidar:** `InviteRow`, apagada até ser convidada, com `faPlus` à direita.
 - **Botão desativado:** só contorno e texto cinza, sem preenchimento, qualquer que seja a cor dele ligado. Vem pronto no `Button`. A contagem fica no lugar do ícone, não pisca nem mexe no rótulo.
 - **O que não volta (excluir servidor):** a confirmação só libera depois de 5 s (`isReadingRequired` no `ConfirmAction`), e o texto diz tudo que será apagado.
+- **Confirmação com escolha:** um só pop-up (`alternative` no `ConfirmDialog`): em cima a que apaga, em vermelho, depois a que mantém, em contorno, e por último Cancelar.
 - **Ação que muda ou tira algo (gerar, trocar, remover, expulsar, sair):** botão (`Button`, `ConfirmAction`) solto na página, nunca linha. Vermelho se for negativa.
-- **Ações principais da aba:** no topo, lado a lado, `size="prominent"`, com a divisão dos botões do servidor, à mesma distância do topo e com as duas cores da mesma família (cheia e contorno).
+- **Ações principais da aba:** no topo, lado a lado, `size="prominent"`, com a divisão dos botões do servidor, à mesma distância do topo e com as duas cores da mesma família (cheia e contorno). A que apaga o que existe, como Recriar mundo, fica com o contorno vermelho.
 - **Sem cartão, linha mais baixa:** a altura alta é do cartão. Solto na página, as linhas se juntam para a seção se ler como um bloco.
 - **O que só informa:** `InfoRow` solta, apagada, linhas juntas, texto à esquerda; o ícone, se houver, vai dentro do texto.
 - **Item de lista (mod, backup deste PC, membro):** ícone na cor e no tamanho do texto, nome e o ícone da ação à direita (`RemovableRow`).

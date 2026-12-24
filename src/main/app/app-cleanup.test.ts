@@ -140,7 +140,7 @@ describe('cleanApp', () => {
     expect((await left('.')).filter((name) => name.startsWith('profile') || name === 'network.pid')).toEqual(['profile.json', 'profile.json.partial'])
   })
 
-  it('keeps unrelated names and directories posing as files', async () => {
+  it('keeps unrelated names and directories posing as files, and nothing half written of its own', async () => {
     await make(at('game', 'mods', 'world.jar.partial'), true)
     await make(at('temp', 'glub-glub-mods-personal'), true)
     await make(at('state', 'pending-mods.json.damaged'))
@@ -148,8 +148,8 @@ describe('cleanApp', () => {
     await cleanApp(planOf())
     expect(await left('game', 'mods')).toContain('world.jar.partial')
     expect(await left('temp')).toContain('glub-glub-mods-personal')
-    expect(await left('state')).toContain('pending-mods.json.damaged')
-    expect(await left('state')).toContain('sync-state.json.partial')
+    expect(await left('state')).not.toContain('pending-mods.json.damaged')
+    expect(await left('state')).not.toContain('sync-state.json.partial')
     expect(pickRuntimeLeftovers(['notes.partial', 'mine.removing', 'easytier-personal', 'save.damaged'], { needs, relayModFile: RELAY })).toEqual([])
   })
 
