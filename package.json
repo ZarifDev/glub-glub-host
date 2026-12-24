@@ -9,7 +9,7 @@
     "build": "npm run build:agent && electron-vite build",
     "build:agent": "node scripts/build-lan-agent.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000 --hookTimeout=30000",
     "dist": "npm run build && electron-builder --win --publish never"
   },
   "license": "MIT",

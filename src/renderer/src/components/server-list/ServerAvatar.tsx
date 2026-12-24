@@ -24,6 +24,8 @@ export function ServerAvatar({ nicks, layer, isInGame, onOpen, onMenu, children 
       }}
       onContextMenu={(event) => {
         event.preventDefault()
+        // The card has a menu of its own.
+        event.stopPropagation()
         onMenu?.({ x: event.clientX, y: event.clientY })
       }}
       onPointerEnter={() => tooltip.current?.togglePopover(true)}

@@ -32,12 +32,14 @@ const OUTDATED_GAME_MESSAGE = 'Feche o Minecraft e tente de novo'
 const NO_GAME_READY_MESSAGE = 'Nenhum jogo aceitou o mundo'
 // About two minutes: a game without the agent never closes the world by itself.
 const STOP_ATTEMPTS = 24
-const MISSING_WORLD_MESSAGE = 'Abra o servidor uma vez antes'
+const MISSING_WORLD_MESSAGE = 'O mundo não foi criado'
 const BUSY_WORLD_MESSAGE = 'Feche a pasta do mundo e tente de novo'
 
 export interface LanLaunch {
   worldDir: string
   gameDirs: string[]
+  /** What teaches the agent this version of the game. */
+  gameNames: string
   isOnlineMode: boolean
   options?: ServerOptions
   /** The same as in a dedicated server: the game has no such choice in LAN. */
@@ -107,7 +109,7 @@ export class LanWorld implements HostedServer {
   }
 
   static async prepare(launch: LanLaunch, onEvent: EventListener): Promise<LanWorld> {
-    const { worldDir, isOnlineMode, options, playerLimit, mayHostUseCommands } = launch
+    const { worldDir, gameNames, isOnlineMode, options, playerLimit, mayHostUseCommands } = launch
     // Every game was left out for holding the mods it had before this run.
     if (launch.gameDirs.length === 0) throw new Error(OUTDATED_GAME_MESSAGE)
     const levelName = await levelNameOf(worldDir)
@@ -116,7 +118,7 @@ export class LanWorld implements HostedServer {
     const config = ['config', levelName, isOnlineMode, options?.isPvpAllowed ?? '', MINECRAFT_PORT, mayHostUseCommands, playerLimit, ...chosenLanRules(options?.chosenProperties)].join('\t')
     const world = new LanWorld(worldDir, launch.onWorldListed, [...launch.gameDirs], onEvent, options, launch.findOpenGames)
     try {
-      world.agent = await launch.startAgent(config, (line, game) => world.hear(line, game))
+      world.agent = await launch.startAgent(`${gameNames}\n${config}`, (line, game) => world.hear(line, game))
       const installing = world.install()
       await (launch.signal ? untilAborted(launch.signal, installing) : installing)
     } catch (error) {

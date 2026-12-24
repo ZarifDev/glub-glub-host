@@ -11,6 +11,7 @@ import { ProfileStore } from './account/profile-store'
 import { GoogleLogin } from './account/google-login'
 import { TokenStore } from './account/token-store'
 import { backupsDirFor, defaultBackupsDir } from './app/backups-dir'
+import { trashLocalGroup } from './app/trash-local-group'
 import { getAutoInstallMarkPath, getGoogleTokenPath, getProfilePath, getRuntimeDir, getServerAvailabilityPath, getServerDir, getTokenPath, getWindowPlacementPath } from './app/app-paths'
 import { AutoUpdate } from './app/auto-update'
 import { findMissingMods } from './mods/missing-mods'
@@ -45,8 +46,10 @@ import { syncPathsFor } from './sync/sync-paths'
 import { findRadminIp, waitForRadminIp } from './setup/radmin'
 import { radminNetworks } from './setup/radmin-network'
 import { RELAY_MOD_FILE, removeRelayMod } from './setup/relay-mod'
+import { readGameNames } from './session/lan/game-names-source'
 import { lanAgentCopyName, startLanAgent } from './session/lan/lan-agent'
 import { ensureRuntime } from './setup/server-jar'
+import { ExtrasCache } from './mods/extras-cache'
 import { GroupMods } from './mods/group-mods'
 import { listLauncherGameDirs } from './mods/launcher-game-dirs'
 import { listLauncherModFolders } from './mods/local-mod-finder'
@@ -111,6 +114,7 @@ function startApp(): void {
   const prismDir = join(app.getPath('appData'), PRISM_DATA_FOLDER)
   const curseForgeDir = join(app.getPath('appData'), CURSEFORGE_DATA_FOLDER)
   const readSettings = async () => (await profiles.load()).settings
+  const extrasCache = new ExtrasCache(join(getRuntimeDir(), 'pack-extras'))
   let restoreServerList = async (): Promise<void> => {}
   const listGroupServer = keepServerListed(async (group, address) => {
     const savesDir = await worldLocation.findSavesDirOf(group)
@@ -146,6 +150,7 @@ function startApp(): void {
         minecraftDir: join(app.getPath('appData'), '.minecraft'),
         prismDir,
         curseForgeDir,
+        extrasCache,
         readMemberProfiles: () => readMemberProfiles(group, credentials),
         onModsChanged: () => notifyModsChanged(group.name),
         worldLocation
@@ -157,6 +162,7 @@ function startApp(): void {
         readGameDirs: () => mods.gameDirs,
         findOpenGames: (reachedDirs) => mods.findOpenGames(reachedDirs),
         startLanAgent: startLanAgent(join(lanAgentDir, LAN_AGENT_JAR), join(app.getPath('userData'), 'runtime'), join(lanAgentDir, LAN_ATTACHER, 'bin', 'java.exe')),
+        readGameNames,
         readMembers: () => readMemberProfiles(group, credentials),
         removeRelayMod: () => removeRelayMod(getServerDir(group)),
         repo: group,
@@ -219,6 +225,8 @@ function startApp(): void {
     logout: (kind) => accounts.signOut(kind),
     publishJoinState: (state) => events.send(IpcChannel.joinState, state),
     modDigestCachePath: join(getRuntimeDir(), 'mod-digests.json'),
+    jarHashesPath: join(getRuntimeDir(), 'jar-hashes.json'),
+    extrasCache,
     publishModUpload: (id) => events.send(IpcChannel.modUpload, id),
     publishModsProgress: (progress) => events.send(IpcChannel.modsProgress, progress),
     publishMoveProgress: (progress) => events.send(IpcChannel.groupMoveProgress, progress),
@@ -237,6 +245,12 @@ function startApp(): void {
       sessions.detach()
     },
     resumeSession: async () => applyProfile(await profiles.load()),
+    trashLocalGroup: async (group) => {
+      const settings = await readSettings()
+      // First: which games list the server is written in the folder that goes away.
+      await unlistGroup(group, [], settings.savesDir).catch((error: unknown) => console.warn('Servidor excluído não tirado do Multijogador', error))
+      return trashLocalGroup(group, { settings, prismDir, curseForgeDir })
+    },
     radmin: radminNetworks,
     moveLocalGroup: async (from, to) => {
       sessions.detach()
@@ -270,7 +284,7 @@ function startApp(): void {
     autoInstallMarkPath: getAutoInstallMarkPath()
   })
 
-  const isChangingGroup = (): boolean => groups.isJoining || groups.mods.isPublishing || groups.isMoving
+  const isChangingGroup = (): boolean => groups.isJoining || groups.mods.isPublishing || groups.isMoving || groups.isDeleting || groups.isCreating
 
   async function applyProfile(profile: LocalProfile): Promise<void> {
     isBackgroundSyncOn = profile.settings.isAutoSyncEnabled
@@ -286,8 +300,8 @@ function startApp(): void {
     await sessions.restoreAvailability(profile.groups)
     if (profile !== await profiles.load()) return
     groups.applyProfile(profile, credentials)
-    // A session would take the group's lock while the move holds it, both being this account's.
-    const isClosed = groups.isMoving || group?.awaitsAccess
+    // A session would take the group's lock while the move holds it, both being this account's, and hold back the mods of a new one.
+    const isClosed = groups.isMoving || groups.isDeleting || groups.isCreating || group?.awaitsAccess
     sessions.attach(isClosed ? undefined : membershipOf(profile, credentials))
     events.send(IpcChannel.profile, profile)
   }
@@ -330,7 +344,7 @@ function startApp(): void {
     guardClose(window, {
       isHosting: () => sessions.isHostingLocally,
       // A friend's game may be coming through the app, so closing the window only hides it then too.
-      isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame || groups.isMoving,
+      isActive: () => sessions.isActive || sessions.isJoinedThroughApp || sessions.isCarryingGame || groups.isMoving || groups.isDeleting || groups.isCreating,
       isSaving: () => groups.isSavingSettings,
       keepsRunningInBackground: () => isBackgroundSyncOn,
       stop: async () => {

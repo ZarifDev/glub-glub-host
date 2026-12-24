@@ -10,7 +10,7 @@ import { hashFile } from '../setup/download-file'
 export interface RuntimeNeeds {
   minecraftVersions: string[]
   javaMajors: number[]
-  /** `<minecraft>-<loader>` of each group with Forge or Fabric. */
+  /** `<minecraft>-<loader>` of each group with mods. */
   loaderBuilds: string[]
   isRelayNeeded: boolean
 }
@@ -37,6 +37,8 @@ export interface CleanupPlan {
 }
 
 const REMOVING_SUFFIX = '.removing'
+const LAN_NAMES_FILE = /^lan-names-(\d[\w.-]*?)-(?:vanilla|forge|neoforge|fabric|quilt)-[\da-f]{8}\.txt$/
+const QUILT_SERVER_FOLDER = /^quilt-server-(\d[\w.-]*)$/
 const JAVA_WORK_FOLDER = /^glub-glub-java-[a-zA-Z0-9]{6}(\.removing)?$/
 
 const versionParts = (version: string): number[] => version.split('.').map(Number)
@@ -57,10 +59,10 @@ export function pickRuntimeLeftovers(names: string[], plan: Pick<CleanupPlan, 'n
   const isStale = (name: string): boolean => {
     if (JAVA_WORK_FOLDER.test(name)) return true
     if (/^glub-lan-agent-[\da-f]{8}\.jar$/.test(name)) return lanAgentCopy !== undefined && name !== lanAgentCopy
-    // What the Forge installer writes beside itself, and what a download, an extraction or a removal left halfway.
-    if (/^forge-[\w.-]+-installer\.jar\.log$/.test(name)) return true
+    // What an installer writes beside itself, and what a download, an extraction or a removal left halfway.
+    if (/^(neo)?forge-[\w.-]+-installer\.jar\.log$/.test(name)) return true
     if (/^(java-\d+(\.extracting)?|easytier-\d+(\.\d+)+)\.removing$/.test(name)) return true
-    if (/^(java-\d+\.zip|(?:server|forge|fabric-server)-[\w.-]+\.jar|version-manifest\.json)\.partial$/.test(name)) return true
+    if (/^(java-\d+\.zip|(?:server|(?:neo)?forge|fabric-server|quilt)-[\w.-]+\.jar|version-manifest\.json)\.partial$/.test(name)) return true
     if (/^java-\d+\.(zip|extracting)$/.test(name)) return true
     // Older versions of the app ran their own network with it.
     if (/^easytier-\d+(\.\d+)+$/.test(name)) return true
@@ -69,7 +71,9 @@ export function pickRuntimeLeftovers(names: string[], plan: Pick<CleanupPlan, 'n
     if (server) return !needs.minecraftVersions.includes(server[1])
     const java = /^java-(\d+)$/.exec(name)
     if (java) return !needs.javaMajors.includes(Number(java[1]))
-    const loader = /^(?:forge-(\d[\w.-]*)-installer|fabric-server-(\d[\w.-]*))\.jar$/.exec(name)
+    const names = LAN_NAMES_FILE.exec(name)
+    if (names) return !needs.minecraftVersions.includes(names[1])
+    const loader = /^(?:(?:neo)?forge-(\d[\w.-]*)-installer|fabric-server-(\d[\w.-]*))\.jar$/.exec(name) ?? QUILT_SERVER_FOLDER.exec(name)
     if (loader) return !needs.loaderBuilds.includes(loader[1] ?? loader[2])
     if (name === relayModFile) return !needs.isRelayNeeded
     return false
@@ -174,7 +178,8 @@ async function remove(path: string, plan: CleanupPlan): Promise<boolean> {
   if ((plan.now ?? Date.now()) - Math.max(item.birthtimeMs, item.mtimeMs) < MIN_AGE_MS) return false
   const directory = path.endsWith(REMOVING_SUFFIX) ? path.slice(0, -REMOVING_SUFFIX.length) : path
   const isWorkFolder = dirname(directory) === plan.tempDir || (dirname(directory) === plan.runtimeDir && JAVA_WORK_FOLDER.test(basename(directory)))
-  const folderExpected = isWorkFolder || (/^(java-\d+(\.extracting)?|easytier-\d+(\.\d+)+)$/.test(basename(directory)) && dirname(directory) === plan.runtimeDir)
+  const isRuntimeFolder = /^(java-\d+(\.extracting)?|easytier-\d+(\.\d+)+)$/.test(basename(directory)) || QUILT_SERVER_FOLDER.test(basename(directory))
+  const folderExpected = isWorkFolder || (isRuntimeFolder && dirname(directory) === plan.runtimeDir)
   if (!item.isDirectory()) {
     if (!item.isFile() || folderExpected || path !== directory) return false
     await rm(path)

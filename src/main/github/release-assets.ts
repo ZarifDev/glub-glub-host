@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WorldRepo } from '../../shared/contract'
 import type { AssetStore } from '../group-storage/group-storage'
+import { SerialQueue } from '../storage/serial-queue'
 import { GitHubClient, hasStatus, type GitHubCredentials } from './client'
 import { HttpStatus } from './http-status'
 
@@ -33,12 +34,14 @@ export async function openReleaseStore(repo: WorldRepo, credentials: GitHubCrede
   }
   const uploaded = new Map(release.assets.filter((asset) => asset.state === 'uploaded').map((asset) => [asset.name, asset.url]))
   const uploadUrl = `${UPLOADS_ROOT}/repos/${repo.owner}/${repo.name}/releases/${release.id}/assets`
+  // Between starts, whoever is sending: several may be on their way at once.
+  const pace = new SerialQueue()
   return {
     async put(name, content) {
       signal?.throwIfAborted()
       const existing = uploaded.get(name)
       if (existing) return existing
-      await delay(UPLOAD_INTERVAL_MS, undefined, { signal })
+      await pace.run(() => delay(UPLOAD_INTERVAL_MS, undefined, { signal }))
       const response = await fetch(`${uploadUrl}?name=${encodeURIComponent(name)}`, {
         signal,
         method: 'POST',

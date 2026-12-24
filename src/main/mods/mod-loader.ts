@@ -1,22 +1,21 @@
 import { execFile } from 'node:child_process'
-import { rm } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import type { ModLoader, ModPack } from '../../shared/contract'
+import type { ModPack } from '../../shared/contract'
 import { getRuntimeDir } from '../app/app-paths'
 import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { pathExists, writeFileAtomic } from '../storage/stored-file'
 import { forgeClientReady, generatedJarPath, type ForgeProfile } from './forge-client'
+import { fetchJson, fetchText, hasInstaller, installerPlace, loaderVersionId, noLoaderMessage, PROFILE_APIS } from './loader-releases'
 import { isWholeZip, readZipEntry } from './zip-entry'
 
 const execFileAsync = promisify(execFile)
 
-const FABRIC_API = 'https://meta.fabricmc.net/v2/versions'
-const FORGE_MAVEN = 'https://maven.minecraftforge.net/net/minecraftforge/forge'
-const FORGE_PROMOTIONS_URL = 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json'
-const FORGE_INSTALL_FAILED_MESSAGE = 'Clique em OK no instalador do Forge'
-const LOADER_NAMES: Record<ModLoader, string> = { forge: 'Forge', fabric: 'Fabric' }
-
+// Quilt's installer writes them.
+const QUILT_LAUNCHER_FILE = 'quilt-server-launch.jar'
+const QUILT_GAME_FILE = 'server.jar'
+const FORGE_INSTALL_FAILED_MESSAGE = 'Clique em OK no instalador que abriu'
 export interface LoaderSetup {
   pack: ModPack
   minecraftVersion: string
@@ -25,36 +24,8 @@ export interface LoaderSetup {
   signal: AbortSignal
 }
 
-const noLoaderMessage = (loader: ModLoader, minecraftVersion: string): string =>
-  `${LOADER_NAMES[loader]} não existe para ${minecraftVersion}`
-
-async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
-  const response = await fetch(url, { signal })
-  if (!response.ok) throw new Error(`Download respondeu ${response.status}`)
-  return response.text()
-}
-
-const fetchJson = async <T>(url: string, signal?: AbortSignal): Promise<T> => JSON.parse(await fetchText(url, signal)) as T
-
-export async function latestLoaderVersion(loader: ModLoader, minecraftVersion: string): Promise<string> {
-  let version: string | undefined
-  if (loader === 'fabric') {
-    const [latest] = await fetchJson<{ loader: { version: string } }[]>(`${FABRIC_API}/loader/${minecraftVersion}`)
-    version = latest?.loader.version
-  } else {
-    const { promos } = await fetchJson<{ promos: Record<string, string> }>(FORGE_PROMOTIONS_URL)
-    version = promos[`${minecraftVersion}-recommended`] ?? promos[`${minecraftVersion}-latest`]
-  }
-  if (!version) throw new Error(noLoaderMessage(loader, minecraftVersion))
-  return version
-}
-
-export const loaderVersionId = (pack: ModPack, minecraftVersion: string): string =>
-  pack.loader === 'forge' ? `${minecraftVersion}-forge-${pack.loaderVersion}` : `fabric-loader-${pack.loaderVersion}-${minecraftVersion}`
-
 async function ensureForgeInstaller({ pack, minecraftVersion, onProgress, signal }: LoaderSetup): Promise<string> {
-  const build = `${minecraftVersion}-${pack.loaderVersion}`
-  const installer = join(getRuntimeDir(), `forge-${build}-installer.jar`)
+  const installer = join(getRuntimeDir(), `${pack.loader}-${minecraftVersion}-${pack.loaderVersion}-installer.jar`)
   if (await pathExists(installer)) {
     try {
       const profile = await readZipEntry(installer, 'install_profile.json')
@@ -64,14 +35,19 @@ async function ensureForgeInstaller({ pack, minecraftVersion, onProgress, signal
       console.warn('Instalador do Forge ilegível, baixando novamente', error)
     }
   }
-  const url = `${FORGE_MAVEN}/${build}/forge-${build}-installer.jar`
+  const { url } = installerPlace(pack, minecraftVersion)
   const sha1 = (await fetchText(`${url}.sha1`, signal)).trim()
   await downloadVerified(url, installer, { algorithm: 'sha1', digest: sha1 }, onProgress, signal)
   return installer
 }
 
-/** What a launcher needs to know about a Forge build, read from its installer. */
-export async function readForgeProfile(setup: LoaderSetup): Promise<{ versionJson: string; installProfileJson: string }> {
+const readProfile = (loader: 'fabric' | 'quilt', loaderVersion: string, minecraftVersion: string, signal: AbortSignal): Promise<string> =>
+  fetchText(`${PROFILE_APIS[loader]}/loader/${minecraftVersion}/${loaderVersion}/profile/json`, signal)
+
+/** What a launcher needs to know about a build. Only the ones with an installer have steps to take. */
+export async function readLoaderProfile(setup: LoaderSetup): Promise<{ versionJson: string; installProfileJson?: string }> {
+  const { loader, loaderVersion } = setup.pack
+  if (!hasInstaller(loader)) return { versionJson: await readProfile(loader, loaderVersion, setup.minecraftVersion, setup.signal) }
   const installer = await ensureForgeInstaller(setup)
   const versionJson = await readZipEntry(installer, 'version.json')
   const installProfileJson = await readZipEntry(installer, 'install_profile.json')
@@ -95,11 +71,34 @@ async function discardForgeLog(log: string | undefined): Promise<void> {
 async function ensureFabricServerJar({ pack, minecraftVersion, signal }: LoaderSetup): Promise<string> {
   const jar = join(getRuntimeDir(), `fabric-server-${minecraftVersion}-${pack.loaderVersion}.jar`)
   if (await pathExists(jar)) return jar
-  const [installer] = await fetchJson<{ version: string }[]>(`${FABRIC_API}/installer`, signal)
-  const response = await fetch(`${FABRIC_API}/loader/${minecraftVersion}/${pack.loaderVersion}/${installer.version}/server/jar`, { signal })
+  const [installer] = await fetchJson<{ version: string }[]>(`${PROFILE_APIS.fabric}/installer`, signal)
+  const response = await fetch(`${PROFILE_APIS.fabric}/loader/${minecraftVersion}/${pack.loaderVersion}/${installer.version}/server/jar`, { signal })
   if (!response.ok) throw new Error(noLoaderMessage(pack.loader, minecraftVersion))
   await writeFileAtomic(jar, Buffer.from(await response.arrayBuffer()))
   return jar
+}
+
+/** Quilt has no server to download, only the program that makes one. Answers the arguments that start it. */
+async function ensureQuiltServer({ pack, minecraftVersion, javaExecutable, onProgress, signal }: LoaderSetup, onInstall: () => void): Promise<string[]> {
+  const dir = join(getRuntimeDir(), `quilt-server-${minecraftVersion}-${pack.loaderVersion}`)
+  const launch = [`-Dloader.gameJarPath=${join(dir, QUILT_GAME_FILE)}`, '-jar', join(dir, QUILT_LAUNCHER_FILE)]
+  const isWhole = async (): Promise<boolean> => (await isWholeZip(join(dir, QUILT_GAME_FILE))) && (await isWholeZip(join(dir, QUILT_LAUNCHER_FILE)))
+  if (await isWhole()) return launch
+  const [newest] = await fetchJson<{ url: string; hashes: { sha1: string } }[]>(`${PROFILE_APIS.quilt}/installer`, signal)
+  const installer = join(getRuntimeDir(), 'quilt-installer.jar')
+  await downloadVerified(newest.url, installer, { algorithm: 'sha1', digest: newest.hashes.sha1 }, onProgress, signal)
+  onInstall()
+  const options = ['install', 'server', minecraftVersion, pack.loaderVersion, `--install-dir=${dir}`, '--download-server']
+  await execFileAsync(javaExecutable, ['-jar', installer, ...options], { cwd: getRuntimeDir(), signal, maxBuffer: Infinity, windowsHide: true })
+  if (!(await isWhole())) throw new Error(noLoaderMessage(pack.loader, minecraftVersion))
+  return launch
+}
+
+/** Before Minecraft 1.17 Forge left a jar to start instead of a file of arguments. */
+async function findOldForgeServer(serverDir: string, build: string): Promise<string | undefined> {
+  // Up to the dot or the dash, as one build may be the start of another, such as 36.2.3 and 36.2.39.
+  const jars = (await readdir(serverDir)).filter((name) => (name === `forge-${build}.jar` || name.startsWith(`forge-${build}-`)) && name.endsWith('.jar') && !name.includes('installer'))
+  return jars[0]
 }
 
 /** The arguments file is the first thing the installer writes and the patched server the last: one stopped halfway has only the first. */
@@ -126,12 +125,18 @@ async function discardCutServerJar(serverDir: string, minecraftVersion: string):
 export async function ensureServerLoader(setup: LoaderSetup, serverDir: string, onInstall: () => void): Promise<string[]> {
   const { pack, minecraftVersion } = setup
   if (pack.loader === 'fabric') return ['-jar', await ensureFabricServerJar(setup)]
-  const argumentsFile = `libraries/net/minecraftforge/forge/${minecraftVersion}-${pack.loaderVersion}/win_args.txt`
+  if (pack.loader === 'quilt') return ensureQuiltServer(setup, onInstall)
+  const { libraryFolder, build } = installerPlace(pack, minecraftVersion)
+  const argumentsFile = `${libraryFolder}/win_args.txt`
+  const oldServer = await findOldForgeServer(serverDir, build)
+  if (oldServer && (await isWholeZip(join(serverDir, oldServer)))) return ['-jar', oldServer]
   if (!(await hasForgeServer(setup, serverDir, argumentsFile))) {
     await ensureForgeInstaller(setup)
     await discardCutServerJar(serverDir, minecraftVersion)
     onInstall()
     const log = await runForgeInstaller(setup, setup.javaExecutable, ['--installServer', serverDir])
+    const jar = await findOldForgeServer(serverDir, build)
+    if (jar) return ['-jar', jar]
     if (await hasForgeServer(setup, serverDir, argumentsFile)) await discardForgeLog(log)
   }
   return [`@${argumentsFile}`]
@@ -167,9 +172,9 @@ export async function installClientLoader(setup: LoaderSetup, minecraftDir: stri
   const { pack, minecraftVersion, signal } = setup
   const versionId = loaderVersionId(pack, minecraftVersion)
   const versionFile = join(minecraftDir, 'versions', versionId, `${versionId}.json`)
-  if (pack.loader === 'fabric') {
+  if (!hasInstaller(pack.loader)) {
     if (await pathExists(versionFile)) return
-    return writeFileAtomic(versionFile, await fetchText(`${FABRIC_API}/loader/${minecraftVersion}/${pack.loaderVersion}/profile/json`, signal))
+    return writeFileAtomic(versionFile, await readProfile(pack.loader, pack.loaderVersion, minecraftVersion, signal))
   }
   if (await hasForgeClient(setup, minecraftDir, 'official')) return
   let log: string | undefined

@@ -42,3 +42,10 @@ export function readGameMode(level: Buffer): number | undefined {
     return entry && level.readInt32BE(entry.payloadStart)
   })
 }
+
+export function readHardcore(level: Buffer): boolean | undefined {
+  return readOrSkip(() => {
+    const entry = findDataEntry(level, 'hardcore', TAG_BYTE)
+    return entry && level.readInt8(entry.payloadStart) !== 0
+  })
+}

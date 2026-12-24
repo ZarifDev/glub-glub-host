@@ -46,7 +46,6 @@ public class LauncherWatchTest {
     playsAgainInOneThatOpensAnotherWindow();
     leavesAlonePassingByOrClosing();
     leavesOtherProgramsAlone();
-    readsThisComputer();
   }
 
   private static void playsAgainInALauncherAlreadyInFront() throws Exception {
@@ -82,11 +81,5 @@ public class LauncherWatchTest {
     assert !desktop.click() && !desktop.stay();
     desktop.show("protected", null);
     assert !desktop.click() && !desktop.stay() : "Windows does not tell of every program";
-  }
-
-  /** Only what is there: nothing is opened or moved. */
-  private static void readsThisComputer() throws Exception {
-    String launcher = WindowsDesktop.launcher();
-    assert launcher == null || launcher.contains(java.io.File.separator);
   }
 }

@@ -1,9 +1,10 @@
-import { faBan, faNetworkWired, faStop } from '@fortawesome/free-solid-svg-icons'
+import { faBan, faStop } from '@fortawesome/free-solid-svg-icons'
 import type { HostingMode, SessionStatus, SyncStatus } from '../../../../shared/contract'
 import { describeRemoteActivity, isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { Button } from '../button/Button'
 import { RECOVERY_ICONS, RECOVERY_LABELS, type OfferedRecovery } from '../recovery-row/recovery-actions'
 import { describeLocalTransfer } from '../server-status/local-transfer'
+import { OPEN_LAN } from './opening-actions'
 import { ServerLaunchAction } from './ServerLaunchAction'
 import './server-actions.css'
 
@@ -52,7 +53,7 @@ export function ServerActions({ status, sync, isPlayBlocked, requiredRecovery, i
   const sessionAction = transfer
     ? { label: transfer.cancelLabel, icon: faBan, isBusy: isCancelBusy, onClick: onCancelTransfer }
     : { label: stopLabel, hint: stopLabel === STOP_LABEL ? 'Fecha o servidor e envia o mundo' : undefined, icon: faStop, isDisabled: !canStop, isBusy: isStopBusy || isClosing, onClick: isRemote ? onClose : onStop }
-  const lanAction = { label: 'Abrir LAN', hint: 'Abre o mundo pelo seu Minecraft', icon: faNetworkWired, isDisabled: isPlayDisabled, onClick: () => onPlay('lan') }
+  const lanAction = { label: OPEN_LAN.label, hint: OPEN_LAN.hint, icon: OPEN_LAN.icon, isDisabled: isPlayDisabled, onClick: () => onPlay('lan') }
 
   return (
     <div className="server-actions">
@@ -61,7 +62,7 @@ export function ServerActions({ status, sync, isPlayBlocked, requiredRecovery, i
       ) : (
         <ServerLaunchAction canOpen={canOpenLauncher} start={start} hiddenGame={status.isGameHidden ? status.repo : undefined} />
       )}
-      <Button size="prominent" variant={showsSessionActions ? 'danger-secondary' : recovery ? 'neutral-secondary' : 'success-secondary'} {...(showsSessionActions ? sessionAction : lanAction)} />
+      <Button size="prominent" variant={showsSessionActions ? 'danger-secondary' : recovery ? 'neutral-secondary' : OPEN_LAN.variant} {...(showsSessionActions ? sessionAction : lanAction)} />
     </div>
   )
 }

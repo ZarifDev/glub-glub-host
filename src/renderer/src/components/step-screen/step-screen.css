@@ -35,11 +35,11 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-md);
-  height: var(--size-step-lead);
+  min-height: var(--size-step-lead);
 }
 
-.step-screen-lead .list-group {
-  text-align: left;
+.step-screen .list-group {
+  text-align: start;
 }
 
 .step-screen-description {
@@ -52,6 +52,14 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-md);
+}
+
+/* Always there, so an error does not push what is below. */
+.step-screen-feedback {
+  display: flex;
+  flex: 0 1 var(--size-activity);
+  flex-direction: column;
+  justify-content: center;
 }
 
 .step-screen-rest {

@@ -21,15 +21,18 @@
   background: var(--success);
 }
 
+/* Moved by its place, not by a transform: that one makes the browser redraw the rest of the page apart. */
 .toggle-row-knob {
+  position: relative;
+  inset-inline-start: 0;
   width: var(--size-switch-knob);
   height: var(--size-switch-knob);
   border-radius: var(--radius-pill);
   background: var(--surface-switch-knob);
   box-shadow: var(--shadow-card);
-  transition: transform var(--duration-base) var(--ease-morph);
+  transition: inset-inline-start var(--duration-base) var(--ease-morph);
 }
 
 .toggle-row-track[data-on] .toggle-row-knob {
-  transform: translateX(calc(var(--size-switch-width) - var(--size-switch-height)));
+  inset-inline-start: calc(var(--size-switch-width) - var(--size-switch-height));
 }

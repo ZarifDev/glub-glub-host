@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Group, LocalProfile, StorageKind, StoredRepo } from '../../shared/contract'
-import { EMPTY_PROFILE } from '../../shared/initial-states'
+import type { CreateGroupRequest, Group, LocalProfile, StorageKind, StoredRepo } from '../../shared/contract'
+import { DEFAULT_SERVER_OPTIONS, EMPTY_PROFILE } from '../../shared/initial-states'
 import { accountOfKind, storageKindOf } from '../../shared/storage-account'
 import { FakeGitHub } from '../github/fake-github.test-support'
 import { FakeGoogle } from '../google-drive/fake-google.test-support'
@@ -120,7 +120,7 @@ type App = ReturnType<typeof openApp>
 /** Ana's group with a world, a backup, a mod no site has and Bia as an operator, who has only the first account. */
 async function startGroup(kind: StorageKind) {
   const ana = openApp('ana')
-  const request = { storage: kind, repo: { mode: 'new', name: 'mundo' }, minecraftVersion: '1.20.1', radminNetwork: 'rede', radminPassword: 'senha' } as const
+  const request: CreateGroupRequest = { storage: kind, name: 'mundo', minecraftVersion: '1.20.1', isOnlineMode: true, serverOptions: DEFAULT_SERVER_OPTIONS, invitedLogins: [], mods: [], isVersionOfPack: false, radminNetwork: 'rede', radminPassword: 'senha' }
   const credentials = (await ana.loadCredentials(kind))!
   const group = await createGroup(request, kind === 'github' ? 'ana' : 'ana@x.com', credentials)
   ana.addGroup(group)

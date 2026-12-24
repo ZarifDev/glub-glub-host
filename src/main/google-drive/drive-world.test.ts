@@ -12,7 +12,7 @@ import { listCloudBackups } from '../group/world-backups'
 import { BranchMovedError } from '../group-storage/group-storage'
 import { WorldSync } from '../sync/world-sync'
 import { DriveAccess } from './drive-access'
-import { resolveDriveGroup } from './drive-groups'
+import { createDriveGroup, listSharedDriveGroups } from './drive-groups'
 import { DriveStorage } from './drive-storage'
 import { FakeGoogle } from './fake-google.test-support'
 
@@ -37,7 +37,7 @@ beforeEach(async () => {
   google = new FakeGoogle()
   vi.stubGlobal('fetch', google.fetch)
   const owner = google.credentialsOf(ANA)
-  const repo = await resolveDriveGroup({ mode: 'new', name: 'mundo' }, owner)
+  const repo = await createDriveGroup('mundo', owner)
   folderId = repo.driveFolderId!
   await new DriveAccess(repo, folderId, owner).addMember(BIA)
 })
@@ -301,6 +301,23 @@ describe('who can reach a group in Google Drive', () => {
     await expect(access(ANA).addMember('sem-arroba')).rejects.toThrow('e-mail')
   })
 
+  it('copies inside Drive a mod another server of the same person has, without sending it again', async () => {
+    const mod = Buffer.from('mod grande')
+    await (await storageOf(ANA).openAssetStore()).put('abc.jar', async () => mod)
+    const other = await createDriveGroup('segundo', google.credentialsOf(ANA))
+    const readAgain = vi.fn(async () => mod)
+    const store = await new DriveStorage(other.driveFolderId!, google.credentialsOf(ANA)).openAssetStore()
+    const url = await store.put('abc.jar', readAgain)
+    expect(readAgain).not.toHaveBeenCalled()
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${await google.credentialsOf(ANA).readAccessToken()}` } })
+    expect(await response.text()).toBe('mod grande')
+  })
+
+  it('shows a group shared with someone only to that person, not to its owner', async () => {
+    expect(await listSharedDriveGroups(google.credentialsOf(BIA))).toEqual([{ owner: ANA, name: 'mundo', driveFolderId: folderId }])
+    expect(await listSharedDriveGroups(google.credentialsOf(ANA))).toEqual([])
+  })
+
   it('keeps what a removed member sent, even if they erase it afterwards', async () => {
     const { bia } = await shareFirstWorld()
     await bia.write('level.dat', 'da bia')
@@ -334,7 +351,7 @@ describe('who can reach a group in Google Drive', () => {
 
   it('refuses the name of another group of the same owner', async () => {
     const owner = google.credentialsOf(ANA)
-    await resolveDriveGroup({ mode: 'new', name: 'outro' }, owner)
+    await createDriveGroup('outro', owner)
     const access = new DriveAccess({ owner: ANA, name: 'mundo' }, folderId, owner)
     await expect(access.rename('Outro')).rejects.toThrow('Já existe')
     expect(await access.rename('novo')).toMatchObject({ name: 'novo' })

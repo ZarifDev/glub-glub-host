@@ -16,15 +16,28 @@ import { ProfileButton } from '../profile-button/ProfileButton'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { Button } from '../button/Button'
 import { ServerList } from '../server-list/ServerList'
+import { ServerMenu, type ServerMenuTarget } from '../server-removal/ServerMenu'
+import type { ServerRemoval } from '../server-removal/use-server-removal'
 import { ToggleRow } from '../toggle-row/ToggleRow'
 import './server-layout.css'
+
+const NO_SERVER: WorldRepo = { owner: '', name: '' }
 
 interface ServerLayoutProps {
   accountLogin: string
   playerName: string
   picture: Picture
   servers: Group[]
-  activeServer: WorldRepo
+  /** None before the first one. */
+  activeServer?: WorldRepo
+  /** The stage holds a server that does not exist yet, and none of the list is the one open. */
+  isDrafting?: boolean
+  /** The new server is on its way, so nothing else can be opened. */
+  isCreating?: boolean
+  onLeaveDraft: () => void
+  removal: ServerRemoval
+  /** The list may hold servers of both accounts, each owned under its own login. */
+  isOwnServer: (server: Group) => boolean
   update: UpdateState
   onChooseGroupStep: (step: GroupStep) => void
   onOpenSettings: () => void
@@ -34,13 +47,14 @@ interface ServerLayoutProps {
   children: ReactNode
 }
 
-export function ServerLayout({ accountLogin, playerName, picture, servers, activeServer, update, onChooseGroupStep, onOpenSettings, onOpenMember, onProfileChanged, devMode, children }: ServerLayoutProps) {
+export function ServerLayout({ accountLogin, playerName, picture, servers, activeServer = NO_SERVER, isDrafting, isCreating, onLeaveDraft, removal, isOwnServer, update, onChooseGroupStep, onOpenSettings, onOpenMember, onProfileChanged, devMode, children }: ServerLayoutProps) {
   const [pendingServer, setPendingServer] = useState<WorldRepo>()
+  const [serverMenu, setServerMenu] = useState<ServerMenuTarget>()
   const [memberMenu, setMemberMenu] = useState<MemberMenuTarget>()
   const { isBusy, errorMessage, run } = useAsyncAction()
   const status = useSessionStatus(activeServer)
   const sync = useSyncStatus(activeServer)
-  const isLocked = isActivePhase(status.phase) || isBusy || Boolean(pendingServer)
+  const isLocked = isActivePhase(status.phase) || isBusy || Boolean(pendingServer) || Boolean(isCreating) || Boolean(removal.server)
   const canPreview = import.meta.env.DEV && !isLocked && canPreviewSession(status, sync)
 
   useEffect(() => {
@@ -48,15 +62,21 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
   }, [canPreview, devMode])
 
   const switchServer = (server: WorldRepo) => {
+    if (isSameRepo(server, activeServer)) return onLeaveDraft()
     setPendingServer(server)
     void run(async () => {
       let failure: string | undefined
+      let isSwitched = false
       try {
         await hostApi.switchGroup(server)
         failure = await onProfileChanged()
+        isSwitched = failure === undefined
       } finally {
         // With the new profile, so the highlight does not step back to the old server in between.
-        startTransition(() => setPendingServer(undefined))
+        startTransition(() => {
+          setPendingServer(undefined)
+          if (isSwitched) onLeaveDraft()
+        })
       }
       if (failure) throw new Error(failure)
     })
@@ -64,7 +84,7 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
 
   const openMember = (server: WorldRepo, login?: string) => {
     onOpenMember(server, login)
-    if (!isSameRepo(server, activeServer)) switchServer(server)
+    switchServer(server)
   }
 
   return (
@@ -84,18 +104,21 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
             accountLogin={accountLogin}
             pictureKey={JSON.stringify(picture)}
             servers={servers}
-            selectedServer={activeServer}
+            selectedServer={isDrafting ? undefined : activeServer}
             pendingServer={pendingServer}
             selectedActivity={describeServerActivity(status, sync.phase)}
             isLocalSession={isActivePhase(status.phase)}
             loginsInGame={status.loginsInGame}
             isDisabled={isLocked}
+            removingServer={removal.server}
+            onServerMenu={(server, position) => setServerMenu({ server, position })}
             onSelect={switchServer}
             onOpenMember={openMember}
             onMemberMenu={(server, member, position) => setMemberMenu({ server, member, position })}
           />
           <footer className="server-sidebar-footer">
-            <ErrorMessage message={errorMessage} />
+            <ErrorMessage message={errorMessage ?? removal.errorMessage} />
+            {serverMenu && <ServerMenu key={`${repoKey(serverMenu.server)}/${serverMenu.position.x}/${serverMenu.position.y}`} target={serverMenu} isOwner={isOwnServer(serverMenu.server)} isLocked={isLocked} removal={removal} />}
             {memberMenu && (
               <ServerMemberMenu
                 key={`${repoKey(memberMenu.server)}/${memberMenu.member.login}/${memberMenu.position.x}/${memberMenu.position.y}`}
@@ -105,10 +128,10 @@ export function ServerLayout({ accountLogin, playerName, picture, servers, activ
               />
             )}
             <Button label="Entrar" hint="Entra em um servidor com convite" icon={faRightToBracket} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('code')} />
-            <Button label="Criar" hint="Cria um servidor novo" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked} onClick={() => onChooseGroupStep('create')} />
+            <Button label="Criar" hint="Cria um servidor novo" icon={faPlus} variant="neutral-secondary" size="compact" isDisabled={isLocked || isDrafting} onClick={() => onChooseGroupStep('create')} />
           </footer>
         </aside>
-        <main className="server-stage" inert={Boolean(pendingServer)}>{children}</main>
+        <main className="server-stage" inert={Boolean(pendingServer ?? removal.server)}>{children}</main>
       </div>
     </ViewTransition>
   )

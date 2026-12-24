@@ -1,7 +1,7 @@
 /**
  * Mods keep waypoints and bookmarks by where the player is: the group's world as a server is one place, the
  * same world opened in singleplayer (LAN) is another. This keeps both lists the same, removals included.
- * A mod not listed here keeps its two lists apart: each has its own folders and file format.
+ * These formats are known, so what was added in each is put together. For any other mod, see shared-places.ts.
  */
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -16,8 +16,11 @@ const XAERO_DIMENSION = /^dim%/
 const XAERO_SINGLEPLAYER_FILE = 'waypoints.txt'
 const XAERO_SERVER_FILE = /^mw\$.*\.txt$/
 const BOOKMARKS_FILE = 'bookmarks.json'
+const BOOKMARKS_ROOT = join('config', 'jei', 'world')
+/** What is already put together by its format. */
+export const KNOWN_FORMAT_FOLDERS = ['xaero', 'XaeroWaypoints', 'XaeroWorldMap', BOOKMARKS_ROOT]
 // Losing more than this and more than half at once looks like a file replaced or cut short, not the player.
-const FEW_REMOVALS = 3
+export const FEW_REMOVALS = 3
 
 interface Format {
   /** Undefined for a file that cannot be read, which then says nothing about what the player removed. */
@@ -107,11 +110,10 @@ async function waypointGroups(gameDir: string, root: string, worldNames: string[
 }
 
 async function groupsIn(gameDir: string, worlds: string[], serverName: string): Promise<Group[]> {
-  const jei = join('config', 'jei', 'world')
   const bookmarkGroup: Group = {
     format: bookmarks,
-    singleplayer: worlds.map((world) => join(jei, 'local', world, BOOKMARKS_FILE)),
-    server: [join(jei, 'server', `${serverName} (${ADDRESS})`, BOOKMARKS_FILE)]
+    singleplayer: worlds.map((world) => join(BOOKMARKS_ROOT, 'local', world, BOOKMARKS_FILE)),
+    server: [join(BOOKMARKS_ROOT, 'server', `${serverName} (${ADDRESS})`, BOOKMARKS_FILE)]
   }
   const xaero = await Promise.all(XAERO_ROOTS.map((root) => waypointGroups(gameDir, root, worlds)))
   return [...xaero.flat(), bookmarkGroup]

@@ -1,4 +1,4 @@
-import type { MainView } from '../screens/main/MainScreen'
+import type { MainView } from '../screens/main/GroupTabs'
 
 export interface OpenedView {
   /** The server it was opened in; none before the first one. */

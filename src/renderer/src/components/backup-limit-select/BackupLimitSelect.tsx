@@ -8,7 +8,7 @@ import { SelectRow } from '../select-row/SelectRow'
 const OPTIONS = rangeOptions(MIN_BACKUP_LIMIT, MAX_BACKUP_LIMIT)
 
 export function BackupLimitSelect({ limit }: { limit: number }) {
-  const { isBusy, errorMessage, run } = useAsyncAction()
+  const { errorMessage, run } = useAsyncAction()
   return (
     <div>
       <SelectRow
@@ -16,7 +16,6 @@ export function BackupLimitSelect({ limit }: { limit: number }) {
         hint="Ao passar disso, o mais antigo é apagado"
         value={String(limit)}
         options={OPTIONS}
-        isDisabled={isBusy}
         onChange={(value) => void run(() => hostApi.setBackupLimit(Number(value)))}
       />
       <ErrorMessage message={errorMessage} />

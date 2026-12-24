@@ -19,7 +19,8 @@ const SUMMARY_REFRESH_INTERVAL_MS = 5 * MS_PER_MINUTE
 interface ServerListProps {
   servers: Group[]
   accountLogin: string
-  selectedServer: WorldRepo
+  /** None while a new one is being made. */
+  selectedServer?: WorldRepo
   /** Asked for and not open yet: the list already shows it as chosen. */
   pendingServer?: WorldRepo
   selectedActivity: ServerActivity
@@ -27,17 +28,19 @@ interface ServerListProps {
   loginsInGame: string[]
   pictureKey: string
   isDisabled: boolean
+  removingServer?: WorldRepo
   onSelect: (server: WorldRepo) => void
+  onServerMenu: (server: Group, position: MenuPosition) => void
   onOpenMember: (server: WorldRepo, login?: string) => void
   onMemberMenu: (server: WorldRepo, member: GroupMember, position: MenuPosition) => void
 }
 
-export function ServerList({ servers, accountLogin, selectedServer, pendingServer, selectedActivity, isLocalSession, loginsInGame, pictureKey, isDisabled, onSelect, onOpenMember, onMemberMenu }: ServerListProps) {
+export function ServerList({ servers, accountLogin, selectedServer, pendingServer, selectedActivity, isLocalSession, loginsInGame, pictureKey, isDisabled, removingServer, onSelect, onServerMenu, onOpenMember, onMemberMenu }: ServerListProps) {
   const groups = useSubscription(hostApi.onGroupActivity, NO_GROUP_ACTIVITY)
   const activityByGroup = useMemo(() => new Map(groups.map((group) => [repoKey(group.repo), group])), [groups])
   const activityRefresh = useVisibleRefresh(ACTIVITY_REFRESH_INTERVAL_MS)
   const summaryRefresh = useVisibleRefresh(SUMMARY_REFRESH_INTERVAL_MS)
-  const selectedIndex = servers.findIndex((server) => isSameRepo(server, selectedServer))
+  const selectedIndex = selectedServer ? servers.findIndex((server) => isSameRepo(server, selectedServer)) : -1
   const highlightedIndex = pendingServer ? servers.findIndex((server) => isSameRepo(server, pendingServer)) : selectedIndex
   return (
     <nav className="server-list" aria-label="Servidores">
@@ -62,7 +65,9 @@ export function ServerList({ servers, accountLogin, selectedServer, pendingServe
             loginsInGame={isLocal ? loginsInGame : localActivity === 'closed' ? NO_LOGINS : observed?.loginsInGame ?? (isActive ? loginsInGame : NO_LOGINS)}
             pictureKey={pictureKey}
             isDisabled={isDisabled && !isHighlighted}
+            isRemoving={removingServer !== undefined && isSameRepo(server, removingServer)}
             onSelect={() => onSelect(server)}
+            onMenu={(position) => onServerMenu(server, position)}
             onOpenMember={(login) => onOpenMember(server, login)}
             onMemberMenu={(member, position) => onMemberMenu(server, member, position)}
           />

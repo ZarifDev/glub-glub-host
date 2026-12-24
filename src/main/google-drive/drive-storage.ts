@@ -162,13 +162,20 @@ export class DriveStorage implements GroupStorage {
   async openAssetStore(signal?: AbortSignal): Promise<AssetStore> {
     const assets = await listDriveFiles(this.client, `${inFolder(this.folderId)} and ${nameContains(ASSET_PREFIX)}`, 'id,name', signal)
     const stored = new Map(assets.map(({ id, name }) => [name, driveDownloadUrl(id)]))
+    // Of this person's other servers. Named by content, so Drive can copy it by itself, with nothing going up.
+    let elsewhere: Promise<Map<string, string>> | undefined
+    const findElsewhere = () =>
+      (elsewhere ??= listDriveFiles(this.client, `${nameContains(ASSET_PREFIX)} and ${ownedBy('me')} and trashed = false`, 'id,name', signal).then((files) => new Map(files.map(({ id, name }) => [name, id]))))
     return {
       put: async (name, content) => {
         signal?.throwIfAborted()
         const assetName = ASSET_PREFIX + name
         const existing = stored.get(assetName)
         if (existing) return existing
-        const id = await uploadDriveFile(this.client, { name: assetName, parents: [this.folderId] }, await content(), { signal })
+        const file = { name: assetName, parents: [this.folderId] }
+        const twin = (await findElsewhere()).get(assetName)
+        const copied = twin && (await copyDriveFile(this.client, twin, file, signal).catch((error: unknown) => void console.warn('Mod não copiado no Drive, enviando', error)))
+        const id = copied ?? (await uploadDriveFile(this.client, file, await content(), { signal }))
         stored.set(assetName, driveDownloadUrl(id))
         return driveDownloadUrl(id)
       }

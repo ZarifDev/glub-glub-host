@@ -1,0 +1,18 @@
+.invite-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.invite-row > :is(.avatar, .invite-row-name) {
+  transition: opacity var(--duration-base) var(--ease-standard);
+}
+
+:is(.invite-row[data-state='available'], .invite-row[data-state='unknown']):not(:hover, :focus-visible) > :is(.avatar, .invite-row-name) {
+  opacity: var(--opacity-disabled);
+}
+
+.invite-row[data-state='added']:hover > .row-trailing-icon {
+  color: var(--danger);
+}

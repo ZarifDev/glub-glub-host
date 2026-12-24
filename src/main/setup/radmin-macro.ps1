@@ -69,9 +69,9 @@ function Get-ByType($type) { @(Get-RadminElements | Where-Object { $_.Current.Co
 function Get-Pattern($target, $name) { $target.GetCurrentPattern(("System.Windows.Automation.${name}Pattern" -as [type])::Pattern) }
 function Find-NetworkLabel { Get-ByClass 'QElideLabel' | Where-Object { $_.Current.Name -ceq $network } | Select-Object -First 1 }
 function Test-Member { $null -ne (Find-NetworkLabel) }
-# Either the exact name or a question about it; the "last administrator" box matches neither and would delete.
+# Either the exact name or a question about it, in whatever language Radmin is; the "last administrator" box matches neither and would delete.
 function Test-AsksAbout($dialog) {
-  @($dialog.FindAll('Descendants', $Everything) | Where-Object { $_.Current.Name -ceq $network -or $_.Current.Name.Contains(" rede $network`?") }).Count -gt 0
+  @($dialog.FindAll('Descendants', $Everything) | Where-Object { $_.Current.Name -ceq $network -or $_.Current.Name.Contains(" $network`?") }).Count -gt 0
 }
 function Test-Online { (Get-ItemProperty $REGISTRY_KEY).PowerOn -eq $POWERED_ON }
 

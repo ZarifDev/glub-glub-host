@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { buildTrees, encodeCommit, hashObject } from '../git-pack/git-objects'
-import type { PackObject } from '../git-pack/pack-writer'
 import { compareSectors, encodeSectorDelta } from '../git-pack/sector-delta'
 import { encodePatch } from '../git-pack/world-patch'
 import { BranchMovedError, type BulkFile, type PublishRequest } from '../group-storage/group-storage'
@@ -8,7 +7,7 @@ import { splitIntoBatches } from '../storage/split-batches'
 import { deleteLeftoverBranches, TEMP_BRANCH_PREFIX } from './bulk-upload'
 import type { GitHubClient } from './client'
 import { deleteBranch, readBranchHead } from './git-data'
-import { pushPack, type BranchUpdate } from './git-push'
+import { pushPack, type BranchUpdate, type PackEntry } from './git-push'
 import { keepUsefulPatches, PATCH_BRANCH, patchName, readPatchBranch, type PatchBranch } from './patch-branch'
 
 const AUTHOR_EMAIL = 'glub-glub-host@users.noreply.github.com'
@@ -32,7 +31,7 @@ interface ChangedFile {
 /** One version of a branch: its commit, and what git needs to have it. */
 interface EncodedVersion {
   commit: string
-  objects: PackObject[]
+  objects: PackEntry[]
 }
 
 type EncodeVersion = (shas: Map<string, string>, message: string) => EncodedVersion
@@ -64,21 +63,17 @@ async function sortByChange(files: BulkFile[], signal: AbortSignal): Promise<{ c
 const versionEncoder = (authorName: string, date: Date): EncodeVersion => (shas, message) => {
   const trees = buildTrees(shas)
   const commit = encodeCommit({ treeSha: trees.at(-1)!.sha, message, author: { name: authorName, email: AUTHOR_EMAIL, date } })
-  return { commit: commit.sha, objects: [...trees.map(({ content }): PackObject => ({ type: 'tree', content })), { type: 'commit', content: commit.content }] }
+  return { commit: commit.sha, objects: [...trees.map(({ sha, content }): PackEntry => ({ sha, read: () => ({ type: 'tree', content }) })), { sha: commit.sha, read: () => ({ type: 'commit', content: commit.content }) }] }
 }
 
-async function* packFiles(changed: ChangedFile[], whole: BulkFile[], versions: PackObject[], onStored: (file: BulkFile) => void): AsyncGenerator<PackObject> {
-  for (const { file, baseSha, delta, patch } of changed) {
-    yield { type: 'delta', baseSha, content: delta }
-    yield { type: 'delta', baseSha: file.sha, content: patch.deltaOverTarget }
-    onStored(file)
-  }
-  for (const file of whole) {
-    yield { type: 'blob', content: await file.read() }
-    onStored(file)
-  }
-  yield* versions
-}
+const packChanges = (changed: ChangedFile[], onStored: (file: BulkFile) => void): PackEntry[] =>
+  changed.flatMap(({ file, baseSha, delta, patch }): PackEntry[] => [
+    { sha: file.sha, read: () => ({ type: 'delta', baseSha, content: delta }) },
+    { sha: patch.sha, read: () => ({ type: 'delta', baseSha: file.sha, content: patch.deltaOverTarget }), onSent: () => onStored(file) }
+  ])
+
+const packWhole = (files: BulkFile[], onStored: (file: BulkFile) => void): PackEntry[] =>
+  files.map((file) => ({ sha: file.sha, read: async () => ({ type: 'blob', content: await file.read() }), onSent: () => onStored(file) }))
 
 /** The first parts of a large upload wait on a branch of their own; answers where it ended. */
 async function pushFirstParts(client: GitHubClient, branch: string, parts: BulkFile[][], encode: EncodeVersion, { signal, onStored }: PublishRequest): Promise<string | undefined> {
@@ -87,7 +82,7 @@ async function pushFirstParts(client: GitHubClient, branch: string, parts: BulkF
   for (const part of parts) {
     for (const { path, sha } of part) sent.set(path, sha)
     const { commit, objects } = encode(sent, UPLOAD_MESSAGE)
-    await pushPack(client, [{ branch, from: head, to: commit }], packFiles([], part, objects, onStored), part.length + objects.length, signal)
+    await pushPack(client, [{ branch, from: head, to: commit }], [...packWhole(part, onStored), ...objects], signal)
     head = commit
   }
   return head
@@ -149,7 +144,7 @@ export async function publishVersion(client: GitHubClient, request: PublishReque
   try {
     const tempHead = await pushFirstParts(client, tempBranch, parts, encode, request)
     if (tempHead) updates.push({ branch: tempBranch, from: tempHead, to: undefined })
-    await pushPack(client, updates, packFiles(changed, lastPart, versions, onStored), 2 * changed.length + lastPart.length + versions.length, signal)
+    await pushPack(client, updates, [...packChanges(changed, onStored), ...packWhole(lastPart, onStored), ...versions], signal)
   } catch (error) {
     if (parts.length > 0) await deleteBranch(client, tempBranch, new AbortController().signal).catch((failure: unknown) => console.warn('Ramo temporário não apagado', failure))
     await settleFailure(client, request, version.commit, error)

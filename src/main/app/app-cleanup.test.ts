@@ -14,6 +14,8 @@ const RUNTIME = [
   'forge-1.20.1-47.4.20-installer.jar',
   'forge-1.20.1-47.4.20-installer.jar.log',
   'forge-1.20.1-47.2.0-installer.jar',
+  'neoforge-1.21.1-21.1.9-installer.jar',
+  'quilt-server-1.21.1-0.26.4',
   'fabric-server-1.21-0.16.jar',
   'server-1.20.1.jar',
   'server-1.20.1.jar.release.json',
@@ -25,6 +27,8 @@ const RUNTIME = [
   'java-21.extracting',
   'easytier-2.6.4',
   RELAY,
+  'lan-names-1.20.1-forge-0a1b2c3d.txt',
+  'lan-names-1.21.1-vanilla-0a1b2c3d.txt',
   'version-manifest.json',
   'mod-digests.json',
   'something-else.bin'
@@ -37,9 +41,12 @@ describe('pickRuntimeLeftovers', () => {
         'glub-lan-agent-7fafe243.jar',
         'forge-1.20.1-47.4.20-installer.jar.log',
         'forge-1.20.1-47.2.0-installer.jar',
+        'neoforge-1.21.1-21.1.9-installer.jar',
+        'quilt-server-1.21.1-0.26.4',
         'fabric-server-1.21-0.16.jar',
         'server-26.2.jar',
         'server-26.2.jar.release.json',
+        'lan-names-1.21.1-vanilla-0a1b2c3d.txt',
         'java-25',
         'java-21.zip',
         'java-21.extracting',
@@ -88,7 +95,7 @@ describe('cleanApp', () => {
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'cleanup-'))
-    for (const name of RUNTIME) await make(at('runtime', name), !name.includes('.') || name === 'java-21.extracting' || name.startsWith('easytier'))
+    for (const name of RUNTIME) await make(at('runtime', name), !name.includes('.') || name === 'java-21.extracting' || name.startsWith('easytier') || name.startsWith('quilt-server'))
     await make(at('updater', 'installer.exe'))
     await make(at('updater', 'current.blockmap'))
     await mkdir(at('updater', 'pending'), { recursive: true })
@@ -121,7 +128,7 @@ describe('cleanApp', () => {
   it('removes only the app leftovers and keeps everything else', async () => {
     await cleanApp(planOf())
     expect(await left('runtime')).toEqual(
-      [AGENT, 'forge-1.20.1-47.4.20-installer.jar', 'server-1.20.1.jar', 'server-1.20.1.jar.release.json', 'java-17', RELAY, 'version-manifest.json', 'mod-digests.json', 'something-else.bin'].sort()
+      [AGENT, 'forge-1.20.1-47.4.20-installer.jar', 'server-1.20.1.jar', 'server-1.20.1.jar.release.json', 'java-17', RELAY, 'lan-names-1.20.1-forge-0a1b2c3d.txt', 'version-manifest.json', 'mod-digests.json', 'something-else.bin'].sort()
     )
     expect(await left('updater', 'pending')).toEqual(['notes', 'update-info.json'])
     expect(await left('logs')).toEqual(['main.log'])
@@ -231,6 +238,12 @@ describe('cleanApp', () => {
     expect(checks).toBeGreaterThan(1)
     expect(result).toBeUndefined()
     expect(await left('updater', 'pending')).toContain('GlubGlubHost-Setup-0.1.58.exe')
+  })
+
+  it('takes away the folder of a server no group uses any more', async () => {
+    await make(at('runtime', 'quilt-server-1.19.2-0.20.0', 'server.jar'))
+    await cleanApp(planOf())
+    expect(await left('runtime')).not.toContain('quilt-server-1.19.2-0.20.0')
   })
 
   it('finishes interrupted runtime removals but leaves unconfirmed uploads and unrelated folders alone', async () => {

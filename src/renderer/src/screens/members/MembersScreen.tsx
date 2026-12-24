@@ -1,6 +1,6 @@
 import { faUserGroup } from '@fortawesome/free-solid-svg-icons'
 import { useCallback, useState } from 'react'
-import type { GroupMember, StoredRepo } from '../../../../shared/contract'
+import type { Group, GroupMember } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
 import { InviteSection } from '../../components/invite-section/InviteSection'
 import { ListGroup } from '../../components/list-group/ListGroup'
@@ -8,16 +8,22 @@ import { LoadedContent } from '../../components/loaded-content/LoadedContent'
 import { Screen } from '../../components/screen/Screen'
 import { StatePanel } from '../../components/state-panel/StatePanel'
 import { membersKey } from '../../hooks/cache-keys'
+import type { Invitee } from '../../hooks/use-known-players'
 import { useLoadedValue } from '../../hooks/use-loaded-value'
 import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSubscription } from '../../hooks/use-subscription'
 import { byPresence, isPresent } from '../../components/member-menu/member-presence'
+import { MemberInvites } from './MemberInvites'
 import { MemberPage } from './MemberPage'
 import { MemberRow } from './MemberRow'
 import './members.css'
 
 interface MembersScreenProps {
-  group: StoredRepo
+  group: Group
+  /** The ones on this PC, whose people can be called to this one. */
+  servers: Group[]
+  /** This person, under each account. */
+  self: Invitee[]
   selfLogin: string
   isOwner: boolean
   isSessionActive: boolean
@@ -25,7 +31,7 @@ interface MembersScreenProps {
   onOpenMember: (login?: string) => void
 }
 
-export function MembersScreen({ group, selfLogin, isOwner, isSessionActive, openLogin, onOpenMember }: MembersScreenProps) {
+export function MembersScreen({ group, servers, self, selfLogin, isOwner, isSessionActive, openLogin, onOpenMember }: MembersScreenProps) {
   const [reloadCount, setReloadCount] = useState(0)
   const presence = useSubscription(hostApi.onPresence, '')
   // reloadCount and presence change the loader identity, which makes the hook load again.
@@ -59,6 +65,7 @@ export function MembersScreen({ group, selfLogin, isOwner, isSessionActive, open
           )
         }
       </LoadedContent>
+      {isOwner && value && <MemberInvites group={group} members={value} servers={servers} self={self} onInvited={reload} />}
     </Screen>
   )
 }

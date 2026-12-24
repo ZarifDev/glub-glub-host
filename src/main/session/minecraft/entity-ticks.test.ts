@@ -85,7 +85,7 @@ it('opens the dedicated server with the settings of the pack', async () => {
   await writeSetting(join(fresh, serverCore), activation)
   await writeSetting(join(fresh, potato), distances)
   for (const server of [adjusted, fresh]) {
-    await prepareServerFiles(server, join(server, 'world'), true)
+    await prepareServerFiles(server, join(server, 'world'), { minecraftVersion: '1.20.1' })
     expect(await readFile(join(server, serverCore), 'utf8')).toBe(activation)
     expect(await readFile(join(server, potato), 'utf8')).toBe(distances)
   }

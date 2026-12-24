@@ -45,4 +45,16 @@ describe('Prism instance', () => {
     expect(await readFile(join(prismDir, 'jogos', 'glub-glub-ana-vila', 'instance.cfg'), 'utf8')).toBe('name=Vila')
     await rm(prismDir, { recursive: true })
   })
+
+  it('leaves only the game when the group has no mods, or no longer has', async () => {
+    const prismDir = await mkdtemp(join(tmpdir(), 'prism-'))
+    await writeFile(join(prismDir, 'prismlauncher.cfg'), '[General]\nInstanceDir=jogos\n')
+    const versions = async () => JSON.parse(await readFile(join(prismDir, 'jogos', instance.id, 'mmc-pack.json'), 'utf8')).components.map(({ uid }: { uid: string }) => uid)
+    await savePrismInstance(prismDir, instance)
+    await savePrismInstance(prismDir, { ...instance, pack: undefined })
+    expect(await versions()).toEqual(['net.minecraft'])
+    await savePrismInstance(prismDir, { ...instance, pack: { loader: 'fabric', loaderVersion: '0.16.9', files: [] } })
+    expect(await versions()).toEqual(['net.minecraft', 'net.fabricmc.fabric-loader'])
+    await rm(prismDir, { recursive: true })
+  })
 })

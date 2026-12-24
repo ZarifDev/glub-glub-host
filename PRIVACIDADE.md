@@ -18,6 +18,6 @@ Os seus dados não são vendidos, não servem para anúncios e não treinam inte
 ## Como apagar
 
 - **O acesso:** tire a permissão do app na [sua conta Google](https://myaccount.google.com/connections). Na próxima vez que tentar usar a conta, o app apaga o acesso guardado no PC.
-- **Os arquivos:** saem quando você apaga a pasta do servidor no seu Drive.
+- **Os arquivos:** saem quando você usa **Excluir por completo** no app ou apaga a pasta do servidor no seu Drive.
 
 Dúvidas: [abra uma issue](https://github.com/ZarifDev/glub-glub-host/issues).

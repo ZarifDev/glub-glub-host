@@ -117,7 +117,7 @@
   color: var(--text-on-name-tooltip);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-semibold);
-  text-align: center;
+  text-align: start;
   white-space: pre;
   pointer-events: none;
   opacity: 0;

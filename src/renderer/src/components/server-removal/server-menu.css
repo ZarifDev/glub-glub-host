@@ -1,0 +1,7 @@
+/* Where the menu was opened, for the answer of the copy to show up there. Out of the flow, so the list does not move. */
+.server-menu-origin {
+  position: fixed;
+  inline-size: var(--size-seam);
+  block-size: var(--size-seam);
+  pointer-events: none;
+}

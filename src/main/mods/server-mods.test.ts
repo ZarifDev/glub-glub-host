@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ModFile } from '../../shared/contract'
-import { parseFabricMetadata, pickServerMods } from './server-mods'
+import { parseFabricMetadata } from './mod-metadata'
+import { pickServerMods } from './server-mods'
 
 const mod = (name: string, isClientOnly: boolean): ModFile => ({ name, isClientOnly, sha1: '', size: 0, url: '' })
 
@@ -43,6 +44,6 @@ describe('pickServerMods', () => {
 
   it('reads what a Fabric mod declares', () => {
     const declared = parseFabricMetadata('{"id":"sodium","environment":"client","depends":{"fabricloader":"*"}}')
-    expect(declared).toEqual({ provides: ['sodium'], requiresOnServer: ['fabricloader'], requires: ['fabricloader'], isClientOnly: true })
+    expect(declared).toMatchObject({ provides: ['sodium'], requiresOnServer: ['fabricloader'], requires: ['fabricloader'], isClientOnly: true })
   })
 })

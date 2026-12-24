@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GroupInfo, InstalledPack, PcMod, PendingMod, TransferProgress } from '../../../shared/contract'
+import { withoutModSuffix } from '../../../shared/pack-file'
 import { hostApi, describeError } from '../app/glub-glub-host'
 import { INSTALLED_PACKS_KEY, pcModsKey } from './cache-keys'
 import { useAsyncAction } from './use-async-action'
@@ -13,7 +14,7 @@ const PENDING_CHECK_MS = 5_000
 
 const loadInstalledPacks = () => hostApi.listInstalledPacks()
 
-const fileName = (path: string): string => path.split(/[\\/]/).pop()!.replace(/\.(jar|zip)$/i, '')
+const fileName = (path: string): string => withoutModSuffix(path.split(/[\\/]/).pop()!)
 // The pack is told apart by its name and each extra by its hash.
 const keysOf = (mods: ModsSummary): string[] => [...(mods?.name ? [mods.name] : []), ...(mods?.added.map((mod) => mod.sha1) ?? [])]
 
@@ -29,7 +30,9 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
   const loadPcMods = useCallback(() => hostApi.listPcMods(), [revision])
   const { value: pcMods, errorMessage: pcModsError } = useLoadedValue(loadPcMods, { isEnabled: canEdit && isLoaded, cacheKey: pcModsKey(repo) })
   const { isBusy, errorMessage, run } = useAsyncAction()
-  const [isRemoving, setIsRemoving] = useState(false)
+  const removal = useAsyncAction()
+  /** The group takes one change at a time, so each waits for the removals asked before it. */
+  const removals = useRef<Promise<unknown>>(Promise.resolve())
   const [markError, setMarkError] = useState<string>()
   /** Names on their way to GitHub, listed right away so the pick is seen to have worked. */
   const [sending, setSending] = useState<string[]>([])
@@ -48,9 +51,10 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
   const change = async (action: () => Promise<void>): Promise<ModsSummary> => {
     let next = mods
     await run(async () => {
+      await removals.current
       await action()
       next = (await hostApi.getGroupInfo()).mods
-      update({ mods: next })
+      update((current) => ({ ...current, mods: next }))
     })
     return next
   }
@@ -65,18 +69,26 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
     }
   }
   const remove = async (action: () => Promise<void>, without: (current: NonNullable<ModsSummary>) => NonNullable<ModsSummary>) => {
-    setIsRemoving(true)
-    const isRemoved = await run(action)
-    setIsRemoving(false)
-    if (!isRemoved || !mods) return undefined
+    const previous = removals.current
+    const removing = removal.run(async () => {
+      await previous
+      await action()
+    })
+    removals.current = removing
+    if (!(await removing)) return undefined
     return () => {
-      const left = without(mods)
-      update({ mods: left.count > 0 || left.added.length > 0 ? left : undefined })
+      update((current) => {
+        const left = current.mods && without(current.mods)
+        return { ...current, mods: left && (left.count > 0 || left.added.length > 0) ? left : undefined }
+      })
       refresh()
     }
   }
 
-  const reload = async () => void (await change(async () => undefined))
+  const reload = async () => {
+    const { mods: applied } = await hostApi.getGroupInfo()
+    update((current) => ({ ...current, mods: applied }))
+  }
   const mark = async (marked: NonNullable<typeof mods>, save: () => Promise<void>) => {
     setMarkError(undefined)
     try {
@@ -104,7 +116,7 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
   return {
     pending,
     removePending: async (path: string) =>
-      (await run(() => hostApi.removePendingMod(path))) ? () => setPending((waiting) => waiting.filter((mod) => mod.path !== path)) : undefined,
+      (await removal.run(() => hostApi.removePendingMod(path))) ? () => setPending((waiting) => waiting.filter((mod) => mod.path !== path)) : undefined,
     reload,
     mods,
     revision,
@@ -112,10 +124,10 @@ export function useGroupMods({ repo, info, errorMessage: infoError, refresh, upd
     progress,
     cancelUpload: uploadId ? () => hostApi.cancelModUpload(uploadId).catch((error) => setMarkError(describeError(error))) : undefined,
     sending,
-    errorMessage: errorMessage ?? markError ?? pcModsError ?? infoError,
-    isLocked: !isLoaded || isBusy || !!uploadId || progress !== undefined,
+    errorMessage: errorMessage ?? removal.errorMessage ?? markError ?? pcModsError ?? infoError,
+    isLocked: !isLoaded || sending.length > 0 || !!uploadId || progress !== undefined,
     /** True while the file dialog is open, before anything has a name to be listed by. */
-    isPicking: isBusy && !isRemoving && sending.length === 0,
+    isPicking: isBusy && sending.length === 0,
     hasPack: mods !== undefined && mods.count > 0,
     added: mods?.added ?? [],
     outside: pcMods?.filter(isOutside) ?? [],

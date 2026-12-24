@@ -71,3 +71,11 @@ it('installs again what was stopped halfway, without the jar cut short', async (
   await ensureServerLoader(setup, root, vi.fn())
   expect(install).toHaveBeenCalledTimes(1)
 })
+
+it('starts the old server of its own build, and not of one whose number begins the same', async () => {
+  const wholeZip = Buffer.alloc(22)
+  wholeZip.writeUInt32LE(0x06054b50)
+  for (const name of ['forge-1.16.5-36.2.39.jar', 'forge-1.16.5-36.2.3.jar']) await writeFile(join(root, name), wholeZip)
+  const old: LoaderSetup = { ...setup, minecraftVersion: '1.16.5', pack: { loader: 'forge', loaderVersion: '36.2.3', files: [] } }
+  expect(await ensureServerLoader(old, root, vi.fn())).toEqual(['-jar', 'forge-1.16.5-36.2.3.jar'])
+})

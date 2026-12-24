@@ -34,8 +34,8 @@ export function StepScreen({ title, description, actions, note, errorMessage, ch
         </header>
         <div className="step-screen-lead">{children}</div>
         <div className="step-screen-actions">{actions}</div>
+        <div className="step-screen-feedback"><ErrorMessage message={errorMessage} /></div>
         <div className="step-screen-rest">
-          <ErrorMessage message={errorMessage} />
           {bottom}
           {note && <div className="step-screen-note">{note}</div>}
         </div>

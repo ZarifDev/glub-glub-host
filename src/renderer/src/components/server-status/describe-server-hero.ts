@@ -1,5 +1,6 @@
 import { faCircleCheck, faCircleXmark, faCloudArrowDown, faCloudArrowUp, faEarthAmericas, faFolder, faSpinner, faXmark } from '@fortawesome/free-solid-svg-icons'
-import type { RecoveryAction, SessionStatus, SyncStatus } from '../../../../shared/contract'
+import type { RecoveryAction, SessionStatus, SyncStatus, TransferProgress } from '../../../../shared/contract'
+import { CHECKING_SYNC_STATUS, IDLE_SESSION_STATUS } from '../../../../shared/initial-states'
 import { describeRemoteActivity } from '../../../../shared/session-phases'
 import { describeTransferProgress } from '../../format/format-bytes'
 import { formatTime } from '../../format/format-moment'
@@ -10,6 +11,8 @@ import { resolveServerGlow, type ServerGlowState } from './server-glow-states'
 /** With the server stopped, trying again is what the buttons that open it already do. */
 export const offeredRecovery = ({ phase, recovery }: SessionStatus): RecoveryAction | undefined =>
   phase === 'error' && recovery === 'retry' ? undefined : recovery
+
+export type ServerHeroView = ReturnType<typeof describeServerHero>
 
 export function describeServerHero(status: SessionStatus, sync: SyncStatus, actionError?: string, recovery = status.recovery) {
   const session = describeSession(status)
@@ -70,5 +73,20 @@ export function describeServerHero(status: SessionStatus, sync: SyncStatus, acti
     fraction: progress?.fraction,
     players: isOpen && status.host ? status.players.length : undefined,
     startedAt: startedAt ? formatTime(startedAt) : undefined
+  }
+}
+
+/** Before any byte goes up the files are being read, which on a hard disk takes a while. */
+export function describeModsTransfer(progress: TransferProgress): ServerHeroView {
+  const transfer = describeTransferProgress(progress)
+  return {
+    ...describeServerHero(IDLE_SESSION_STATUS, CHECKING_SYNC_STATUS),
+    glowState: 'uploading',
+    feedback: transfer ? `Enviando mods, ${transfer.text}` : 'Preparando mods',
+    icon: faCloudArrowUp,
+    isStopped: false,
+    tone: 'accent',
+    showsProgress: true,
+    fraction: transfer?.fraction
   }
 }

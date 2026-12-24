@@ -46,9 +46,9 @@ export class CachedGroupInfo {
     this.refresh()
   }
 
-  update = (change: Partial<GroupInfo>): void => {
+  update = (change: (info: GroupInfo) => GroupInfo): void => {
     const confirmed = this.info.readConfirmed()
-    if (confirmed) this.info.confirm({ ...confirmed, ...change })
+    if (confirmed) this.info.confirm(change(confirmed))
   }
 
   /** Shown at once and saved behind. */
@@ -77,7 +77,7 @@ export interface GroupInfoState {
   info?: GroupInfo
   errorMessage?: string
   refresh: () => void
-  update: (change: Partial<GroupInfo>) => void
+  update: (change: (info: GroupInfo) => GroupInfo) => void
   save: (change: Partial<GroupInfo>, send: () => Promise<void>) => Promise<void>
 }
 

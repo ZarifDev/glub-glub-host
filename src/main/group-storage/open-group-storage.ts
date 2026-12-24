@@ -1,11 +1,12 @@
-import type { CreateGroupRequest, StoredRepo } from '../../shared/contract'
+import type { StoredRepo } from '../../shared/contract'
 import type { GitHubCredentials } from '../github/client'
 import { GitHubAccess } from '../github/github-access'
 import { GitHubStorage } from '../github/github-storage'
-import { createLockBranch, listWorldRepos, resolveWorldRepo } from '../github/world-repos'
+import { createLockBranch, createWorldRepo } from '../github/world-repos'
+import { listInvitations } from '../group/collaborators'
 import { DriveAccess } from '../google-drive/drive-access'
 import type { DriveCredentials } from '../google-drive/drive-credentials'
-import { listDriveGroups, resolveDriveGroup } from '../google-drive/drive-groups'
+import { createDriveGroup, listSharedDriveGroups } from '../google-drive/drive-groups'
 import { DriveStorage } from '../google-drive/drive-storage'
 import type { GroupAccess } from './group-access'
 import type { GroupStorage } from './group-storage'
@@ -39,11 +40,12 @@ export const openGroupStorage = (repo: StoredRepo, credentials: StorageCredentia
 export const openGroupAccess = (repo: StoredRepo, credentials: StorageCredentials): GroupAccess =>
   choose<GroupAccess>(repo, credentials, (github) => new GitHubAccess(repo, github), (drive, folderId) => new DriveAccess(repo, folderId, drive))
 
-export const listOwnGroups = (credentials: StorageCredentials): Promise<StoredRepo[]> =>
-  isDriveCredentials(credentials) ? listDriveGroups(credentials) : listWorldRepos(credentials)
+/** Where this account was let in, joined groups included. */
+export const listGroupInvites = (credentials: StorageCredentials): Promise<StoredRepo[]> =>
+  isDriveCredentials(credentials) ? listSharedDriveGroups(credentials) : listInvitations(credentials)
 
-export const resolveGroupRepo = (choice: CreateGroupRequest['repo'], login: string, credentials: StorageCredentials): Promise<StoredRepo> =>
-  isDriveCredentials(credentials) ? resolveDriveGroup(choice, credentials) : resolveWorldRepo(choice, login, credentials)
+export const createGroupRepo = (name: string, login: string, credentials: StorageCredentials): Promise<StoredRepo> =>
+  isDriveCredentials(credentials) ? createDriveGroup(name, credentials) : createWorldRepo(name, login, credentials)
 
 /** Drive creates the lock with the folder; GitHub needs a branch with something in it. */
 export async function prepareLock(storage: GroupStorage, credentials: StorageCredentials, settingsContent: Buffer, signal: AbortSignal): Promise<void> {

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ModFile, ModPack } from '../../shared/contract'
+import { zipFolders } from './pack-archive'
 import { findPackCopies, findWholeCopies, syncPackCopy } from './launcher-copies'
 
 const file = (name: string, isAdded?: boolean): ModFile => ({ name, sha1: '', url: '', size: name.length, isClientOnly: false, isAdded })
@@ -29,21 +30,27 @@ describe('launcher copies', () => {
     await rm(root, { recursive: true })
   })
 
-  it('switches off another mod that does the same job', async () => {
+  it("switches off somebody's own version of a mod of the group, whatever its name, and leaves the others", async () => {
     const root = await mkdtemp(join(tmpdir(), 'copies-'))
     const [source, mods] = [join(root, 'source'), join(root, 'instance', 'mods')]
-    await mkdir(source, { recursive: true })
-    await mkdir(mods, { recursive: true })
-    await write(source, 'offlineskins-1.jar')
-    await write(mods, 'offlineskins_reloaded-1.jar')
+    const jar = async (path: string, author: string, classes: string[]) => {
+      const content = await mkdtemp(join(root, 'classes-'))
+      await mkdir(join(content, author, 'mod'), { recursive: true })
+      await write(join(content, author, 'mod'), ...classes)
+      await zipFolders(content, [author], join(root, 'jar.zip'))
+      await mkdir(dirname(path), { recursive: true })
+      await rename(join(root, 'jar.zip'), path)
+    }
+    const classes = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${index}.class`)
+    await jar(join(source, 'original-1.jar'), 'ana', classes('Parte', 20))
+    await jar(join(mods, 'continuado-1.jar'), 'bia', [...classes('Parte', 14), ...classes('Novo', 10)])
+    // Carries the whole of the other inside, and is mostly something else.
+    await jar(join(mods, 'enorme-1.jar'), 'caio', [...classes('Parte', 20), ...classes('Coisa', 200)])
+    await jar(join(mods, 'vizinho-1.jar'), 'ana', classes('Outro', 20))
+    const { size } = await stat(join(source, 'original-1.jar'))
 
-    const group = pack(file('offlineskins-1.jar', true))
-    await syncPackCopy(group, source, mods, readerFor)
-    expect((await readdir(mods)).sort()).toEqual(['offlineskins-1.jar', 'offlineskins_reloaded-1.jar.disabled'])
-    // Put back by hand, with the group's one already there.
-    await write(mods, 'offlineskins_reloaded-2.jar')
-    expect(await syncPackCopy(group, source, mods, readerFor)).toBe(true)
-    expect(await readdir(mods)).toContain('offlineskins_reloaded-2.jar.disabled')
+    expect(await syncPackCopy(pack({ ...file('original-1.jar', true), size }), source, mods, readerFor)).toBe(true)
+    expect((await readdir(mods)).sort()).toEqual(['continuado-1.jar.disabled', 'enorme-1.jar', 'original-1.jar', 'vizinho-1.jar'])
     await rm(root, { recursive: true })
   })
 

@@ -25,11 +25,13 @@ interface LoginScreenProps {
   kind?: StorageKind
   /** A click already asked for this account, so the sign-in begins by itself. */
   isRequested?: boolean
+  /** An old sign-in, renewed once for the permission to delete. */
+  isRenewal?: boolean
   onLoggedIn: () => void
   onBack?: () => void
 }
 
-export function LoginScreen({ kind, isRequested, onLoggedIn, onBack }: LoginScreenProps) {
+export function LoginScreen({ kind, isRequested, isRenewal, onLoggedIn, onBack }: LoginScreenProps) {
   const { phase, deviceLogin, errorMessage, start, cancel, openGitHub } = useDeviceLogin(onLoggedIn)
   const google = useGoogleLogin(onLoggedIn)
   const { isCopied, errorMessage: copyErrorMessage, copy } = useCopy()
@@ -97,7 +99,7 @@ export function LoginScreen({ kind, isRequested, onLoggedIn, onBack }: LoginScre
     <StepScreen
       key="code"
       title="Cole o código"
-      description="Cole no navegador"
+      description={isRenewal ? 'Só desta vez, para poder excluir' : 'Cole no navegador'}
       errorMessage={copyErrorMessage}
       actions={
         <>

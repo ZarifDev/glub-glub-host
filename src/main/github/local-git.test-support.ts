@@ -18,6 +18,8 @@ export class LocalGit {
 
   constructor(private readonly dir: string) {
     this.git('init', '--bare', '--quiet', dir)
+    // GitHub checks what it receives; without this, a pack it refuses would pass here.
+    this.git('config', 'receive.fsckObjects', 'true')
   }
 
   git(...args: string[]): string {

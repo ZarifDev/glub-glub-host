@@ -11,6 +11,7 @@ import './server-item.css'
 
 const MODPACK_LABEL = 'ModPack'
 const VANILLA_LABEL = 'Vanilla'
+const REMOVING_LABEL = 'Excluindo'
 const ACTIVITY_LABEL: Record<ServerActivity, string> = {
   closed: 'Desligado',
   starting: 'Abrindo',
@@ -36,12 +37,15 @@ interface ServerItemProps {
   /** Changes with this player's picture, so the card loads again. */
   pictureKey: string
   isDisabled: boolean
+  /** On its way out, for good or from this PC. */
+  isRemoving: boolean
   onSelect: () => void
+  onMenu: (position: MenuPosition) => void
   onOpenMember: (login?: string) => void
   onMemberMenu: (member: GroupMember, position: MenuPosition) => void
 }
 
-export function ServerItem({ server, accountLogin, isActive, isHighlighted, activity, observed, activityRefresh, summaryRefresh, loginsInGame, pictureKey, isDisabled, onSelect, onOpenMember, onMemberMenu }: ServerItemProps) {
+export function ServerItem({ server, accountLogin, isActive, isHighlighted, activity, observed, activityRefresh, summaryRefresh, loginsInGame, pictureKey, isDisabled, isRemoving, onSelect, onMenu, onOpenMember, onMemberMenu }: ServerItemProps) {
   const groupActivity = useGroupActivity(server, !isActive, activityRefresh, observed?.activity)
   const status = withAnnouncedActivity(useSessionSnapshot(server), observed)
   const sync = useSyncStatus(server)
@@ -59,12 +63,16 @@ export function ServerItem({ server, accountLogin, isActive, isHighlighted, acti
       disabled={isDisabled}
       onMouseDown={skipMouseFocus}
       onClick={isHighlighted ? undefined : onSelect}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        onMenu({ x: event.clientX, y: event.clientY })
+      }}
     >
       <span className="server-item-title">
         <span className="server-item-name">{server.name}</span>
         <span className="server-item-status" data-activity={shownActivity} role="img" aria-label={ACTIVITY_LABEL[shownActivity]} />
       </span>
-      <span className="server-item-detail">{detail}</span>
+      <span className="server-item-detail">{isRemoving ? REMOVING_LABEL : detail}</span>
       {members && <ServerAvatars members={members} loginsInGame={loginsInGame} onOpenMember={onOpenMember} onMemberMenu={onMemberMenu} />}
     </button>
   )

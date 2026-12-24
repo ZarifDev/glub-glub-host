@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import type { ModPack, WorldRepo } from '../../shared/contract'
+import type { ModLoader, ModPack, WorldRepo } from '../../shared/contract'
 import { pathExists, readJsonIfExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 import { moveFolder } from '../world/move-folder'
+import { hasInstaller, installerPlace } from './loader-releases'
 import { prismInstanceId } from './prism-instance'
 
 /** Inside the PC's application data. */
@@ -20,18 +21,23 @@ const CLIENT_FILE = '.curseclient'
 // CurseForge's copy of every profile, which it launches from without reading the profile's own file again.
 const KNOWN_INSTANCES_FILE = join('agent', 'GameInstances', 'MinecraftGameInstance.json')
 const MINECRAFT_GAME_TYPE = 432
-const FORGE_LOADER_TYPE = 1
-const FORGE_INSTALL_METHOD = 3
+// CurseForge's own number for each loader, and for how it is installed.
+const LOADER_TYPES: Record<ModLoader, { type: number; installMethod: number }> = {
+  forge: { type: 1, installMethod: 3 },
+  fabric: { type: 4, installMethod: 4 },
+  quilt: { type: 5, installMethod: 5 },
+  neoforge: { type: 6, installMethod: 6 }
+}
 // Forge's own maven has no file of this name; CurseForge's copy answers for every build.
 const FORGE_JAR_REPOSITORY = 'https://modloaders.forgecdn.net/647622546/maven/net/minecraftforge/forge'
 const DEFAULT_MINECRAFT_ROOT = join('curseforge', 'minecraft')
 const NO_DATE = '0001-01-01T00:00:00'
 const NO_SYNC_PROFILE = '00000000-0000-0000-0000-000000000000'
 
-/** The two files a Forge installer carries, as text. */
-export interface ForgeProfile {
+/** The files that describe a loader, as text. */
+export interface LoaderProfile {
   versionJson: string
-  installProfileJson: string
+  installProfileJson?: string
 }
 
 export interface CurseForgeInstance {
@@ -43,8 +49,8 @@ export interface CurseForgeInstance {
   memoryMb: number
   /** Game folders on this PC that already hold the pack. */
   packCopies: string[]
-  readForgeProfile(): Promise<ForgeProfile>
-  /** Runs Forge's own installer on a launcher folder, once per build. */
+  readLoaderProfile(): Promise<LoaderProfile>
+  /** Runs the loader's own installer on a launcher folder, once per build. */
   installForge(minecraftDir: string): Promise<void>
 }
 
@@ -57,7 +63,7 @@ interface LoaderBlock {
 interface SavedInstance {
   name?: string
   installPath?: string
-  baseModLoader?: LoaderBlock
+  baseModLoader?: LoaderBlock | null
   gameVersion?: string
 }
 
@@ -103,7 +109,7 @@ async function hasOwnProfile(instances: string, { packCopies, minecraftVersion, 
   for (const dir of packCopies.filter((copy) => resolve(dirname(copy)).toLowerCase() === here)) {
     const theirs = await readForeignJson<SavedInstance>(join(dir, CURSEFORGE_PROFILE_FILE))
     if (theirs?.gameVersion !== minecraftVersion) continue
-    if (isSameLoader(theirs.baseModLoader?.name, `${pack.loader}-${pack.loaderVersion}`, minecraftVersion)) return true
+    if (isSameLoader(theirs.baseModLoader?.name, nameOf(pack), minecraftVersion)) return true
   }
   return false
 }
@@ -125,6 +131,8 @@ export async function renameCurseForgeInstance(curseForgeDir: string, from: Worl
   const saved = await readForeignJson<SavedInstance>(path)
   if (saved) await writeJsonAtomic(path, { ...saved, name: await freeName(instances, prismInstanceId(to), to.name), installPath: target + sep })
 }
+
+const nameOf = ({ loader, loaderVersion }: ModPack): string => `${loader}-${loaderVersion}`
 
 // Fabric's name carries the game version too. A prefix alone would take 47.4.28 for 47.4.2.
 const isSameLoader = (name: string | undefined, loaderName: string, minecraftVersion: string): boolean =>
@@ -174,29 +182,40 @@ async function findLoaderBlock(instances: string, name: string, minecraftVersion
   return undefined
 }
 
-async function forgeLoaderBlock({ pack, minecraftVersion, readForgeProfile }: CurseForgeInstance): Promise<LoaderBlock> {
-  const forgeVersion = pack.loaderVersion
-  const build = `${minecraftVersion}-${forgeVersion}`
-  const name = `forge-${forgeVersion}`
-  const { versionJson, installProfileJson } = await readForgeProfile()
+function placeOf({ loader, loaderVersion }: ModPack, minecraftVersion: string): { filename: string; downloadUrl: string; folder: string } {
+  if (loader === 'fabric' || loader === 'quilt') {
+    const { site, path } = loader === 'fabric'
+      ? { site: 'https://maven.fabricmc.net', path: 'net/fabricmc/fabric-loader' }
+      : { site: 'https://maven.quiltmc.org/repository/release', path: 'org/quiltmc/quilt-loader' }
+    const filename = `${loader}-loader-${loaderVersion}.jar`
+    return { filename, downloadUrl: `${site}/${path}/${loaderVersion}/${filename}`, folder: `libraries/${path}/${loaderVersion}` }
+  }
+  const { url, libraryFolder, build } = installerPlace({ loader, loaderVersion }, minecraftVersion)
+  if (loader === 'neoforge') return { filename: url.split('/').pop()!, downloadUrl: url, folder: libraryFolder }
+  return { filename: `forge-${build}.jar`, downloadUrl: `${FORGE_JAR_REPOSITORY}/${build}/forge-${build}.jar`, folder: libraryFolder }
+}
+
+async function loaderBlock({ pack, minecraftVersion, readLoaderProfile }: CurseForgeInstance): Promise<LoaderBlock> {
+  const { versionJson, installProfileJson } = await readLoaderProfile()
+  const { filename, downloadUrl, folder } = placeOf(pack, minecraftVersion)
+  const name = hasInstaller(pack.loader) ? nameOf(pack) : `${nameOf(pack)}-${minecraftVersion}`
   return {
-    forgeVersion,
+    forgeVersion: pack.loaderVersion,
     name,
-    type: FORGE_LOADER_TYPE,
-    downloadUrl: `${FORGE_JAR_REPOSITORY}/${build}/forge-${build}.jar`,
-    filename: `forge-${build}.jar`,
-    installMethod: FORGE_INSTALL_METHOD,
+    ...LOADER_TYPES[pack.loader],
+    downloadUrl,
+    filename,
     latest: false,
     recommended: false,
     // CurseForge names the version after the loader alone.
     versionJson: JSON.stringify({ ...JSON.parse(versionJson), id: name }),
-    librariesInstallLocation: `{0}\\libraries\\net\\minecraftforge\\forge\\${build}`,
+    librariesInstallLocation: `{0}\\${folder.replaceAll('/', '\\')}`,
     minecraftVersion,
     installProfileJson
   } as LoaderBlock
 }
 
-const newInstance = (folder: string, { name, memoryMb }: CurseForgeInstance, guid: string): object => ({
+const newInstance = (folder: string, { name, memoryMb }: Pick<CurseForgeInstance, 'name' | 'memoryMb'>, guid: string): object => ({
   isUnlocked: true,
   javaArgsOverride: null,
   lastPlayed: NO_DATE,
@@ -245,9 +264,27 @@ const newInstance = (folder: string, { name, memoryMb }: CurseForgeInstance, gui
   installedAddons: []
 })
 
+/** The same for a group without mods, whose game has no loader to look after. */
+export async function saveUnmoddedCurseForgeInstance(curseForgeDir: string, instance: Pick<CurseForgeInstance, 'id' | 'name' | 'minecraftVersion' | 'memoryMb'>): Promise<string | undefined> {
+  const instances = await findCurseForgeInstances(curseForgeDir)
+  if (!instances || !(await pathExists(instances))) return undefined
+  const { id, name, minecraftVersion } = instance
+  const folder = join(instances, id)
+  const path = join(folder, CURSEFORGE_PROFILE_FILE)
+  const saved = await readForeignJson<SavedInstance>(path)
+  if (!saved && (await pathExists(path))) return folder
+  if (saved?.gameVersion === minecraftVersion && !saved.baseModLoader) return folder
+  await mkdir(folder, { recursive: true })
+  const guid = randomUUID()
+  if (!saved) await writeFileAtomic(join(folder, CLIENT_FILE), Buffer.from(guid))
+  const profile = saved ?? newInstance(folder, { name: await freeName(instances, id, name), memoryMb: instance.memoryMb }, guid)
+  await writeJsonAtomic(path, { ...profile, baseModLoader: null, isVanilla: true, gameVersion: minecraftVersion })
+  return folder
+}
+
 /**
- * Creates or updates the group's profile and returns its game folder. Undefined without CurseForge, and for a
- * loader it has no block for.
+ * Creates or updates the group's profile and returns its game folder. Undefined without CurseForge, and where the
+ * player's own profile already plays this pack.
  */
 export async function saveCurseForgeInstance(curseForgeDir: string, instance: CurseForgeInstance): Promise<string | undefined> {
   const instances = await findCurseForgeInstances(curseForgeDir)
@@ -258,14 +295,15 @@ export async function saveCurseForgeInstance(curseForgeDir: string, instance: Cu
   const saved = await readForeignJson<SavedInstance>(path)
   // One CurseForge wrote and we cannot read stays as it is.
   if (!saved && (await pathExists(path))) return folder
-  const loaderName = `${pack.loader}-${pack.loaderVersion}`
+  const loaderName = nameOf(pack)
+  const isInstalled = hasInstaller(pack.loader)
   const isCurrent = saved?.gameVersion === minecraftVersion && isSameLoader(saved.baseModLoader?.name, loaderName, minecraftVersion)
   const installForge = async (): Promise<void> => {
-    if (pack.loader === 'forge') await instance.installForge(join(dirname(instances), LAUNCHER_FOLDER))
+    if (isInstalled) await instance.installForge(join(dirname(instances), LAUNCHER_FOLDER))
   }
   // CurseForge rewrites this file, so it is only touched when the game or the loader changes.
   if (isCurrent) {
-    if (pack.loader !== 'forge') return folder
+    if (!isInstalled) return folder
     await installForge()
     // Profiles written by earlier versions of the app still carry the steps.
     const fixed = withoutInstallSteps(saved.baseModLoader!)
@@ -274,15 +312,13 @@ export async function saveCurseForgeInstance(curseForgeDir: string, instance: Cu
     return folder
   }
   if (!saved && (await hasOwnProfile(instances, instance))) return undefined
-  const existing = await findLoaderBlock(instances, loaderName, minecraftVersion)
-  const found = existing ?? (pack.loader === 'forge' ? await forgeLoaderBlock(instance) : undefined)
-  if (!found) return undefined
+  const found = (await findLoaderBlock(instances, loaderName, minecraftVersion)) ?? (await loaderBlock(instance))
   await installForge()
-  const baseModLoader = pack.loader === 'forge' ? withoutInstallSteps(found) : found
+  const baseModLoader = isInstalled ? withoutInstallSteps(found) : found
   await mkdir(folder, { recursive: true })
   const guid = randomUUID()
   if (!saved) await writeFileAtomic(join(folder, CLIENT_FILE), Buffer.from(guid))
-  await writeJsonAtomic(path, { ...(saved ?? newInstance(folder, { ...instance, name: await freeName(instances, id, instance.name) }, guid)), baseModLoader, gameVersion: minecraftVersion })
-  if (pack.loader === 'forge') await repairKnownInstance(curseForgeDir, folder, loaderName, minecraftVersion)
+  await writeJsonAtomic(path, { ...(saved ?? newInstance(folder, { ...instance, name: await freeName(instances, id, instance.name) }, guid)), baseModLoader, isVanilla: false, gameVersion: minecraftVersion })
+  if (isInstalled) await repairKnownInstance(curseForgeDir, folder, loaderName, minecraftVersion)
   return folder
 }

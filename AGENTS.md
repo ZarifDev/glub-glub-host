@@ -29,6 +29,13 @@ Estas regras valem para todo o projeto: código, arquivos, UI, testes e document
 - Tratar erros de verdade. Nada de `catch` vazio ou erro engolido.
 - Segurança: sem `eval`; `contextIsolation` ligado e `nodeIntegration` desligado; nenhuma senha ou segredo gravado em fluxo ou no repositório.
 
+## Genérico
+
+- Toda solução vale para qualquer mod, modpack, versão do Minecraft, launcher e PC. Proibido tratar um caso pelo nome.
+- O app decide pelo que dá para observar (conteúdo, origem, data, o que o launcher anotou), nunca por uma lista de nomes conhecidos.
+- Uma lista de nomes só pode acelerar ou melhorar o que já funciona sem ela.
+- Se algo só puder existir para alguns casos, o app diz isso na tela e oferece o caminho que funciona.
+
 ## Comentários
 
 - Poucos e curtos. Só quando o código não consegue explicar sozinho **o porquê** (restrição, armadilha, decisão não óbvia).
@@ -49,7 +56,8 @@ Linguagem visual da Apple (HIG): títulos grandes, listas agrupadas, cantos arre
 - **Sem card à toa:** carregando, vazio e erro ficam direto na página, sem fundo, sombra nem caixa em volta. Card dentro de card é proibido.
 - **Nada se move:** o que surge depois (erro, aviso, lista, progresso) ocupa um espaço que já existia e nunca empurra outro elemento.
 - **Lugar fixo:** em telas do mesmo tipo, título e botões ficam sempre no mesmo lugar e com o mesmo tamanho.
-- **Confirmação é pop-up:** nada que o usuário abre para confirmar empurra o conteúdo da tela.
+- **Confirmação é pop-up:** nada que o usuário abre para confirmar empurra o conteúdo da tela. O aviso é uma frase curta e clara, que diz só o que se perde.
+- **Texto de pop-up e menu à esquerda:** nunca centralizado. Só o rótulo do botão fica no centro dele.
 - **Margem proporcional:** o fim da página tem a mesma margem das laterais.
 - **Cartão é clicável:** o que só informa fica solto na página, apagado. Listas de itens (mods, backups) também ficam sem cartão, mesmo clicáveis: o ícone à direita mostra a ação.
 - **Seções:** a distância entre seções é maior que a do título para o conteúdo dele.
@@ -70,6 +78,12 @@ Linguagem visual da Apple (HIG): títulos grandes, listas agrupadas, cantos arre
 Antes de desenhar algo, achar aqui o caso e usar o componente dele. Caso novo entra nesta lista.
 
 - **Ajuste ou navegação:** linha em grupo com cartão (`ActionRow`, `SelectRow`, `ToggleRow`), ícone à direita.
+- **Texto que se digita:** campo de verdade (`TextField`), com o rótulo em cima e o fundo dos campos. Nunca uma linha em cartão, que parece botão.
+- **Tela de um passo (entrar com código, login):** `StepScreen`: título, campo, opções em grupo e, por último, o botão. O que se escolhe vem sempre antes do botão que confirma.
+- **Criar servidor:** na própria tela do servidor (`NewServerScreen`), com as mesmas abas e opções. O hero começa como o campo do nome e se abre no hero normal ao salvar. Antes de salvar, passa pela aba Mundo, que é onde se escolhe como ele nasce (`NewWorldFields`, o mesmo de Gerar mundo novo).
+- **Pessoa para convidar:** `InviteRow`, apagada até ser convidada, com `faPlus` à direita.
+- **Botão desativado:** só contorno e texto cinza, sem preenchimento, qualquer que seja a cor dele ligado. Vem pronto no `Button`. A contagem fica no lugar do ícone, não pisca nem mexe no rótulo.
+- **O que não volta (excluir servidor):** a confirmação só libera depois de 5 s (`isReadingRequired` no `ConfirmAction`), e o texto diz tudo que será apagado.
 - **Ação que muda ou tira algo (gerar, trocar, remover, expulsar, sair):** botão (`Button`, `ConfirmAction`) solto na página, nunca linha. Vermelho se for negativa.
 - **Ações principais da aba:** no topo, lado a lado, `size="prominent"`, com a divisão dos botões do servidor, à mesma distância do topo e com as duas cores da mesma família (cheia e contorno).
 - **Sem cartão, linha mais baixa:** a altura alta é do cartão. Solto na página, as linhas se juntam para a seção se ler como um bloco.

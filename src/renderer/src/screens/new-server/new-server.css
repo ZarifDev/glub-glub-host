@@ -1,0 +1,33 @@
+/* Fills the whole card, so a click anywhere on it types the name. */
+.new-server-name {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  padding-inline: var(--space-lg);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.new-server-name[data-suggested] {
+  color: var(--text-muted);
+}
+
+.new-server-actions {
+  position: relative;
+}
+
+/* In the gap that is already there before the options, so an error pushes nothing. */
+.new-server-error {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  padding-block-start: var(--space-sm);
+}
+
+/* Only here does the light come up on a card that was dark. */
+.server-hero:has(+ .new-server-actions) .server-hero-glow {
+  transition: opacity var(--duration-hero-unfold) var(--ease-standard);
+}

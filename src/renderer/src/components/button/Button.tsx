@@ -17,12 +17,14 @@ interface ButtonProps {
   isDisabled?: boolean
   isSubmit?: boolean
   isPressed?: boolean
+  /** Seconds until it opens, in the place of the icon that comes after. */
+  countdown?: number
   onClick?: () => void
 }
 
-export function Button({ label, hint, icon, iconUrl, variant = 'primary', size, isBusy, isDisabled, isSubmit, isPressed, onClick }: ButtonProps) {
+export function Button({ label, hint, icon, iconUrl, variant = 'primary', size, isBusy, isDisabled, isSubmit, isPressed, countdown, onClick }: ButtonProps) {
   const showImage = !isBusy && Boolean(iconUrl)
-  const hasIcon = Boolean(isBusy || icon || iconUrl)
+  const hasIcon = Boolean(isBusy || icon || iconUrl || countdown)
   return (
     <button
       className="button"
@@ -37,7 +39,7 @@ export function Button({ label, hint, icon, iconUrl, variant = 'primary', size, 
       onClick={onClick}
     >
       <span className="button-icon" data-image={showImage || undefined} data-empty={!hasIcon || undefined} aria-hidden="true">
-        <MorphIcon icon={isBusy ? faSpinner : icon} isSpinning={isBusy} />
+        {countdown ? <span className="button-countdown">{countdown}</span> : <MorphIcon icon={isBusy ? faSpinner : icon} isSpinning={isBusy} />}
         {showImage && <img className="button-icon-image motion-reveal" key={iconUrl} src={iconUrl} alt="" />}
       </span>
       <span className="button-label motion-reveal" key={label}>{label}</span>

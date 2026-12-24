@@ -9,9 +9,10 @@ import { readFileIfExists } from '../storage/stored-file'
 import { requestFor } from './install-mods'
 import { createLocalModFinder, listLauncherModFolders, type FindLocalMod } from './local-mod-finder'
 import { readModJar, type ModJar } from './mod-jar'
-import { latestLoaderVersion } from './mod-loader'
+import { latestLoaderVersion } from './loader-releases'
 import { findModSources, findNewerFiles, findRequiredFiles, type ModrinthFile } from './modrinth'
-import { jarEntryReader, METADATA_ENTRIES } from './server-mods'
+import { loadersOf } from './pack-loader-version'
+import { jarEntryReader } from './server-mods'
 import { isInVersionRange } from './version-range'
 
 const wrongVersionMessage = (name: string, minecraftVersion: string): string => `${name} não é para o Minecraft ${minecraftVersion}`
@@ -154,7 +155,7 @@ export async function separateFromPack(group: ModGroup, pack: ModPack, swallowed
 /** A group with no pack starts one around the first mod picked, for the loader that mod was made for. */
 export async function emptyPack(jarPath: string, minecraftVersion: string): Promise<ModPack> {
   const read = jarEntryReader(dirname(jarPath))
-  const loader: ModLoader = (await read(basename(jarPath), METADATA_ENTRIES.fabric)) && !(await read(basename(jarPath), METADATA_ENTRIES.forge)) ? 'fabric' : 'forge'
+  const [loader = 'forge'] = await loadersOf((entry) => read(basename(jarPath), entry))
   return { loader, loaderVersion: await latestLoaderVersion(loader, minecraftVersion), files: [] }
 }
 

@@ -15,7 +15,7 @@ it('loads the agent into a dedicated server only for what the group turned on', 
     connectedGames: () => new Set<string>(),
     close: () => void steps.push('close')
   }))
-  const tuning = { server, runtime: RUNTIME, serverDir: 'C:\\servidor', startAgent }
+  const tuning = { server, runtime: RUNTIME, serverDir: 'C:\\servidor', readGameNames: async () => 'names', startAgent }
 
   await tuneDedicatedServer({ ...tuning, commands: tuningCommands(DEFAULT_SERVER_OPTIONS) })
   expect(startAgent).not.toHaveBeenCalled()

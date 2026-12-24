@@ -21,6 +21,8 @@ export interface DriveFile {
   name: string
   createdTime?: string
   properties?: Record<string, string>
+  owners?: { emailAddress: string }[]
+  capabilities?: { canEdit?: boolean }
 }
 
 export interface NewDriveFile {

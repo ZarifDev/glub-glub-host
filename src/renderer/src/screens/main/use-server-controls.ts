@@ -17,8 +17,10 @@ export function useServerControls({ group, status, isGroupBusy, onProfileChanged
   const isRemovalBlocked = isBusy || isGroupBusy
   const stopAction = useAsyncAction()
   const cancelAction = useAsyncAction()
+  const renaming = useAsyncAction()
+  const joining = useAsyncAction()
   // Each of these shows in the same place, so an old failure must not outlive the next try.
-  const clearActionErrors = () => [clearError, stopAction.clearError, cancelAction.clearError].forEach((clear) => clear())
+  const clearActionErrors = () => [clearError, stopAction.clearError, cancelAction.clearError, renaming.clearError, joining.clearError].forEach((clear) => clear())
   const play = (mode?: HostingMode) => {
     clearActionErrors()
     return run(() => hostApi.play(group, mode))
@@ -32,7 +34,7 @@ export function useServerControls({ group, status, isGroupBusy, onProfileChanged
     return cancelAction.run(() => hostApi.cancelTransfer())
   }
   // Hosting joins the network by itself; someone joining a friend's server needs it too.
-  const joinNetwork = () => group.radminNetwork && run(() => hostApi.joinRadmin())
+  const joinNetwork = () => group.radminNetwork && joining.run(() => hostApi.joinRadmin())
   const [closingHost, setClosingHost] = useState<HostLock>()
   useEffect(() => {
     if (closingHost && (status.host?.login !== closingHost.login || status.host.startedAt !== closingHost.startedAt)) setClosingHost(undefined)
@@ -43,14 +45,14 @@ export function useServerControls({ group, status, isGroupBusy, onProfileChanged
     void run(() => hostApi.closeRemoteServer(group, closingHost))
   }
   const rename = (name: string) =>
-    run(async () => {
+    renaming.run(async () => {
       await hostApi.renameGroup(group, name)
       onProfileChanged()
     })
-  const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage
+  const actionError = cancelAction.errorMessage ?? stopAction.errorMessage ?? errorMessage ?? renaming.errorMessage ?? joining.errorMessage
 
   return {
-    isBusy, isRemovalBlocked, actionError, play, stop, cancelTransfer, isStopBusy: stopAction.isBusy, isCancelBusy: cancelAction.isBusy,
+    isBusy, isRemovalBlocked, actionError, play, stop, cancelTransfer, isStopBusy: stopAction.isBusy, isCancelBusy: cancelAction.isBusy, isRenaming: renaming.isBusy,
     joinNetwork, rename, closingHost, setClosingHost, closeRemoteServer
   }
 }

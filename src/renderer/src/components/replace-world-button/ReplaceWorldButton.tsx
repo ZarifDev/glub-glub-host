@@ -24,7 +24,7 @@ export function ReplaceWorldButton({ isDisabled, onReplace }: ReplaceWorldButton
       {folder && (
         <ConfirmDialog
           title={`Trocar pelo mundo ${lastPathSegment(folder)}?`}
-          warning="Troca para todo o servidor. O atual vai para os backups."
+          warning="Troca para todos. O atual vai para os backups."
           confirmLabel="Trocar mundo"
           onConfirm={confirm}
           onCancel={() => setFolder(undefined)}

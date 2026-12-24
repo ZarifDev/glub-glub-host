@@ -1,4 +1,4 @@
-import { chmod, access, cp, mkdir, open, readFile, rename, rm, writeFile, stat } from 'node:fs/promises'
+import { chmod, copyFile, access, cp, mkdir, open, readFile, rename, rm, writeFile, stat } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 
 export const PARTIAL_FILE_SUFFIX = '.partial'
@@ -67,6 +67,15 @@ async function flushToDisk(path: string): Promise<void> {
     await file.close()
   }
 }
+
+/** Whole or not there, but not yet on the disk: a power cut may leave it zeroed. For thousands at once, which someone checks after a restart. */
+export const copyFileUnflushed = (source: string, target: string): Promise<void> =>
+  inTurn(target, async () => {
+    const partialPath = target + PARTIAL_FILE_SUFFIX
+    await mkdir(dirname(target), { recursive: true })
+    await copyFile(source, partialPath)
+    await rename(partialPath, target)
+  })
 
 export const copyFileAtomic = (source: string, target: string): Promise<void> => inTurn(target, () => copyThroughPartial(source, target))
 

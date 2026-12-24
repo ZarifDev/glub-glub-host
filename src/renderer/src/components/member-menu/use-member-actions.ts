@@ -34,10 +34,10 @@ export function useMemberActions(member: GroupMember, { group, selfLogin, isOwne
     isBusy,
     errorMessage: errorMessage ?? saving.errorMessage,
     canManage: isOwner && !member.isOwner,
-    canRemove: !isRemoveBlocked && !isBusy && !saving.isBusy,
+    canRemove: !isRemoveBlocked && !isBusy,
     /** Only the PC that hosts can take someone out of the game. */
     canKick: phase === 'hosting' && member.login.toLowerCase() !== selfLogin.toLowerCase() && isInGame(member, loginsInGame),
-    removalWarning: `${member.login} perde o acesso ao servidor. Remova também no Radmin.`,
+    removalWarning: `${member.login} perde o acesso. Tire também do Radmin.`,
     setOperator: (isOperator: boolean) => save({ isOperator }, () => hostApi.setOperator(group, member.login, isOperator)),
     setCommandAccess: (commandAccess: CommandAccess) => save({ commandAccess }, () => hostApi.setCommandAccess(group, member.login, commandAccess)),
     kick: () => void run(() => hostApi.kickMember(group, member.login)),

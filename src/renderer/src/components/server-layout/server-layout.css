@@ -33,10 +33,6 @@
   padding-right: var(--space-xl);
 }
 
-.server-sidebar-footer .button:disabled {
-  opacity: var(--opacity-hover);
-}
-
 .server-stage {
   position: relative;
   flex: 1;

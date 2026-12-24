@@ -1,3 +1,4 @@
+import { LOADER_NAMES } from '../../../../shared/mod-loaders'
 import { hostApi } from '../../app/glub-glub-host'
 import { useAsyncAction } from '../../hooks/use-async-action'
 import type { GroupInfoState } from '../../hooks/use-group-info'
@@ -20,7 +21,7 @@ export function VersionSelect({ groupInfo: { repo, info, save }, versions, isEdi
   const options = version && !known.includes(version) ? [version, ...known] : known
 
   const loader = info?.loader
-  const loaderLabel = loader === 'forge' ? 'Forge' : loader === 'fabric' ? 'Fabric' : 'Vanilla'
+  const loaderLabel = loader ? LOADER_NAMES[loader] : 'Vanilla'
   return (
     <>
       <SelectRow

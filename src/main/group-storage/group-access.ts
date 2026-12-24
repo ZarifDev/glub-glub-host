@@ -15,6 +15,11 @@ export interface GroupAccess {
   claim(): Promise<GroupSummary | undefined>
   rename(name: string): Promise<WorldRepo>
   listMembers(): Promise<MemberSummary[]>
-  addMember(login: string): Promise<void>
+  /** With an e-mail when they did not ask to come. */
+  addMember(login: string, isInvitation?: boolean): Promise<void>
+  /** Logins let in that still have to accept. */
+  listInvited(): Promise<string[]>
   removeMember(login: string): Promise<void>
+  /** False when this sign-in may not delete. A group already gone counts as deleted. */
+  deleteGroup(): Promise<boolean>
 }

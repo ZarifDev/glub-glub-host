@@ -30,12 +30,12 @@ describe('dedicated server performance', () => {
     const path = join(dir, 'server.properties')
     try {
       if (threshold !== undefined) await writeFile(path, `network-compression-threshold=${threshold}\r\nview-distance=16\r\n`)
-      await prepareServerFiles(dir, join(dir, 'world'), true, { ...DEFAULT_SERVER_OPTIONS, viewDistance: 10, simulationDistance: 6 })
+      await prepareServerFiles(dir, join(dir, 'world'), { minecraftVersion: '1.20.1', serverOptions: { ...DEFAULT_SERVER_OPTIONS, viewDistance: 10, simulationDistance: 6 } })
       const properties = await readFile(path, 'utf8')
       expect(properties.split(/\r?\n/)).toEqual(expect.arrayContaining([
         'view-distance=10', 'simulation-distance=6', 'sync-chunk-writes=false', 'max-tick-time=300000', `network-compression-threshold=${expected}`
       ]))
-      await prepareServerFiles(dir, join(dir, 'world'), true, undefined)
+      await prepareServerFiles(dir, join(dir, 'world'), { minecraftVersion: '1.20.1' })
       const legacy = await readFile(path, 'utf8')
       expect(legacy).toContain('view-distance=10')
       expect(legacy).toContain('simulation-distance=10')
@@ -54,7 +54,7 @@ it('opens with the choices of the group, then those of the file, and refuses wha
     const chosenProperties = { 'max-tick-time': '-1', 'network-compression-threshold': '-1', 'player-idle-timeout': '5\nop-permission-level=4' }
     const options = { ...DEFAULT_SERVER_OPTIONS, chosenProperties: { ...chosenProperties, 'server-port': '1' } }
     const shown = await readDedicatedProperties(dir, options)
-    await prepareServerFiles(dir, dir, true, options)
+    await prepareServerFiles(dir, dir, { minecraftVersion: '1.20.1', serverOptions: options })
     const lines = (await readFile(path, 'utf8')).split('\n')
     expect(lines).toEqual(expect.arrayContaining([
       'max-tick-time=-1', 'network-compression-threshold=-1', 'allow-flight=true', 'max-players=37',
@@ -83,7 +83,7 @@ it.each([
   try {
     await writeFile(join(dir, 'server.properties'), 'difficulty=easy\n')
     if (level) await writeFile(join(dir, 'level.dat'), level)
-    await prepareServerFiles(dir, dir, true, DEFAULT_SERVER_OPTIONS)
+    await prepareServerFiles(dir, dir, { minecraftVersion: '1.20.1', serverOptions: DEFAULT_SERVER_OPTIONS })
     expect(await readFile(join(dir, 'server.properties'), 'utf8')).toContain(`difficulty=${expected}\n`)
   } finally {
     await rm(dir, { recursive: true, force: true })
@@ -96,7 +96,7 @@ it('opens in the mode of the world', async () => {
     const creativeWorld = Buffer.concat([Buffer.from([10, 0, 0, 10, 0, 4]), Buffer.from('Data'), Buffer.from([3, 0, 8]), Buffer.from('GameType'), Buffer.from([0, 0, 0, 1, 0, 0])])
     await writeFile(join(dir, 'level.dat'), gzipSync(creativeWorld))
     await writeFile(join(dir, 'server.properties'), 'gamemode=survival\n')
-    await prepareServerFiles(dir, dir, true, DEFAULT_SERVER_OPTIONS)
+    await prepareServerFiles(dir, dir, { minecraftVersion: '1.20.1', serverOptions: DEFAULT_SERVER_OPTIONS })
     expect(await readFile(join(dir, 'server.properties'), 'utf8')).toContain('gamemode=creative\n')
   } finally {
     await rm(dir, { recursive: true, force: true })

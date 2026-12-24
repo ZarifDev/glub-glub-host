@@ -14,14 +14,17 @@ interface DedicatedTuning {
   runtime: RuntimePaths
   serverDir: string
   commands: string[]
+  readGameNames(): Promise<string | undefined>
   startAgent: StartLanAgent
 }
 
 /** In LAN the agent is already in the game; a dedicated server only takes it when there is something to tune. */
-export async function tuneDedicatedServer({ server, runtime, serverDir, commands, startAgent }: DedicatedTuning): Promise<void> {
+export async function tuneDedicatedServer({ server, runtime, serverDir, commands, readGameNames, startAgent }: DedicatedTuning): Promise<void> {
   const pid = server.diagnosticPid
   if (!pid || commands.length === 0) return
-  const agent = await startAgent('dedicated', () => undefined)
+  const gameNames = await readGameNames()
+  if (!gameNames) return console.warn('Ajustes de desempenho indisponíveis nesta versão')
+  const agent = await startAgent(`${gameNames}\ndedicated`, () => undefined)
   void server.exited.then(() => agent.close())
   await agent.attach(pid, runtime.javaExecutable, serverDir)
   for (const command of ['watch-load', ...commands]) agent.send(command)

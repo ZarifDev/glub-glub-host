@@ -3,7 +3,6 @@ import { totalmem } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { join } from 'node:path'
 import type { GroupSettings, HostingMode, HostLock, RuntimePaths, SessionPhase, SessionStatus, SyncStatus, TransferProgress, WorldRepo } from '../../shared/contract'
-import { canCarryAgent } from '../../shared/agent-support'
 import { describeError, RecoverableError, recoveryOf } from '../../shared/describe-error'
 import { isRecentHostStart, isUploadLock } from '../../shared/host-lock'
 import { canManage, isSameRepo } from '../../shared/world-repo'
@@ -17,7 +16,8 @@ import { readGroupSettings } from '../group/group-settings'
 import { readCommandAccess } from '../group/stored-command-access'
 import { SETTINGS_FILE } from '../group/repo-layout'
 import type { ModsRun } from '../mods/group-mods'
-import { readJsonIfExists } from '../storage/stored-file'
+import { pathExists, readJsonIfExists } from '../storage/stored-file'
+import { LEVEL_FILE } from '../world/world-files'
 import { WorldSync } from '../sync/world-sync'
 import { isWorldOpen } from '../world/world-lock'
 import { AutoSync } from './auto-sync'
@@ -25,6 +25,7 @@ import { CommandGrants } from './command-grants'
 import { createGroupLease, type HostLease } from './host-lease'
 import type { StartLanAgent } from './lan/lan-agent'
 import { LanWorld } from './lan/lan-world'
+import { createWorld } from './minecraft/create-world'
 import type { HostedServer } from './minecraft/hosted-server'
 import { freeMemoryMb, serverMemoryMb } from './minecraft/memory-budget'
 import { MinecraftServerProcess } from './minecraft/minecraft-server'
@@ -46,6 +47,7 @@ const RELEASE_WAIT_MS = 3_000
 
 const CANCELING_MESSAGE = 'Cancelando'
 const MODS_MESSAGE = 'Baixando os mods'
+const CREATING_WORLD_MESSAGE = 'Criando o mundo'
 const PULLING_MESSAGE = 'Baixando o mundo'
 const CHECKING_WORLD_MESSAGE = 'Comparando com a nuvem'
 const JOINING_NETWORK_MESSAGE = 'Configurando o Radmin'
@@ -62,11 +64,14 @@ const FAILURE_MESSAGES: Record<ServerFailure, string> = {
 const OPENING_PHASES: SessionPhase[] = ['checking', 'downloading', 'starting']
 const STOP_REQUESTED = new Error('Parado')
 
+/** Also one that cannot be read, which must never be taken for none and written over. */
+const hasWorldIn = (worldDir: string): Promise<boolean> => pathExists(join(worldDir, LEVEL_FILE))
+
 const enterWorldMessage = (repo: WorldRepo): string => `Abra Multijogador › ${repo.name}`
-const WAITING_GAME_MESSAGE = 'Abra o Minecraft com os mods do servidor'
-const LAN_UNSUPPORTED_MESSAGE = 'A LAN só abre em Forge 1.20.1'
+const waitingGameMessage = (isModded: boolean): string => (isModded ? 'Abra o Minecraft com os mods do servidor' : 'Abra o Minecraft no perfil do servidor')
+const LAN_UNSUPPORTED_MESSAGE = 'Nesta versão, use Ligar Servidor'
 const KICKED_MESSAGE = 'Você foi expulso'
-const LAN_FAILED_MESSAGE = 'A LAN falhou, use Abrir servidor'
+const LAN_FAILED_MESSAGE = 'A LAN falhou, use Ligar Servidor'
 const waitingForUploadMessage = (playerName: string): string => `Aguardando ${playerName} enviar o mundo`
 const conflictCopyMessage = (folder: string): string => `Sua versão ficou em "${folder}"`
 
@@ -101,6 +106,7 @@ export interface PlaySessionDeps {
   readGameDirs(): string[]
   findOpenGames?(reachedDirs?: string[]): Promise<string[]>
   startLanAgent: StartLanAgent
+  readGameNames(settings: GroupSettings, signal: AbortSignal): Promise<string | undefined>
   ensureRuntime(
     settings: GroupSettings,
     serverDir: string,
@@ -158,6 +164,7 @@ export class PlaySession {
   private isAutoSwitching = true
   /** What the group turned on for the dedicated server being opened. */
   private dedicatedTuning: string[] = []
+  private readDedicatedNames: () => Promise<string | undefined> = async () => undefined
   private remote?: RemoteHostView
   private preparing?: PreparingRun
   private hosting?: HostingRun
@@ -364,12 +371,18 @@ export class PlaySession {
     this.isAutoSwitching = isAutoSwitchOn(settings.serverOptions)
     await this.commandGrants.load()
     signal.throwIfAborted()
-    const isAgentSupported = canCarryAgent({ minecraftVersion: settings.minecraftVersion, loader: settings.mods?.loader })
-    if (this.mode === 'lan') {
-      if (!isAgentSupported) throw new Error(LAN_UNSUPPORTED_MESSAGE)
-      return this.startLanWorld(settings, signal)
-    }
-    this.dedicatedTuning = isAgentSupported ? tuningCommands(settings.serverOptions) : []
+    if (this.mode === 'lan') return this.startLanWorld(settings, signal)
+    this.dedicatedTuning = tuningCommands(settings.serverOptions)
+    this.readDedicatedNames = () => this.deps.readGameNames(settings, new AbortController().signal)
+    const runtime = await this.prepareRuntime(settings, signal)
+    // A failure here must not keep the server from opening; it is tried again next time.
+    if (settings.isOnlineMode === false) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
+    await timed('regras do firewall', () => untilAborted(signal, this.deps.ensureFirewallRules()))
+    signal.throwIfAborted()
+    await this.startServer(runtime)
+  }
+
+  private async prepareRuntime(settings: GroupSettings, signal: AbortSignal): Promise<RuntimePaths> {
     const runtime = await timed('Java, Forge e mods do servidor', () =>
       this.deps.ensureRuntime(
         settings,
@@ -378,12 +391,8 @@ export class PlaySession {
         signal
       )
     )
-    await prepareServerFiles(this.deps.serverDir, await this.deps.resolveWorldDir(), settings.isOnlineMode ?? true, settings.serverOptions)
-    // A failure here must not keep the server from opening; it is tried again next time.
-    if (settings.isOnlineMode === false) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
-    await timed('regras do firewall', () => untilAborted(signal, this.deps.ensureFirewallRules()))
-    signal.throwIfAborted()
-    await this.startServer(runtime)
+    await prepareServerFiles(this.deps.serverDir, await this.deps.resolveWorldDir(), settings)
+    return runtime
   }
 
   /** Neither needs the other, so they share the wait. When one fails, the other stops too and is over before this is. */
@@ -411,11 +420,14 @@ export class PlaySession {
   }
 
   private async startLanWorld(settings: GroupSettings, signal: AbortSignal): Promise<void> {
+    const gameNames = await timed('nomes do jogo', () => this.deps.readGameNames(settings, signal))
+    if (!gameNames) throw new Error(LAN_UNSUPPORTED_MESSAGE)
     const isOnlineMode = settings.isOnlineMode ?? true
     if (!isOnlineMode) await this.deps.carryPlayerData().catch((error: unknown) => console.warn('Inventário do nick antigo não movido', error))
     await timed('regras do firewall', () => untilAborted(signal, this.deps.ensureFirewallRules()))
     signal.throwIfAborted()
     const worldDir = await this.deps.resolveWorldDir()
+    if (!(await hasWorldIn(worldDir))) await this.createMissingWorld(settings, worldDir, signal)
     const { 'max-players': playerLimit } = await readDedicatedProperties(this.deps.serverDir, settings.serverOptions)
     const server = await LanWorld.prepare(
       {
@@ -427,6 +439,7 @@ export class PlaySession {
         onWorldListed: () => {
           if (this.phase === 'starting') this.publish('starting', { message: enterWorldMessage(this.deps.repo), isWaitingForPlayer: true })
         },
+        gameNames,
         isOnlineMode,
         options: settings.serverOptions,
         playerLimit,
@@ -437,7 +450,37 @@ export class PlaySession {
     if (signal.aborted) await server.stop()
     signal.throwIfAborted()
     this.runHosted({ server, wasWorldOwed: await this.worldSync.markServerStarted() })
-    this.publish('starting', { message: server.isListed ? enterWorldMessage(this.deps.repo) : WAITING_GAME_MESSAGE, isWaitingForPlayer: true })
+    this.publish('starting', { message: server.isListed ? enterWorldMessage(this.deps.repo) : waitingGameMessage(settings.mods !== undefined), isWaitingForPlayer: true })
+  }
+
+  /** The game only opens a world that exists, and a new group has none yet. */
+  private async createMissingWorld(settings: GroupSettings, worldDir: string, signal: AbortSignal): Promise<void> {
+    try {
+      await timed('criar o mundo', () => this.createFirstWorld(settings, worldDir, signal))
+    } catch (error) {
+      if (!(await hasWorldIn(worldDir))) await this.worldSync.forgetServerStart()
+      throw error
+    }
+  }
+
+  private async createFirstWorld(settings: GroupSettings, worldDir: string, signal: AbortSignal): Promise<void> {
+    const runtime = await this.prepareRuntime(settings, signal)
+    this.publish('starting', { message: CREATING_WORLD_MESSAGE })
+    // From here on there is a world to send, even if the app dies halfway.
+    await this.worldSync.markServerStarted()
+    for (;;) {
+      const startedAt = Date.now()
+      const memoryMb = await this.readMemoryMb()
+      const { isCreated, failure, hasReachedWorld } = await createWorld({ runtime, memoryMb, serverDir: this.deps.serverDir, worldDir }, signal)
+      if (isCreated) return
+      // Each new try leaves at least one more mod out, so this ends.
+      const mayWork = (await this.deps.rejectCrashingMods(startedAt)) || (!hasReachedWorld && (await this.deps.removeRelayMod()))
+      if (!mayWork) throw new Error(failure ? FAILURE_MESSAGES[failure] : CRASH_MESSAGE)
+    }
+  }
+
+  private async readMemoryMb(): Promise<number> {
+    return (await this.deps.readServerMemoryMb?.()) ?? serverMemoryMb(totalmem())
   }
 
   /** Same rules as the background sync, then singleplayer's player moves to playerdata so the server loads it. */
@@ -457,7 +500,9 @@ export class PlaySession {
   private async afterFailedStart(error: unknown, signal: AbortSignal): Promise<void> {
     const cause = signal.aborted ? signal.reason : error
     const isStopped = cause === STOP_REQUESTED
-    if (this.lease.isHeld && (await this.worldSync.hasUnsentChanges())) return this.startSending(isStopped ? undefined : cause)
+    // What a world that was never made leaves behind is nothing to send.
+    const hasWorld = await hasWorldIn(await this.deps.resolveWorldDir())
+    if (this.lease.isHeld && hasWorld && (await this.worldSync.hasUnsentChanges())) return this.startSending(isStopped ? undefined : cause)
     await this.letGo()
     if (isStopped) this.toIdle()
     else this.fail(cause)
@@ -465,7 +510,7 @@ export class PlaySession {
 
   private async startServer(runtime: RuntimePaths, previous?: HostingRun): Promise<void> {
     const worldDir = await this.deps.resolveWorldDir()
-    const memoryMb = (await this.deps.readServerMemoryMb?.()) ?? serverMemoryMb(totalmem())
+    const memoryMb = await this.readMemoryMb()
     const wasOwed = await this.worldSync.markServerStarted()
     const startedAt = Date.now()
     const server = new MinecraftServerProcess(
@@ -530,7 +575,7 @@ export class PlaySession {
   /** A failure leaves the server as it opened, without what was turned on. */
   private tuneServer({ server, runtime }: HostingRun): void {
     if (!runtime) return
-    tuneDedicatedServer({ server, runtime, serverDir: this.deps.serverDir, commands: this.dedicatedTuning, startAgent: this.deps.startLanAgent })
+    tuneDedicatedServer({ server, runtime, serverDir: this.deps.serverDir, commands: this.dedicatedTuning, readGameNames: this.readDedicatedNames, startAgent: this.deps.startLanAgent })
       .catch((error: unknown) => console.warn('Ajustes do servidor não aplicados', error))
   }
 

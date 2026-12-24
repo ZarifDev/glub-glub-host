@@ -6,6 +6,7 @@ const SERVER_UNSUPPORTED = 'unsupported'
 interface ModrinthVersion {
   project_id: string
   date_published: string
+  game_versions?: string[]
   files: { url: string; filename: string; size: number; primary: boolean; hashes: { sha1: string } }[]
   dependencies?: { project_id?: string; dependency_type: string }[]
 }
@@ -76,6 +77,16 @@ export async function findNewerFiles(hashes: string[], loader: string, minecraft
     newer.set(sha1, { name: file.filename, url: file.url, sha1: file.hashes.sha1, size: file.size })
   }
   return newer
+}
+
+/** The Minecraft version most of the files were made for. Undefined when Modrinth knows none of them. */
+export async function findGameVersion(hashes: string[]): Promise<string | undefined> {
+  if (hashes.length === 0) return undefined
+  const known = await requestModrinth<Record<string, ModrinthVersion>>('/version_files', { hashes, algorithm: 'sha1' })
+  const votes = new Map<string, number>()
+  for (const { game_versions = [] } of Object.values(known)) for (const version of game_versions) votes.set(version, (votes.get(version) ?? 0) + 1)
+  // Many mods work on several versions; the one shared by the most is the pack's, and in a tie the newest.
+  return [...votes].sort(([one, oneVotes], [other, otherVotes]) => otherVotes - oneVotes || other.localeCompare(one, 'en', { numeric: true }))[0]?.[0]
 }
 
 /** Where each file can be downloaded from, by its sha1. Files Modrinth does not know are left out. */

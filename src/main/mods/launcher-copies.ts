@@ -2,6 +2,7 @@ import { readdir, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ModFile, ModPack } from '../../shared/contract'
 import { copyFileAtomic, isMissingFileError, startsZeroed, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
+import { areSameMod, type KnownClasses } from './mod-likeness'
 import { jarEntryReader, readMetadata, type ReadJarEntry } from './server-mods'
 import { hashFile } from '../setup/download-file'
 import { MODS_CHANGED_FILE } from './pack-folders'
@@ -11,8 +12,6 @@ const SAME_PACK_SHARE = 0.8
 const PLACED_RECORD = 'glub-glub-copied.json'
 // Launchers ignore a jar with this ending, and the player can give it its name back.
 const DISABLED_SUFFIX = '.disabled'
-// Other mods that do the same job under another id, which the game must not load next to the group's.
-const SUBSTITUTES: Record<string, string[]> = { offlineskins: ['offlineskins_reloaded'] }
 
 /** The jars this app put in a player's copy of the pack, by name: they are the group's, not the folder's own. */
 export const readPlacedMods = async (gameDir: string): Promise<Set<string>> =>
@@ -84,18 +83,26 @@ export async function findWholeCopies(pack: ModPack, modsFolders: string[]): Pro
   return copies
 }
 
+/** Under another id the game would load it next to the group's. */
+async function isAnotherVersionOfAny(path: string, groupJars: string[], known: KnownClasses): Promise<boolean> {
+  for (const jar of groupJars) if (await areSameMod(path, jar, known)) return true
+  return false
+}
+
 /** Jars outside the group's list that would do twice what these of the group do. */
 async function findClashes(extras: string[], kept: ModFile[], sourceDir: string, modsDir: string, readerFor: (dir: string) => ReadJarEntry): Promise<string[]> {
   const readSource = readerFor(sourceDir)
   const readTarget = readerFor(modsDir)
   const takenIds = new Set<string>()
   for (const file of kept) {
-    for (const id of (await readMetadata(file.name, readSource)).provides) {
-      for (const taken of [id, ...(SUBSTITUTES[id] ?? [])]) takenIds.add(taken)
-    }
+    for (const id of (await readMetadata(file.name, readSource)).provides) takenIds.add(id)
   }
   const clashes = []
-  for (const name of extras) if ((await readMetadata(name, readTarget)).provides.some((id) => takenIds.has(id))) clashes.push(name)
+  const known: KnownClasses = new Map()
+  for (const name of extras) {
+    const { provides } = await readMetadata(name, readTarget)
+    if (provides.some((id) => takenIds.has(id)) || (await isAnotherVersionOfAny(join(modsDir, name), kept.map((file) => join(sourceDir, file.name)), known))) clashes.push(name)
+  }
   return clashes
 }
 

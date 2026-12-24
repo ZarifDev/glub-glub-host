@@ -12,7 +12,14 @@ final class LanHide {
   /** Nobody is watching: enough for the game's own tasks, and next to nothing for the processor. */
   private static final long HIDDEN_FRAME_MILLISECONDS = 100;
   private static final String SAVING = "Saindo do mundo";
-  private static final int KEPT_ON_TOP = 0x00020007;
+
+  interface Desktop {
+    Object ownWindow() throws Exception;
+    void hide(Object window) throws Exception;
+    void show(Object window) throws Exception;
+    /** Null when there is no launcher to watch. */
+    LauncherWatch watchLauncher() throws Exception;
+  }
 
   private enum Window { SHOWN, LEAVING_FULLSCREEN, HIDDEN }
 
@@ -20,31 +27,23 @@ final class LanHide {
   private static volatile boolean wantsShow;
   private static volatile Consumer<String> app = (line) -> {};
   private static boolean wasFullscreen;
-  private static Class<?> glfw;
-  private static long handle;
+  private static Object own;
   private static boolean isCloseAsked;
+  /** Asked at a moment when nothing can be done about it. */
+  private static boolean isRefusing;
   private static boolean isLettingGo;
-  private static ClassLoader loader;
-  private static volatile String launcher;
+  static Desktop desktop;
   private static LauncherWatch launcherWatch;
 
   private LanHide() {}
 
   /** As early as possible: some launchers close once the game is open. */
-  static void rememberLauncher() {
-    try {
-      if (launcher == null) launcher = WindowsDesktop.launcher();
-    } catch (ClassNotFoundException olderJava) {
-      // The app still brings the game back.
-    } catch (Exception error) {
-      error.printStackTrace();
-    }
+  static void meetDesktop(ClassLoader loader) throws Exception {
+    if (desktop == null) desktop = WindowsDesktop.isThere(loader) ? new WindowsDesktop(loader) : new OldDesktop(loader);
   }
 
   static void prepare(Object minecraft) throws Exception {
-    loader = minecraft.getClass().getClassLoader();
-    glfw = Class.forName("org.lwjgl.glfw.GLFW", false, loader);
-    handle = (Long) GlubLanAgent.call(GlubLanAgent.field(minecraft, "f_90990_"), "m_85439_");
+    meetDesktop(minecraft.getClass().getClassLoader());
     isLettingGo = false;
   }
 
@@ -57,37 +56,43 @@ final class LanHide {
     wantsShow = true;
   }
 
-  /** Answers whether the game may close now, as it is about to. */
+  /** On the game's thread, asked to close. Answers whether it may. */
   static boolean letsClose() throws Exception {
-    if (isLettingGo || !LanStay.hasWorldToKeep()) return true;
+    // Halfway back, neither side holds the world: closing now would end it for everyone.
+    if (!isLettingGo && (window != Window.SHOWN || LanStay.isReturning())) {
+      isRefusing = true;
+      return false;
+    }
+    if (isLettingGo || !LanStay.hasWorldToKeep()) {
+      LanStay.quit();
+      return true;
+    }
     isCloseAsked = true;
     return false;
   }
 
-  /** On the game's thread, before it checks whether it goes on. */
-  static void afterFrame(Object minecraft) throws Exception {
-    if (!isCloseAsked) return;
-    isCloseAsked = false;
-    GlubLanAgent.setField(minecraft, "f_91019_", true);
-    setCloseAsked(false);
-    // Halfway back, neither side holds the world: closing now would end it for everyone.
-    if (window != Window.SHOWN || LanStay.isReturning()) return;
-    boolean isGone = false;
-    try {
-      isGone = close(minecraft);
-    } finally {
-      // Whatever went wrong, the player still gets to close the game.
-      if (!isGone) letGo(minecraft);
-    }
-  }
-
-  private static void letGo(Object minecraft) throws Exception {
-    isLettingGo = true;
-    window = Window.SHOWN;
-    GlubLanAgent.call(minecraft, "m_91395_");
+  /** Later versions end by force a game that takes long to close, counting from when its window was asked to. */
+  static boolean isOnlyHiding() throws Exception {
+    return !isLettingGo && LanStay.hasWorldToKeep();
   }
 
   static void beforeFrame(Object minecraft) throws Exception {
+    if (isRefusing) {
+      isRefusing = false;
+      GameWindow.forgetCloseAsked(minecraft);
+    }
+    if (isCloseAsked) {
+      isCloseAsked = false;
+      boolean isGone = false;
+      try {
+        GameWindow.forgetCloseAsked(minecraft);
+        isGone = close(minecraft);
+      } finally {
+        // Whatever went wrong, the player still gets to close the game.
+        if (!isGone) letGo(minecraft);
+      }
+      return;
+    }
     if (window == Window.SHOWN) return;
     boolean isWorldHeld = LanStay.heldServer() != null;
     if (wantsShow || isWorldHeld && isWantedFromLauncher()) {
@@ -100,18 +105,26 @@ final class LanHide {
       letGo(minecraft);
       return;
     }
-    if (window == Window.LEAVING_FULLSCREEN && !isExclusive()) hide();
+    if (window == Window.LEAVING_FULLSCREEN && !GameWindow.isFullscreen(minecraft)) hide();
     if (window == Window.HIDDEN) rest(minecraft);
+  }
+
+  private static void letGo(Object minecraft) throws Exception {
+    isLettingGo = true;
+    window = Window.SHOWN;
+    Game.call(minecraft, "stop");
   }
 
   /** Answers whether the window goes away instead of the game. */
   private static boolean close(Object minecraft) throws Exception {
-    if (GlubLanAgent.field(minecraft, "f_91073_") != null) leaveWorld(minecraft);
+    if (Game.field(minecraft, "level") != null) leaveWorld(minecraft);
     if (LanStay.heldServer() == null) return false;
     wantsShow = false;
-    wasFullscreen = isExclusive();
+    own = desktop.ownWindow();
+    if (own == null) return false;
+    wasFullscreen = GameWindow.isFullscreen(minecraft);
     // Windows does not hide a window that owns the whole screen; it gives it up at the end of a frame.
-    if (wasFullscreen) toggleFullscreen(minecraft);
+    if (wasFullscreen) GameWindow.toggleFullscreen(minecraft);
     window = Window.LEAVING_FULLSCREEN;
     if (!wasFullscreen) hide();
     app.accept("hidden");
@@ -120,24 +133,20 @@ final class LanHide {
 
   /** The same steps as the button that goes back to the title. */
   private static void leaveWorld(Object minecraft) throws Exception {
-    GlubLanAgent.call(GlubLanAgent.field(minecraft, "f_91073_"), "m_7462_");
-    GlubLanAgent.call(minecraft, "m_91320_", LanStay.messageScreen(minecraft, SAVING));
-    GlubLanAgent.call(minecraft, "m_91152_", (Object) null);
+    Object saving = GameScreens.message(minecraft, SAVING);
+    Game.callWith(Game.field(minecraft, "level"), "disconnectLevel", GameScreens.text(minecraft.getClass().getClassLoader(), SAVING));
+    Game.callWith(minecraft, "clearLevel", saving);
+    GameScreens.show(minecraft, null);
   }
 
   private static void hide() throws Exception {
     window = Window.HIDDEN;
-    onWindow("glfwHideWindow");
-    launcherWatch = watchLauncher();
-  }
-
-  private static LauncherWatch watchLauncher() {
-    if (launcher == null) return null;
+    desktop.hide(own);
     try {
-      return new LauncherWatch(new WindowsDesktop(loader), launcher);
+      launcherWatch = desktop.watchLauncher();
     } catch (Exception | LinkageError error) {
+      // The app still brings the game back.
       error.printStackTrace();
-      return null;
     }
   }
 
@@ -152,42 +161,23 @@ final class LanHide {
   }
 
   private static void rest(Object minecraft) throws Exception {
-    GlubLanAgent.setField(minecraft, "f_91079_", true);
-    GlubLanAgent.call(GlubLanAgent.field(minecraft, "f_91043_"), "m_120405_");
+    setDrawing(minecraft, false);
+    Game.call(Game.field(minecraft, "soundManager"), "stopSounds");
     Thread.sleep(HIDDEN_FRAME_MILLISECONDS);
+  }
+
+  /** The latest versions no longer have a way not to draw, and only slow down. */
+  private static void setDrawing(Object minecraft, boolean isDrawing) throws Exception {
+    if (Game.hasField(minecraft, "noRender")) Game.setField(minecraft, "noRender", !isDrawing);
   }
 
   private static void bringBack(Object minecraft) throws Exception {
     wantsShow = false;
     launcherWatch = null;
     window = Window.SHOWN;
-    GlubLanAgent.setField(minecraft, "f_91079_", false);
-    if (wasFullscreen) toggleFullscreen(minecraft);
-    onWindow("glfwShowWindow");
-    // Windows may refuse the focus to a program that is not in use, and the game would open behind the launcher.
-    keepOnTop(true);
-    keepOnTop(false);
-    onWindow("glfwFocusWindow");
+    setDrawing(minecraft, true);
+    if (wasFullscreen) GameWindow.toggleFullscreen(minecraft);
+    desktop.show(own);
     app.accept("shown");
-  }
-
-  private static void keepOnTop(boolean isKept) throws Exception {
-    glfw.getMethod("glfwSetWindowAttrib", long.class, int.class, int.class).invoke(null, handle, KEPT_ON_TOP, isKept ? 1 : 0);
-  }
-
-  private static void setCloseAsked(boolean isAsked) throws Exception {
-    glfw.getMethod("glfwSetWindowShouldClose", long.class, boolean.class).invoke(null, handle, isAsked);
-  }
-
-  private static boolean isExclusive() throws Exception {
-    return (Long) onWindow("glfwGetWindowMonitor") != 0;
-  }
-
-  private static void toggleFullscreen(Object minecraft) throws Exception {
-    GlubLanAgent.call(GlubLanAgent.field(minecraft, "f_90990_"), "m_85438_");
-  }
-
-  private static Object onWindow(String name) throws Exception {
-    return glfw.getMethod(name, long.class).invoke(null, handle);
   }
 }

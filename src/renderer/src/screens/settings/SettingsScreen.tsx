@@ -32,19 +32,18 @@ interface SettingsScreenProps {
 
 export function SettingsScreen({ diagnosis, account, profile, update, isSessionActive, onRequestLogin, onBack }: SettingsScreenProps) {
   const { settings } = profile
-  const { isBusy, errorMessage, run } = useAsyncAction()
+  const { errorMessage, run } = useAsyncAction()
   const { value: appVersion } = useLoadedValue(loadAppVersion)
   return (
     <Screen title="Ajustes" hasSections onBack={onBack}>
       <ProfileSection profile={profile} login={account.login} />
-      <AccountRows profile={profile} isDisabled={isSessionActive || isBusy} onRequestLogin={onRequestLogin} />
+      <AccountRows profile={profile} isDisabled={isSessionActive} onRequestLogin={onRequestLogin} />
       <ListGroup title="App">
         <ActionRow
           label="Pasta dos mundos"
           hint="Pasta onde o Minecraft guarda os mundos"
           trailingIcon={faFolderOpen}
           detail={settings.savesDir ?? NOT_FOUND_LABEL}
-          isBusy={isBusy}
           isDisabled={isSessionActive}
           onClick={() => void run(() => hostApi.pickMinecraftFolder())}
         />

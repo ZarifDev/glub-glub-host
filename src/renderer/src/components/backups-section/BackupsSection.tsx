@@ -36,8 +36,8 @@ export function BackupsSection({ group, settings }: { group: WorldRepo; settings
     <>
       <ListGroup title="Backups">
         <BackupLimitSelect limit={settings.backupLimit} />
-        <ActionRow label="Pasta dos backups" hint="Escolhe onde os backups ficam neste PC" trailingIcon={faFolderOpen} detail={settings.backupsDir ?? 'Padrão'} isDisabled={folder.isBusy} onClick={() => void folder.run(() => hostApi.pickBackupsFolder())} />
-        {settings.backupsDir && <ActionRow label="Usar a pasta padrão" hint="Volta a guardar na pasta do servidor" trailingIcon={faRotateLeft} isDisabled={folder.isBusy} onClick={() => void folder.run(() => hostApi.resetBackupsFolder())} />}
+        <ActionRow label="Pasta dos backups" hint="Escolhe onde os backups ficam neste PC" trailingIcon={faFolderOpen} detail={settings.backupsDir ?? 'Padrão'} onClick={() => void folder.run(() => hostApi.pickBackupsFolder())} />
+        {settings.backupsDir && <ActionRow label="Usar a pasta padrão" hint="Volta a guardar na pasta do servidor" trailingIcon={faRotateLeft} onClick={() => void folder.run(() => hostApi.resetBackupsFolder())} />}
         <ErrorMessage message={folder.errorMessage} />
       </ListGroup>
       <LoadedContent value={value} errorMessage={errorMessage}>
@@ -58,7 +58,6 @@ export function BackupsSection({ group, settings }: { group: WorldRepo; settings
                       tone="accent"
                       warning="Não dá para recuperar."
                       confirmLabel="Apagar backup"
-                      isDisabled={deletion.isBusy}
                       onRemove={() => remove(backup.name)}
                     />
                   ))}

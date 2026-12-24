@@ -16,7 +16,7 @@ export interface VersionManifest {
 }
 
 export interface VersionDetails {
-  downloads: { server?: { url: string; sha1: string } }
+  downloads: { server?: { url: string; sha1: string }; client?: { url: string; size: number }; client_mappings?: { url: string } }
   javaVersion?: { majorVersion: number }
 }
 
@@ -77,7 +77,10 @@ export async function listMinecraftVersions(): Promise<string[]> {
   return listReleases(await loadVersionManifest())
 }
 
+export async function fetchVersionDetails(minecraftVersion: string, signal: AbortSignal): Promise<VersionDetails> {
+  return fetchJson<VersionDetails>(findVersionUrl(await loadVersionManifest(), minecraftVersion), signal)
+}
+
 export async function fetchServerRelease(minecraftVersion: string, signal: AbortSignal): Promise<ServerRelease> {
-  const url = findVersionUrl(await loadVersionManifest(), minecraftVersion)
-  return parseServerRelease(await fetchJson<VersionDetails>(url, signal), minecraftVersion)
+  return parseServerRelease(await fetchVersionDetails(minecraftVersion, signal), minecraftVersion)
 }

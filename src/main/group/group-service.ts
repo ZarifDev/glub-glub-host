@@ -3,6 +3,7 @@ import type {
   BackupEntry,
   CreateGroupRequest,
   Group,
+  GroupDeletion,
   GroupMember,
   GroupSettings,
   JoinState,
@@ -13,20 +14,24 @@ import type {
   TransferProgress,
   WorldRepo
 } from '../../shared/contract'
-import { accountOf, accountOfKind, storageKindOf } from '../../shared/storage-account'
+import { DEFAULT_SERVER_OPTIONS } from '../../shared/initial-states'
+import { resolveNewWorld, type NewWorld } from '../../shared/new-world'
+import { accountOf, accountOfKind, STORAGE_KINDS, storageKindOf } from '../../shared/storage-account'
 import { assertNoActiveHost, readLock, redirectMoved } from '../session/host-lease'
 import { findActiveGroup, isOwnedBy, isSameRepo } from '../../shared/world-repo'
 import { ModPublishing } from './mod-publishing'
 import { GroupOverview } from './group-overview'
 import { GROUP_CHANGED_MESSAGE, NO_GROUP_MESSAGE, SavedGroups, UNKNOWN_GROUP_MESSAGE, type SignedIn } from './saved-groups'
 import type { ProfileStore } from '../account/profile-store'
+import type { ExtrasCache } from '../mods/extras-cache'
 import type { GroupBeacon } from '../lan/group-beacon'
-import { listOwnGroups, openGroupAccess, openGroupStorage, resolveGroupRepo, type StorageCredentials } from '../group-storage/open-group-storage'
+import { createGroupRepo, isDriveCredentials, listGroupInvites, openGroupAccess, openGroupStorage, type StorageCredentials } from '../group-storage/open-group-storage'
 import { SESSION_ACTIVE_MESSAGE, type RemoteActivityObservation } from '../session/session-controller'
 import type { RadminNetworks } from '../setup/radmin-network'
 import { pictureOf } from '../../shared/picture'
 import { SerialQueue } from '../storage/serial-queue'
 import { publishPlayerProfile, readPlayerProfile, type PlayerProfile } from './player-profiles'
+import { declineInvitation } from './collaborators'
 import { createGroup } from './create-group'
 import { readGroupSettings, requireGroupSettings, updateGroupSettings, type SettingsChange } from './group-settings'
 import { joinOwnNetwork } from './own-network'
@@ -53,7 +58,22 @@ const MODS_PIN_VERSION_MESSAGE = 'Remova os mods antes'
 const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
 const MOVE_START: TransferProgress = { doneBytes: 0, totalBytes: 0 }
 const MOVING_MESSAGE = 'O servidor está mudando de lugar'
+const DELETING_MESSAGE = 'O servidor está sendo excluído'
+const NETWORK_LEFT_MESSAGE = 'Excluído, menos a rede no Radmin'
+const FILES_LEFT_MESSAGE = 'Excluído, menos arquivos abertos neste PC'
+const BOTH_LEFT_MESSAGE = 'Excluído, menos a rede no Radmin e arquivos abertos'
 const ALREADY_LISTED_MESSAGE = 'Esse servidor já está na lista'
+
+const withDeclinedFolder = (profile: LocalProfile, folderId: string): LocalProfile => ({
+  ...profile,
+  declinedDriveFolderIds: [...new Set([...(profile.declinedDriveFolderIds ?? []), folderId])]
+})
+
+const withoutGroup = (profile: LocalProfile, group: WorldRepo): LocalProfile => {
+  const groups = profile.groups.filter((known) => !isSameRepo(known, group))
+  const next = findActiveGroup({ groups, activeGroup: profile.activeGroup }) ?? groups[0]
+  return { ...profile, groups, activeGroup: next && { owner: next.owner, name: next.name } }
+}
 
 export interface GroupServiceDeps {
   profiles: ProfileStore
@@ -67,6 +87,8 @@ export interface GroupServiceDeps {
   publishJoinState(state: JoinState): void
   /** Where the mods' digests are kept between publishes. */
   modDigestCachePath: string
+  jarHashesPath: string
+  extrasCache: ExtrasCache
   pendingModsPathOf(repo: WorldRepo): string
   installedModsDirOf(repo: WorldRepo): string
   readLastServerMods(repo: WorldRepo): Promise<string[] | undefined>
@@ -85,6 +107,8 @@ export interface GroupServiceDeps {
   backupsDirsOf(repo: WorldRepo): Promise<string[]>
   /** Waits for the session to let go of the world and the lock; `resumeSession` opens it again. */
   pauseSession(): Promise<void>
+  /** False when something of the group could not be taken from this PC. */
+  trashLocalGroup(group: Group): Promise<boolean>
   resumeSession(): Promise<void>
   /** Closes the session on the group first, since it reads and writes that folder. */
   moveLocalGroup(from: WorldRepo, to: WorldRepo): Promise<void>
@@ -94,6 +118,15 @@ export class GroupService {
   private joinFlow?: JoinFlow
   private move?: { abort: AbortController; done: Promise<void> }
   private refresh?: Promise<void>
+
+  private deletion?: Group
+  /** From the group being saved until it has all it was asked with; its session waits for that. */
+  isCreating = false
+
+  /** Its session must not open again while it goes away. */
+  get isDeleting(): boolean {
+    return this.deletion !== undefined
+  }
 
   get isMoving(): boolean {
     return this.move !== undefined
@@ -152,17 +185,71 @@ export class GroupService {
     })
   }
 
-  async listWorldRepos(kind: StorageKind): Promise<WorldRepo[]> {
-    return listOwnGroups((await this.saved.requireSignedIn(kind)).credentials)
-  }
-
-  async createGroup(request: CreateGroupRequest): Promise<string> {
+  /** Answers with the logins that could not be invited, since the group exists all the same. */
+  async createGroup(request: CreateGroupRequest): Promise<string[]> {
     const { credentials, profile } = await this.saved.requireSignedIn(request.storage)
     const group = await createGroup(request, profile.account.login, credentials)
+    this.isCreating = true
+    try {
+      return await this.furnish(group, credentials, request)
+    } finally {
+      this.isCreating = false
+      await this.deps.resumeSession()
+    }
+  }
+
+  private async furnish(group: Group, credentials: StorageCredentials, request: CreateGroupRequest): Promise<string[]> {
     await this.saved.save(group)
     // Waited for, since the invite carries the network's name; opening the server tries again if this fails.
-    const ready = await this.joinNetwork(group).catch((error: unknown) => void console.warn('Rede do servidor não criada', error))
-    return encodeInvite(ready ?? group)
+    await this.joinNetwork(group).catch((error: unknown) => console.warn('Rede do servidor não criada', error))
+    await this.mods.queueFirstMods(group, request.mods)
+    const access = openGroupAccess(group, credentials)
+    const uninvited: string[] = []
+    // After the network, whose name whoever accepts reads from the group.
+    for (const login of request.invitedLogins) {
+      await access.addMember(login, true).catch((error: unknown) => {
+        console.warn('Convite não enviado', error)
+        uninvited.push(login)
+      })
+    }
+    return uninvited
+  }
+
+  async inviteMember(repo: WorldRepo, login: string): Promise<void> {
+    const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
+    await openGroupAccess(group, credentials).addMember(login, true)
+  }
+
+  async listInvitedLogins(repo: WorldRepo): Promise<string[]> {
+    const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
+    return openGroupAccess(group, credentials).listInvited()
+  }
+
+  async listReceivedInvites(): Promise<StoredRepo[]> {
+    const profile = await this.deps.profiles.load()
+    const found = await Promise.all(STORAGE_KINDS.map(async (kind) => {
+      try {
+        const credentials = await this.deps.loadCredentials(kind)
+        return credentials ? await listGroupInvites(credentials) : []
+      } catch (error) {
+        // One service being out does not hide what the other has.
+        console.warn('Convites não lidos', error)
+        return []
+      }
+    }))
+    // A group that moved leaves its old folder shared.
+    const known = profile.groups.flatMap((group) => [group, ...(group.movedFrom ?? [])])
+    return found.flat().filter((invite) =>
+      !known.some((group) => isSameRepo(group, invite) || (invite.driveFolderId !== undefined && group.driveFolderId === invite.driveFolderId)) &&
+      !(invite.driveFolderId && profile.declinedDriveFolderIds?.includes(invite.driveFolderId))
+    )
+  }
+
+  async declineInvite(repo: StoredRepo): Promise<void> {
+    const { driveFolderId } = repo
+    if (driveFolderId) return void (await this.deps.profiles.update((profile) => withDeclinedFolder(profile, driveFolderId)))
+    const credentials = await this.deps.loadCredentials('github')
+    if (credentials && !isDriveCredentials(credentials)) await declineInvitation(repo, credentials)
   }
 
   /** The group as it is once in its network, whose name may have to change for the owner. Undefined when Radmin could not be driven. */
@@ -218,7 +305,7 @@ export class GroupService {
   private async openMoveTarget(group: Group, kind: StorageKind, { credentials, profile }: SignedIn): Promise<StoredRepo> {
     const { moveTarget } = group
     if (moveTarget && storageKindOf(moveTarget) === kind && (await openGroupAccess(moveTarget, credentials).describe())?.isAdmin) return moveTarget
-    const target = await resolveGroupRepo({ mode: 'new', name: group.name }, profile.account.login, credentials)
+    const target = await createGroupRepo(group.name, profile.account.login, credentials)
     await this.saved.update(group, { moveTarget: target })
     return target
   }
@@ -273,8 +360,8 @@ export class GroupService {
     return readPlayerProfile(openGroupStorage(group, credentials), login)
   }
 
-  async readInviteCode(): Promise<string> {
-    return encodeInvite((await this.saved.requireActiveGroup()).group)
+  async readInviteCode(repo?: WorldRepo): Promise<string> {
+    return encodeInvite((await this.saved.requireGroup(repo)).group)
   }
 
   requestJoin(repo: StoredRepo): Promise<void> {
@@ -356,7 +443,7 @@ export class GroupService {
 
   private async readGroupChanges(): Promise<void> {
     const group = findActiveGroup(await this.deps.profiles.load())
-    if (!group || this.isMoving) return
+    if (!group || this.isMoving || this.isDeleting) return
     const moved = await this.findMove(group)
     if (moved) {
       if (!this.deps.isSessionActive()) await this.followMove(group, moved)
@@ -389,35 +476,84 @@ export class GroupService {
 
   /** The owner stays: leaving would delete the network for everyone. So does a network another server uses. */
   private async leaveNetwork(group: Group, login: string): Promise<void> {
-    const { groups, ...profile } = await this.deps.profiles.load()
-    if (findActiveGroup({ groups, ...profile }) !== group) throw new Error(GROUP_CHANGED_MESSAGE)
-    if (isOwnedBy(group, login) || groups.some((known) => known !== group && known.radminNetwork === group.radminNetwork)) return
+    if (isOwnedBy(group, login) || (await this.isNetworkShared(group))) return
     if (!(await this.deps.radmin.leave(group, false))) throw new Error(STILL_IN_NETWORK_MESSAGE)
   }
 
   async leaveGroup(repo: WorldRepo): Promise<void> {
-    const { group, credentials, profile } = await this.saved.requireSignedIn()
-    if (!repo || !group || !isSameRepo(group, repo)) throw new Error(GROUP_CHANGED_MESSAGE)
-    this.assertGroupUnused()
+    const { group, credentials, profile, isActive } = await this.saved.requireGroup(repo)
+    this.assertCanGo(isActive)
+    // Deleted by its owner, or closed to this account: nothing there can be read or sent, and it must not stay in the list for good.
+    if (group.awaitsAccess || (await openGroupAccess(group, credentials).describe())) await this.assertNothingPending(group, credentials)
+    await this.leaveNetwork(group, profile.account.login)
+    await this.deps.profiles.update((current) => {
+      this.assertCanGo(isActive)
+      if (accountOf(current, group)?.login !== profile.account.login) throw new Error(GROUP_CHANGED_MESSAGE)
+      return withoutGroup(group.driveFolderId ? withDeclinedFolder(current, group.driveFolderId) : current, group)
+    })
+  }
+
+  private async assertNothingPending(group: Group, credentials: StorageCredentials): Promise<void> {
     await this.assertNoUnsentWorld(group)
     // Even a stale heartbeat can belong to a host that lost the storage while still playing.
     const found = group.awaitsAccess ? undefined : await readLock(openGroupStorage(group, credentials))
     if (found && !found.lock?.movedTo) throw new Error(GROUP_IN_USE_MESSAGE)
-    await this.leaveNetwork(group as Group, profile.account.login)
-    await this.deps.profiles.update((current) => {
-      this.assertGroupUnused()
-      if (accountOf(current, group)?.login !== profile.account.login || findActiveGroup(current) !== group) throw new Error(GROUP_CHANGED_MESSAGE)
-      const groups = current.groups.filter((known) => !isSameRepo(known, group))
-      return { ...current, groups, activeGroup: groups[0] && { owner: groups[0].owner, name: groups[0].name } }
+  }
+
+  /** The storage goes first: refused there, everything is still as it was. */
+  async deleteGroup(repo: WorldRepo): Promise<GroupDeletion> {
+    const { group, credentials, profile, isActive } = await this.saved.requireGroup(repo)
+    if (!isOwnedBy(group, profile.account.login)) throw new Error(MANAGE_OWNER_ONLY_MESSAGE)
+    this.assertCanGo(isActive)
+    const access = openGroupAccess(group, credentials)
+    if (await access.describe()) await assertNoActiveHost(openGroupStorage(group, credentials))
+    this.assertCanGo(isActive)
+    this.deletion = group
+    try {
+      if (isActive) await this.deps.pauseSession()
+      if (!(await access.deleteGroup())) return { isAllowed: false }
+      const isNetworkGone = await this.deleteNetwork(group)
+      const areFilesGone = await this.deps.trashLocalGroup(group).catch((error: unknown) => {
+        console.warn('Arquivos do servidor não apagados', error)
+        return false
+      })
+      // Another group may be made under the same name, and it starts without anyone's profile.
+      this.publishedProfiles.delete(`${group.owner}/${group.name}`)
+      await this.deps.profiles.update((current) => withoutGroup(current, group))
+      const leftover = isNetworkGone ? (areFilesGone ? undefined : FILES_LEFT_MESSAGE) : areFilesGone ? NETWORK_LEFT_MESSAGE : BOTH_LEFT_MESSAGE
+      return { isAllowed: true, leftover }
+    } finally {
+      this.deletion = undefined
+      if (isActive) await this.deps.resumeSession()
+    }
+  }
+
+  private async deleteNetwork(group: Group): Promise<boolean> {
+    if (await this.isNetworkShared(group)) return true
+    return this.deps.radmin.leave(group, true).catch((error: unknown) => {
+      console.warn('Rede do servidor não excluída', error)
+      return false
     })
   }
 
+  private async isNetworkShared(group: Group): Promise<boolean> {
+    const { groups } = await this.deps.profiles.load()
+    return groups.some((known) => !isSameRepo(known, group) && known.radminNetwork === group.radminNetwork)
+  }
+
+  /** What happens in the group in use only matters when it is the one going. */
+  private assertCanGo(isActive: boolean): void {
+    if (isActive) this.assertGroupUnused()
+    else this.assertNoLongChange()
+  }
+
   private assertGroupUnused(): void {
-    if (this.deps.isGroupInUse() || this.mods.isPublishing || this.isMoving || this.isJoining) throw new Error(GROUP_IN_USE_MESSAGE)
+    if (this.deps.isGroupInUse() || this.mods.isPublishing || this.isMoving || this.isDeleting || this.isJoining) throw new Error(GROUP_IN_USE_MESSAGE)
   }
 
   /** A change that writes to the group in use for minutes. */
   private assertNoLongChange(): void {
+    if (this.isDeleting) throw new Error(DELETING_MESSAGE)
     if (this.isMoving) throw new Error(MOVING_MESSAGE)
     if (this.mods.isPublishing) throw new Error(MODS_BUSY_MESSAGE)
   }
@@ -431,6 +567,8 @@ export class GroupService {
   }
 
   async removeMember(repo: WorldRepo, login: string): Promise<void> {
+    // A role still being saved would be read as it was and outlive the member.
+    await this.whenSettingsSaved()
     const { credentials, group } = await this.saved.requireOwnedGroup(MANAGE_OWNER_ONLY_MESSAGE, repo)
     if (isOwnedBy(group, login)) throw new Error(OWNER_STAYS_MESSAGE)
     const storage = openGroupStorage(group, credentials)
@@ -451,10 +589,12 @@ export class GroupService {
     await this.deps.resetSyncState(group)
   }
 
-  async deleteWorld(repo: WorldRepo): Promise<void> {
+  async deleteWorld(repo: WorldRepo, newWorld: NewWorld): Promise<void> {
     this.assertNoActiveSession()
     const { credentials, profile, group } = await this.saved.requireManagedGroup(repo)
     await this.assertNoUnsentWorld(group)
+    // First, so a world never goes without what the next one is to be made of.
+    await this.changeGroupSettings(({ serverOptions }) => ({ serverOptions: { ...DEFAULT_SERVER_OPTIONS, ...serverOptions, newWorld: resolveNewWorld(newWorld) } }), repo)
     await deleteWorld(group, credentials, profile.settings.backupLimit)
     await this.deps.resetSyncState(group)
   }

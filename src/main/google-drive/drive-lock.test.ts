@@ -4,7 +4,7 @@ import type { HostLock } from '../../shared/contract'
 import { publishPlayerProfile, readPlayerProfile } from '../group/player-profiles'
 import { HostLease, LOCK_STALE_AFTER_MS, readLock, type ClaimResult } from '../session/host-lease'
 import { DriveAccess } from './drive-access'
-import { resolveDriveGroup } from './drive-groups'
+import { createDriveGroup } from './drive-groups'
 import { DriveStorage } from './drive-storage'
 import { FakeGoogle, type GoogleFault } from './fake-google.test-support'
 
@@ -33,7 +33,7 @@ async function openGroup() {
   const google = new FakeGoogle()
   vi.stubGlobal('fetch', google.fetch)
   const owner = google.credentialsOf(FRIENDS[0])
-  const repo = await resolveDriveGroup({ mode: 'new', name: 'mundo' }, owner)
+  const repo = await createDriveGroup('mundo', owner)
   for (const friend of FRIENDS.slice(1)) await new DriveAccess(repo, repo.driveFolderId!, owner).addMember(friend)
   const storageOf = (login: string) => new DriveStorage(repo.driveFolderId!, google.credentialsOf(login))
   const leaseOf = (login: string) => new HostLease({ storage: storageOf(login), login, isServing: async () => false })

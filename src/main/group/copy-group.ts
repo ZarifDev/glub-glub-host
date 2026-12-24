@@ -4,6 +4,7 @@ import type { ModDownload, ModPack } from '../../shared/contract'
 import { gitBlobSha } from '../github/git-blob-sha'
 import { assertHead, type FileChange, type GroupStorage, type StoredBlob } from '../group-storage/group-storage'
 import { openGroupStorage, prepareLock } from '../group-storage/open-group-storage'
+import { extrasDownloads, moveExtras } from '../mods/pack-extras'
 import { isGroupAsset, requestFor, type ModAccess } from '../mods/install-mods'
 import { downloadVerified, type ProgressListener } from '../setup/download-file'
 import { runConcurrently } from '../storage/run-concurrently'
@@ -71,7 +72,7 @@ async function copyMods(pack: ModPack, { from, to }: GroupCopyRequest, { target,
   try {
     const files = []
     for (const file of pack.files) files.push(await copy(file, '.jar'))
-    return { ...pack, files, extras: pack.extras && (await copy(pack.extras, '.zip')) }
+    return { ...pack, files, ...(await moveExtras(pack, copy)) }
   } finally {
     await rm(workDir, { recursive: true, force: true })
   }
@@ -148,7 +149,7 @@ export async function copyGroup(request: GroupCopyRequest): Promise<string> {
   // The settings change on the way, so the old ones do not travel.
   world.blobs.delete(SETTINGS_FILE)
   const contents = new Map([...backups, world].flatMap(({ blobs }) => [...blobs.values()].map((blob) => [blob.sha, blob] as const)))
-  const assets = mods ? [...mods.files, ...(mods.extras ? [mods.extras] : [])].filter(({ url }) => isGroupAsset(url, from)) : []
+  const assets = mods ? [...mods.files, ...extrasDownloads(mods)].filter(({ url }) => isGroupAsset(url, from)) : []
   const totalBytes = 2 * (totalSize([...contents.values()]) + totalSize(assets))
   const run: CopyRun = { source, target, addDone: trackProgress(totalBytes, onProgress), copied: new Set(), signal }
 

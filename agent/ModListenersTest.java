@@ -3,6 +3,7 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 import net.minecraftforge.eventbus.EventBus;
 import net.minecraftforge.eventbus.ListenerList;
 
@@ -16,24 +17,63 @@ public class ModListenersTest {
   public static class Frame {}
 
   public static void main(String[] args) throws Exception {
+    hushesEachBus();
     for (boolean isOlder : new boolean[] {false, true}) {
       ListenerList.isOlder = isOlder;
       hushesAndTells();
-      holdsBack();
+      worksWithoutGoodbye();
     }
   }
 
-  private static void holdsBack() throws Exception {
-    int[] heard = new int[1];
-    boolean[] isAllowed = new boolean[1];
+  /** As each event of the newest Forge has it: what it calls is put together once and kept until told otherwise. */
+  public static class OwnBus {
+    final List<Consumer<Object>> listeners = new ArrayList<>();
+    private Consumer<Object> invoker;
+
+    public Consumer<Object> getInvoker() {
+      if (invoker == null) setInvoker((event) -> { for (Consumer<Object> listener : listeners) listener.accept(event); });
+      return invoker;
+    }
+
+    private void setInvoker(Consumer<Object> chosen) { invoker = chosen; }
+    public void setNoOpInvoker() { invoker = (event) -> {}; }
+    public void invalidateInvoker() { invoker = null; }
+    public void post(Object event) { getInvoker().accept(event); }
+  }
+
+  private static void hushesEachBus() throws Exception {
+    List<String> heard = new ArrayList<>();
+    OwnBus leaving = new OwnBus(), frame = new OwnBus();
+    leaving.listeners.add((event) -> heard.add("left " + ((Leaving) event).player));
+    frame.listeners.add((event) -> {
+      heard.add("tripped");
+      throw new IllegalStateException("No world on screen");
+    });
+    ModListeners mods = new OwnBusListeners(Leaving.class, leaving, Arrays.asList(frame));
+    PrintStream errors = System.err;
+    System.setErr(new PrintStream(new ByteArrayOutputStream()));
+    mods.hush();
+    leaving.post(new Leaving("Ana"));
+    frame.post(new Frame());
+    frame.post(new Frame());
+    System.setErr(errors);
+    assert heard.equals(Arrays.asList("tripped"));
+    mods.hearAgain();
+    mods.tellHostLeft();
+    assert heard.equals(Arrays.asList("tripped", "left null"));
+  }
+
+  /** One version of the game has no way to say that the player left, and the world stays open all the same. */
+  private static void worksWithoutGoodbye() throws Exception {
+    List<String> heard = new ArrayList<>();
     EventBus bus = new EventBus();
-    bus.listen(Leaving.class, (event) -> heard[0]++);
-    new ModListeners(bus, Frame.class).holdBack(Leaving.class, () -> isAllowed[0]);
-    bus.post(new Leaving("Ana"));
-    assert heard[0] == 0;
-    isAllowed[0] = true;
-    bus.post(new Leaving("Ana"));
-    assert heard[0] == 1;
+    bus.listen(Frame.class, (event) -> heard.add("frame"));
+    ModListeners mods = new BusListeners(bus, null, Arrays.asList(Frame.class));
+    mods.hush();
+    bus.post(new Frame());
+    mods.hearAgain();
+    mods.tellHostLeft();
+    assert heard.equals(Arrays.asList("frame"));
   }
 
   private static void hushesAndTells() throws Exception {
@@ -45,7 +85,7 @@ public class ModListenersTest {
       throw new IllegalStateException("No world on screen");
     });
     bus.listen(Frame.class, (event) -> heard.add("frame"));
-    ModListeners mods = new ModListeners(bus, Leaving.class, Frame.class);
+    ModListeners mods = new BusListeners(bus, Leaving.class, Arrays.asList(Frame.class));
 
     mods.hush();
     bus.post(new Leaving("Ana"));

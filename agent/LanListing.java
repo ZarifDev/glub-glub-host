@@ -1,3 +1,4 @@
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -9,21 +10,19 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Answers the multiplayer list for a world nobody opened yet, so it shows as any server that is up. Only this PC
  * reaches it, and it leaves the port to the world as soon as that one opens.
  */
 final class LanListing {
-  private static final String PACKETS = "net.minecraft.network.protocol.status.";
   private static final String OTHER_GAME = "{\"text\":\"O mundo está no outro Minecraft aberto\"}";
-  /** What the game itself allows in a world opened to LAN. */
-  private static final int MAX_PLAYERS = 8;
+  private static final Pattern FORGE_MARK = Pattern.compile("\0FML(\\d+)\0");
   private static final int FIRST_PACKET = 0;
   private static final int PING_PACKET = 1;
   private static final int STATUS_WANTED = 1;
@@ -37,25 +36,7 @@ final class LanListing {
 
   private LanListing() {}
 
-  /** On the game's thread: the answer comes from the game and its mods, as the one of a real server would. */
-  static byte[] describe(ClassLoader loader, String worldName) throws Exception {
-    Object players = construct(loader, PACKETS + "ServerStatus$Players", MAX_PLAYERS, 0, Collections.emptyList());
-    Object version = GlubLanAgent.call(Class.forName(PACKETS + "ServerStatus$Version", false, loader), "m_272202_");
-    Object mods = construct(loader, "net.minecraftforge.network.ServerStatusPing");
-    Object status = construct(loader, PACKETS + "ServerStatus", LanStay.message(loader, worldName), Optional.of(players), Optional.of(version), Optional.empty(), false, Optional.of(mods));
-    Object bytes = GlubLanAgent.call(Class.forName("io.netty.buffer.Unpooled", false, loader), "buffer");
-    Object buffer = construct(loader, "net.minecraft.network.FriendlyByteBuf", bytes);
-    GlubLanAgent.call(construct(loader, PACKETS + "ClientboundStatusResponsePacket", status), "m_5779_", buffer);
-    byte[] answer = new byte[(Integer) GlubLanAgent.call(buffer, "readableBytes")];
-    GlubLanAgent.call(buffer, "readBytes", (Object) answer);
-    return answer;
-  }
-
-  private static Object construct(ClassLoader loader, String name, Object... args) throws Exception {
-    return LanStay.construct(loader, name, args);
-  }
-
-  static synchronized void open(int port, byte[] status) throws IOException {
+  static synchronized void open(int port, String worldName, int playerLimit) throws IOException {
     close();
     try {
       // Whether the game tries the old or the new kind of address first depends on its Java and on how it was started.
@@ -64,7 +45,7 @@ final class LanListing {
       close();
       throw taken;
     }
-    for (ServerSocket door : doors) start(() -> accept(door, status));
+    for (ServerSocket door : doors) start(() -> accept(door, worldName, playerLimit));
   }
 
   static synchronized void close() throws IOException {
@@ -84,12 +65,12 @@ final class LanListing {
     visitors.remove(visitor);
   }
 
-  private static void accept(ServerSocket door, byte[] status) {
+  private static void accept(ServerSocket door, String worldName, int playerLimit) {
     try {
       while (true) {
         Socket visitor = door.accept();
         welcome(door, visitor);
-        start(() -> answer(visitor, status));
+        start(() -> answer(visitor, worldName, playerLimit));
       }
     } catch (IOException closed) {
       // To give the port to the world.
@@ -102,7 +83,7 @@ final class LanListing {
     thread.start();
   }
 
-  private static void answer(Socket visitor, byte[] status) {
+  private static void answer(Socket visitor, String worldName, int playerLimit) {
     try (Socket closing = visitor) {
       visitor.setSoTimeout(SILENCE_MILLISECONDS);
       DataInputStream in = new DataInputStream(visitor.getInputStream());
@@ -114,7 +95,7 @@ final class LanListing {
       }
       while (true) {
         byte[] packet = readPacket(in);
-        if (packet[0] == FIRST_PACKET) writePacket(out, FIRST_PACKET, status);
+        if (packet[0] == FIRST_PACKET) writePacket(out, FIRST_PACKET, text(describe(greeting, worldName, playerLimit)));
         else if (packet[0] == PING_PACKET) writePacket(out, PING_PACKET, Arrays.copyOfRange(packet, 1, packet.length));
       }
     } catch (IOException gone) {
@@ -122,6 +103,28 @@ final class LanListing {
     } finally {
       forget(visitor);
     }
+  }
+
+  /** Says it is of the version of whoever asks, which is the game that would open it. */
+  static String describe(byte[] greeting, String worldName, int playerLimit) throws IOException {
+    DataInputStream asked = new DataInputStream(new ByteArrayInputStream(greeting, 1, greeting.length - 1));
+    int version = readSize(asked);
+    byte[] host = new byte[readSize(asked)];
+    asked.readFully(host);
+    // A game of Forge leaves its mark after the address, and only takes for its own a server that answers with one.
+    Matcher forge = FORGE_MARK.matcher(new String(host, StandardCharsets.UTF_8));
+    String mods = forge.find() ? ",\"forgeData\":{\"channels\":[],\"mods\":[],\"truncated\":false,\"fmlNetworkVersion\":" + forge.group(1) + "}" : "";
+    return "{\"version\":{\"name\":\"\",\"protocol\":" + version + "},\"players\":{\"max\":" + playerLimit + ",\"online\":0},\"description\":{\"text\":" + quoted(worldName) + "}" + mods + "}";
+  }
+
+  private static String quoted(String words) {
+    StringBuilder quoted = new StringBuilder("\"");
+    for (char letter : words.toCharArray()) {
+      if (letter == '"' || letter == '\\') quoted.append('\\').append(letter);
+      else if (letter < ' ') quoted.append(String.format("\\u%04x", (int) letter));
+      else quoted.append(letter);
+    }
+    return quoted.append('"').toString();
   }
 
   private static byte[] readPacket(DataInputStream in) throws IOException {

@@ -1,10 +1,9 @@
 import { faPaste } from '@fortawesome/free-solid-svg-icons'
 import type { StorageKind } from '../../../../shared/contract'
 import { Button } from '../../components/button/Button'
-import { ListGroup } from '../../components/list-group/ListGroup'
 import { NearbyGroupList } from '../../components/nearby-group-list/NearbyGroupList'
 import { StepScreen } from '../../components/step-screen/StepScreen'
-import { TextFieldRow } from '../../components/text-field-row/TextFieldRow'
+import { TextField } from '../../components/text-field/TextField'
 import { useNearbyGroups } from '../../hooks/use-nearby-groups'
 import { useCodeJoin } from './use-code-join'
 
@@ -26,9 +25,7 @@ export function JoinWithCodeScreen({ hasAccountFor, onBack }: JoinWithCodeScreen
       bottom={nearby.nearbyGroups.length > 0 && <NearbyGroupList groups={nearby.nearbyGroups} isBusy={isBusy || nearby.isBusy} onJoin={nearby.join} />}
       actions={<Button label="Colar e entrar" icon={faPaste} isSubmit isBusy={isBusy} />}
     >
-      <ListGroup>
-        <TextFieldRow label="Código ou dono/servidor" value={inviteCode} onChange={setInviteCode} />
-      </ListGroup>
+      <TextField label="Código ou dono/servidor" hint="Convite que o dono mandou" value={inviteCode} onChange={setInviteCode} />
     </StepScreen>
   )
 }

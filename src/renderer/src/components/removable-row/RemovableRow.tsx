@@ -16,11 +16,10 @@ interface RemovableRowProps {
   confirmLabel: string
   removalKey: string
   onRemove: () => Promise<(() => void) | undefined>
-  isDisabled: boolean
 }
 
 /** A list item, not an action: only its trash takes a click, and it asks first. */
-export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, removalKey, onRemove, isDisabled }: RemovableRowProps) {
+export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, removalKey, onRemove }: RemovableRowProps) {
   return (
     <RemovalSlot title={name} warning={warning} confirmLabel={confirmLabel} removalKey={removalKey} onRemove={onRemove}>
       {(askRemoval) => (
@@ -30,7 +29,7 @@ export function RemovableRow({ name, detail, icon, tone, warning, confirmLabel, 
             {name}
           </span>
           {detail && <span className="removable-row-detail">{detail}</span>}
-          <button className="removable-row-remove" type="button" aria-label={`${confirmLabel}: ${name}`} title={confirmLabel} disabled={isDisabled} onMouseDown={skipMouseFocus} onClick={askRemoval}>
+          <button className="removable-row-remove" type="button" aria-label={`${confirmLabel}: ${name}`} title={confirmLabel} onMouseDown={skipMouseFocus} onClick={askRemoval}>
             <FontAwesomeIcon className="row-trailing-icon" icon={faTrash} />
           </button>
         </div>

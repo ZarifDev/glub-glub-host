@@ -1,4 +1,5 @@
 import type { CommandAccess } from './command-access'
+import type { NewWorld } from './new-world'
 import type { DedicatedProperties } from './server-properties'
 import type { HostedActivity, ServerActivity } from './session-phases'
 
@@ -43,7 +44,7 @@ export interface Group extends StoredRepo {
   previousNicks?: string[]
 }
 
-export type ModLoader = 'forge' | 'fabric'
+export type ModLoader = 'forge' | 'neoforge' | 'fabric' | 'quilt'
 
 export type ModsSource = FolderModsSource | CurseForgeModsSource
 
@@ -91,8 +92,12 @@ export interface ModPack {
   loader: ModLoader
   loaderVersion: string
   files: ModFile[]
-  /** Zip of the settings and script folders that go with the mods. */
+  /** Zip of the settings and script folders that go with the mods, whole as it was when it was made. */
   extras?: ModDownload
+  /** What is in the zip and what changed since, by content. Missing on packs sent by an older version, which only know the zip. */
+  extrasIndex?: ModDownload
+  /** Zip of only what changed since. */
+  extrasPatch?: ModDownload
 }
 
 export interface GroupSettings {
@@ -117,6 +122,8 @@ export interface ServerOptions {
   areDistancesChosen?: boolean
   /** Only what the group chose. LAN takes from it what a dedicated server is not alone in having. */
   chosenProperties?: Partial<DedicatedProperties>
+  /** For the first time the server opens with no world. */
+  newWorld?: NewWorld
   /** These two also hold for a dedicated server: the names are the ones groups already have saved. */
   isLanSimulationAdaptive?: boolean
   isLanTerrainPrefetchEnabled?: boolean
@@ -174,8 +181,6 @@ export interface PendingMod {
   /** Why the last try to send it failed. */
   error?: string
 }
-
-export type WorldRepoChoice = { mode: 'new'; name: string } | { mode: 'existing'; repo: WorldRepo }
 
 export interface NearbyGroup {
   repo: StoredRepo
@@ -334,6 +339,8 @@ export interface LocalProfile {
   groups: Group[]
   activeGroup?: WorldRepo
   settings: LocalSettings
+  /** Drive folders this person left or turned down: being let in there has no invitation to refuse. */
+  declinedDriveFolderIds?: string[]
 }
 
 export interface GroupMember {
@@ -366,6 +373,12 @@ export interface GroupInfo {
   owner: string
 }
 
+/** What a modpack was made for, as far as its folder or zip says. */
+export interface PackTarget {
+  minecraftVersion?: string
+  loader?: ModLoader
+}
+
 export interface InstalledPack {
   folder: string
   name: string
@@ -394,11 +407,26 @@ export interface RuntimePaths {
 
 export interface CreateGroupRequest {
   storage: StorageKind
-  repo: WorldRepoChoice
+  name: string
   minecraftVersion: string
+  isOnlineMode: boolean
+  serverOptions: ServerOptions
   radminNetwork: string
   radminPassword: string
   importWorldFrom?: string
+  /** Let in as soon as the group exists. */
+  invitedLogins: string[]
+  /** Folders of modpacks, zips and jars, in the order they go up. */
+  mods: Pick<PendingMod, 'path' | 'name'>[]
+  /** The version is the one a modpack needs, and not the one of the imported world. */
+  isVersionOfPack: boolean
+}
+
+export interface GroupDeletion {
+  /** False for a sign-in from before this permission was asked for; nothing was touched. */
+  isAllowed: boolean
+  /** What could not be deleted and is left for the person. */
+  leftover?: string
 }
 
 export type GroupFolder = 'world' | 'backups'
@@ -422,23 +450,34 @@ export interface GlubGlubHostApi {
   cancelLogin(): Promise<void>
   /** Without a kind, the account that reaches the group in use. */
   logout(kind?: StorageKind): Promise<void>
-  listWorldRepos(kind: StorageKind): Promise<WorldRepo[]>
   listMinecraftVersions(): Promise<string[]>
-  createGroup(request: CreateGroupRequest): Promise<string>
+  /** Answers with the logins that could not be invited. */
+  createGroup(request: CreateGroupRequest): Promise<string[]>
   /** Copies the group to the other storage and moves everyone there; the old one keeps what it had. */
   moveGroup(repo: WorldRepo, storage: StorageKind): Promise<void>
   cancelGroupMove(): Promise<void>
   requestJoin(repo: StoredRepo): Promise<void>
   requestJoinWithCode(inviteCode: string): Promise<void>
-  readInviteCode(): Promise<string>
+  /** Of the group in use, unless another is given. */
+  readInviteCode(repo?: WorldRepo): Promise<string>
   cancelJoin(): Promise<void>
   answerJoinRequest(login: string, isAccepted: boolean): Promise<void>
   switchGroup(repo: WorldRepo): Promise<void>
   leaveGroup(repo: WorldRepo): Promise<void>
+  /** Owner only: the storage, the network and what this PC has of the group. */
+  deleteGroup(repo: WorldRepo): Promise<GroupDeletion>
   renameGroup(repo: WorldRepo, name: string): Promise<void>
   removeMember(repo: WorldRepo, login: string): Promise<void>
+  /** Lets someone in who did not ask; they get an e-mail and see it in the app. */
+  inviteMember(repo: WorldRepo, login: string): Promise<void>
+  /** Invited and not in yet. */
+  listInvitedLogins(repo: WorldRepo): Promise<string[]>
+  /** Groups that let this account in without it having asked. */
+  listReceivedInvites(): Promise<StoredRepo[]>
+  declineInvite(repo: StoredRepo): Promise<void>
   replaceWorld(repo: WorldRepo, folder: string): Promise<void>
-  deleteWorld(repo: WorldRepo): Promise<void>
+  /** The next one is made with these choices. */
+  deleteWorld(repo: WorldRepo, newWorld: NewWorld): Promise<void>
   publishMods(folder: string): Promise<void>
   /** Undefined when the group already has what its source offers. */
   checkModsUpdate(): Promise<ModsUpdate | undefined>
@@ -446,6 +485,8 @@ export interface GlubGlubHostApi {
   removePack(): Promise<void>
   /** Modpacks the launchers have installed on this PC. */
   listInstalledPacks(): Promise<InstalledPack[]>
+  /** Of a modpack's folder or zip. */
+  readPackTarget(path: string): Promise<PackTarget>
   /** Mods on this PC the group could add: same loader and Minecraft, outside the pack. */
   listPcMods(): Promise<PcMod[]>
   /** Jars or modpack zips; empty when the dialog is cancelled. */

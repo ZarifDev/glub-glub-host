@@ -1,4 +1,4 @@
-import { faBox, faCaretDown, faCube, faFire, faGamepad, faGem, faPowerOff } from '@fortawesome/free-solid-svg-icons'
+import { faBox, faCaretDown, faCube, faFire, faGamepad, faGem } from '@fortawesome/free-solid-svg-icons'
 import { useId, useRef, useState } from 'react'
 import type { MinecraftLauncher, WorldRepo } from '../../../../shared/contract'
 import { hostApi } from '../../app/glub-glub-host'
@@ -8,6 +8,7 @@ import { useLoadedValue } from '../../hooks/use-loaded-value'
 import { Button } from '../button/Button'
 import { ErrorMessage } from '../error-message/ErrorMessage'
 import { IconButton } from '../icon-button/IconButton'
+import { START_SERVER } from './opening-actions'
 
 const LAUNCHER_PRESENTATION = {
   prism: { name: 'Prism', icon: faGem },
@@ -55,10 +56,10 @@ export function ServerLaunchAction({ canOpen, start, hiddenGame }: ServerLaunchA
       <div className="launcher-control" data-with-picker={hasPicker || undefined}>
         <Button
           size="prominent"
-          label={start ? 'Ligar Servidor' : presentation ? `Abrir no ${presentation.name}` : 'Abrir no launcher'}
-          hint={start ? 'Abre o servidor separado do seu jogo' : selected && 'Abre o launcher para você jogar'}
-          variant={start ? 'success' : canOpen ? 'primary' : 'surface'}
-          icon={start ? faPowerOff : presentation?.icon ?? faBox}
+          label={start ? START_SERVER.label : presentation ? `Abrir no ${presentation.name}` : 'Abrir no launcher'}
+          hint={start ? START_SERVER.hint : selected && 'Abre o launcher para você jogar'}
+          variant={start ? START_SERVER.variant : canOpen ? 'primary' : 'surface'}
+          icon={start ? START_SERVER.icon : presentation?.icon ?? faBox}
           iconUrl={start ? undefined : selected?.iconUrl}
           isDisabled={start?.isDisabled ?? (!canOpen || !selected)}
           isBusy={!start && isBusy}

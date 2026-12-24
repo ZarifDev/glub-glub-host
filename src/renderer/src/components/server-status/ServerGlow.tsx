@@ -22,6 +22,9 @@ const PACE_BLEND_MS = 600
 /** Long enough for the motion to fade out and for the colors of a new state to settle. */
 const REST_DELAY_MS = 4_000
 
+/** Where the last one drawn stopped, so a card taking the place of another does not jump. */
+let lastMotion = { morphPhase: 0, loopTravelPhase: 0, travel: [0, 0] as [number, number] }
+
 /** With the server open the game is likely in front, and it needs the graphics card more. */
 const shouldRest = (appearance: string | undefined): boolean => appearance === 'open' && !document.hasFocus()
 
@@ -64,10 +67,9 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
     let isResting = false
     let restAt = 0
     let pace = 1
-    let morphPhase = 0
-    let loopTravelPhase = 0
+    let { morphPhase, loopTravelPhase } = lastMotion
     let travelDirection = 0
-    const travel: [number, number] = [0, 0]
+    const travel: [number, number] = [...lastMotion.travel]
     const travelAxis: [number, number] = [1, 0]
     let organicMix = 1
     let currentAppearance: string | undefined
@@ -240,6 +242,7 @@ export function ServerGlow({ appearance, tuning }: { appearance: string; tuning?
     canvas.addEventListener('webglcontextrestored', restore)
     return () => {
       updatePlaybackRef.current = undefined
+      lastMotion = { morphPhase, loopTravelPhase, travel }
       pause()
       resize.disconnect()
       visibility.disconnect()

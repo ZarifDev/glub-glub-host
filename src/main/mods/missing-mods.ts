@@ -6,7 +6,8 @@ import { readFileIfExists, readJsonIfExists } from '../storage/stored-file'
 import { runConcurrently } from '../storage/run-concurrently'
 import { syncPathsFor } from '../sync/sync-paths'
 import { MODS_FOLDER } from './pack-folders'
-import { jarEntryReader, METADATA_ENTRIES, parseForgeMetadata } from './server-mods'
+import { findMetadata, METADATA_ENTRIES } from './mod-metadata'
+import { jarEntryReader } from './server-mods'
 
 // Forge writes what each player's game brought only to this file, a moment before the login line.
 const SERVER_DEBUG_LOG = join('logs', 'debug.log')
@@ -57,7 +58,7 @@ async function readRequiredIds(files: ModFile[], modsDir: string): Promise<strin
   const read = jarEntryReader(modsDir)
   const readIds = async (file: ModFile) => {
     // Only what Forge loads shows in the list; a jar made for another loader must never be asked for.
-    if (!idsBySha1.has(file.sha1)) idsBySha1.set(file.sha1, parseForgeMetadata(await read(file.name, METADATA_ENTRIES.forge)).provides)
+    if (!idsBySha1.has(file.sha1)) idsBySha1.set(file.sha1, (await findMetadata((entry) => read(file.name, entry), METADATA_ENTRIES.forge))?.metadata.provides ?? [])
   }
   await runConcurrently(files, readIds, new AbortController().signal)
   // A jar that names no mod never shows in the list, so it cannot be asked for.

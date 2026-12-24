@@ -6,7 +6,8 @@ import { GITHUB_OAUTH_CLIENT_ID } from './oauth-app'
 const DEVICE_CODE_URL = 'https://github.com/login/device/code'
 const ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token'
 const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code'
-const REQUESTED_SCOPE = 'repo'
+// Deleting a server takes a permission of its own. Asked for with the rest, so nobody signs in twice.
+const REQUESTED_SCOPE = 'repo delete_repo'
 const SLOW_DOWN_PENALTY_SECONDS = 5
 const MS_PER_SECOND = 1_000
 const EXPIRED_CODE_MESSAGE = 'Código expirou'

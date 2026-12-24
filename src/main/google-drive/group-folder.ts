@@ -47,8 +47,12 @@ export function registerIdOf(folder: FolderResponse, branch: string): string {
   return id
 }
 
-export const listOwnFolders = (client: GoogleClient) =>
-  listDriveFiles(client, `mimeType = '${FOLDER_MEDIA_TYPE}' and ${ownedBy('me')} and trashed = false and properties has { key='kind' and value='${FOLDER_KIND}' }`, 'id,name')
+const GROUP_FOLDERS = `mimeType = '${FOLDER_MEDIA_TYPE}' and trashed = false and properties has { key='kind' and value='${FOLDER_KIND}' }`
+
+export const listOwnFolders = (client: GoogleClient) => listDriveFiles(client, `${GROUP_FOLDERS} and ${ownedBy('me')}`, 'id,name')
+
+export const listSharedFolders = (client: GoogleClient) =>
+  listDriveFiles(client, `${GROUP_FOLDERS} and not ${ownedBy('me')}`, 'id,name,owners(emailAddress),capabilities(canEdit)')
 
 /** The registers' ids go on the folder last: without them it is not a group, so a cut creation leaves nothing half usable. */
 export async function createGroupFolder(client: GoogleClient, name: string): Promise<string> {

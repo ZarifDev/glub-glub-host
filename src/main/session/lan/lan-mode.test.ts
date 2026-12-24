@@ -264,10 +264,10 @@ describe('LanWorld', () => {
     await writeFile(join(worldDir, 'level.dat'), levelDat('Amigos'))
     const { agent, start } = fakeAgent(() => [game])
     const startAgent = vi.fn(start)
-    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [game], isOnlineMode: true, options, startAgent }, () => {})
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameNames: 'names', gameDirs: [game], isOnlineMode: true, options, startAgent }, () => {})
     const lock = vi.spyOn(worldLock, 'isWorldOpen').mockResolvedValue(true)
     try {
-      expect(startAgent.mock.calls[0][0]).toBe(['config', 'Amigos', true, options?.isPvpAllowed ?? '', MINECRAFT_PORT, true, '20', ...rules].join('\t'))
+      expect(startAgent.mock.calls[0][0]).toBe('names\n' + ['config', 'Amigos', true, options?.isPvpAllowed ?? '', MINECRAFT_PORT, true, '20', ...rules].join('\t'))
       expect(agent.sent).toEqual([])
       agent.say('open')
       await expect.poll(() => agent.sent).toEqual(['watch-load', ...tuning])
@@ -288,7 +288,7 @@ describe('LanWorld', () => {
     const { agent, start } = fakeAgent(() => [host])
     const options = { ...DEFAULT_SERVER_OPTIONS, isLanTerrainPrefetchEnabled: true }
     const events: string[] = []
-    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [host, other], isOnlineMode: true, options, startAgent: start }, (event) => events.push(event.kind))
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameNames: 'names', gameDirs: [host, other], isOnlineMode: true, options, startAgent: start }, (event) => events.push(event.kind))
     const lock = vi.spyOn(worldLock, 'isWorldOpen').mockResolvedValue(true)
     const commands: string[] = []
     const unrelated = vi.fn()
@@ -342,7 +342,7 @@ describe('LanWorld', () => {
     await writeFile(join(game, 'logs', 'latest.log'), '')
     const events: string[] = []
     const { agent, start } = fakeAgent(() => [game])
-    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [game], isOnlineMode: true, startAgent: start }, (event) => events.push(event.kind))
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameNames: 'names', gameDirs: [game], isOnlineMode: true, startAgent: start }, (event) => events.push(event.kind))
     // Nothing holds the group world's lock, so the one that opened is another folder.
     agent.say('open')
     await expect.poll(() => agent.sent).toEqual(['wrong-world'])
@@ -367,7 +367,7 @@ describe('LanWorld', () => {
     }
     const onWorldListed = vi.fn()
     const { agent, start } = fakeAgent(() => connected)
-    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameDirs: [first], isOnlineMode: true, startAgent: start, findOpenGames, onWorldListed }, () => {})
+    const world = await LanWorld.prepare({ playerLimit: '20', mayHostUseCommands: true, worldDir, gameNames: 'names', gameDirs: [first], isOnlineMode: true, startAgent: start, findOpenGames, onWorldListed }, () => {})
     expect(world.isListed).toBe(false)
     expect(onWorldListed).not.toHaveBeenCalled()
     // Without the agent in a game, opening the world would give the host another character.

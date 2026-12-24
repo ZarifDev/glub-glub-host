@@ -1,13 +1,16 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import type { ServerOptions } from '../../../shared/contract'
+import type { GroupSettings, ServerOptions } from '../../../shared/contract'
 import { resolveDedicatedProperties, type DedicatedProperties } from '../../../shared/server-properties'
 import { DEFAULT_SERVER_OPTIONS, MAX_CHUNK_DISTANCE, MIN_CHUNK_DISTANCE, withoutLegacyDistances } from '../../../shared/initial-states'
 import { writeFileAtomic, readFileIfExists } from '../../storage/stored-file'
-import { readDifficulty, readGameMode } from '../../world/level-data'
+import { readDifficulty, readGameMode, readHardcore } from '../../world/level-data'
 import { LEVEL_FILE } from '../../world/world-files'
 import { restoreEntityTicks } from './entity-ticks'
+import { newWorldProperties } from './new-world-properties'
+
+type ServerSettings = Pick<GroupSettings, 'isOnlineMode' | 'serverOptions' | 'minecraftVersion'>
 
 export const MINECRAFT_PORT = 25565
 const PROPERTIES_FILE = 'server.properties'
@@ -24,10 +27,14 @@ const FORCED_PROPERTIES: Record<string, string> = {
 
 const propertyPattern = (key: string) => new RegExp('^[ \\t]*' + key + '(?:[ \\t]*[=:][ \\t]*|[ \\t]+|$)(.*)$', 'gm')
 
+/** Java reads the file letter by letter: a slash opens a code, and other alphabets only pass as one. */
+const escapeValue = (value: string): string =>
+  value.replace(/\\/g, '\\\\').replace(/[^ -~]/g, (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`)
+
 export function withServerProperty(properties: string, key: string, value: string): string {
-  const line = `${key}=${value}`
+  const line = `${key}=${escapeValue(value)}`
   const pattern = propertyPattern(key)
-  if (pattern.test(properties)) return properties.replace(pattern, line)
+  if (pattern.test(properties)) return properties.replace(pattern, () => line)
   const separator = properties === '' || properties.endsWith('\n') ? '' : '\n'
   return `${properties}${separator}${line}\n`
 }
@@ -49,14 +56,15 @@ const GAME_MODES = ['survival', 'creative', 'adventure', 'spectator']
 const isChunkDistance = (value: number): boolean => Number.isInteger(value) && value >= MIN_CHUNK_DISTANCE && value <= MAX_CHUNK_DISTANCE
 
 /** The dedicated server sets the world to its own file's values at every start, undoing what was chosen in the game. */
-async function worldProperties(worldDir: string): Promise<Record<string, string>> {
+async function worldProperties(worldDir: string, settings: ServerSettings): Promise<Record<string, string>> {
   try {
     const file = await readFileIfExists(join(worldDir, LEVEL_FILE))
-    if (!file) return {}
+    if (!file) return newWorldProperties(settings)
     const level = gunzipSync(file)
     const difficulty = DIFFICULTIES[readDifficulty(level) ?? -1]
     const gamemode = GAME_MODES[readGameMode(level) ?? -1]
-    return { ...(difficulty && { difficulty }), ...(gamemode && { gamemode }) }
+    const isHardcore = readHardcore(level)
+    return { ...(difficulty && { difficulty }), ...(gamemode && { gamemode }), ...(isHardcore !== undefined && { hardcore: String(isHardcore) }) }
   } catch (error) {
     console.warn('Dificuldade e modo do mundo não lidos', error)
     return {}
@@ -73,12 +81,13 @@ export function chunkDistances(options: ServerOptions | undefined): Pick<ServerO
 }
 
 /** online-mode comes from the group: player UUIDs, and so inventories, only match across hosts that agree on it. */
-export async function prepareServerFiles(serverDir: string, worldDir: string, isOnlineMode: boolean, options?: ServerOptions): Promise<void> {
+export async function prepareServerFiles(serverDir: string, worldDir: string, settings: ServerSettings): Promise<void> {
+  const { isOnlineMode = true, serverOptions: options } = settings
   await writeFile(join(serverDir, 'eula.txt'), 'eula=true\n')
   let properties = await readProperties(serverDir)
   const distances = chunkDistances(options)
   const written = {
-    ...(await worldProperties(worldDir)),
+    ...(await worldProperties(worldDir, settings)),
     ...resolvePropertiesIn(properties, options),
     ...(typeof options?.isPvpAllowed === 'boolean' && { pvp: String(options.isPvpAllowed) }),
     'view-distance': String(distances.viewDistance),

@@ -1,28 +1,19 @@
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Optional;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 /**
  * Keeps the group's world open when its host leaves it, in the same game, so nobody needs a second server. The game
  * closes a world for two reasons: its server sees the owner log out, and the player's side waits for it to end. Here
  * the server loses its owner and the player's side forgets the server, both only at the moment of leaving.
  *
- * <p>While held, no other world may be entered: Forge renumbers blocks for the whole game on every other connection,
+ * <p>While held, no other world may be entered: loaders renumber blocks for the whole game on every other connection,
  * which would corrupt the one still open. The host comes back through the game's own inner connection.
  */
 final class LanStay {
-  private static final String SCREENS = "net.minecraft.client.gui.screens.";
   /** Where a player goes to open a world: it takes them back to theirs. */
-  private static final Set<String> WORLD_MENUS = screens("worldselection.SelectWorldScreen", "worldselection.CreateWorldScreen");
+  private static final String[] WORLD_MENUS = {"SelectWorldScreen", "CreateWorldScreen"};
   /** Already on the way into another one, with no menu before it: the held world has to end first. */
-  private static final Set<String> OTHER_WORLDS = screens("GenericDirtMessageScreen", "LevelLoadingScreen");
-  private static final String FAILED_CONNECTION = SCREENS + "DisconnectedScreen";
+  private static final String[] OTHER_WORLDS = {"MessageScreen", "LevelLoadingScreen"};
+  private static final String FAILED_CONNECTION = "DisconnectedScreen";
   private static final long RETURN_MILLISECONDS = 60_000;
   private static final long END_LOOK_MILLISECONDS = 50;
   private static final String RETURNING = "Voltando ao mundo";
@@ -32,50 +23,34 @@ final class LanStay {
   private static volatile Object watched;
   /** The world left open, with nobody of this game in it. */
   private static volatile Object held;
+  /** Left without its owner, until the player's side lets go of it too. */
+  private static volatile Object ownerless;
   /** Who hosts, for when they come back. */
   private static volatile Object owner;
+  /** The profile they came in with. */
+  private static volatile Object ownerProfile;
   private static volatile boolean wantsReturn;
   private static volatile long returningSince;
   private static volatile boolean hasReturnFailed;
   private static boolean isListening;
-  static ModListeners mods;
+  static ModListeners mods = ModListeners.NONE;
+  /** From when the game starts leaving until it has nothing of the world left. */
+  private static boolean isLeaving;
   /** The host is out and the mods were not told. */
   private static boolean isLeavingUntold;
 
   private LanStay() {}
 
-  private static Set<String> screens(String... names) {
-    Set<String> found = new HashSet<>();
-    for (String name : names) found.add(SCREENS + name);
-    return Collections.unmodifiableSet(found);
-  }
-
   /** On the game's thread, once the world is shared. */
   static void watch(Object minecraft, Object server) throws Exception {
     game = minecraft;
-    listen(minecraft);
+    listen(minecraft, server);
     // Tried beforehand: failing halfway through leaving would leave the game waiting for a world that stays.
     if (!isLeavingUntold) {
       mods.hush();
       mods.hearAgain();
     }
     LanHide.prepare(minecraft);
-    // Asked at every frame, so nothing is looked up by name there.
-    Field playedServer = GlubLanAgent.find(minecraft.getClass(), "f_91007_");
-    GameLoop.listen(minecraft, new GameLoop.Listener() {
-      @Override public void beforeFrame() throws Exception {
-        settleMods();
-        LanHide.beforeFrame(minecraft);
-      }
-
-      @Override public void afterFrame() throws Exception { LanHide.afterFrame(minecraft); }
-
-      @Override public void beforeLeaving() throws Exception {
-        if (watched != null) holdIfLeft(minecraft, playedServer);
-        // A return that fails leaves the world all the same.
-        if (isReturning()) hushMods();
-      }
-    });
     watched = server;
   }
 
@@ -83,19 +58,28 @@ final class LanStay {
     watched = null;
   }
 
-  static boolean isWatching() {
-    return watched != null;
-  }
-
   static Object heldServer() throws Exception {
+    adoptOwnerless();
     Object server = held;
     if (server != null && hasEnded(server)) held = server = null;
     return server;
   }
 
+  /**
+   * A mod that quits faster takes the server from the game its own way, ahead of what is asked here. With no owner
+   * nobody would ever close it, so whichever way the game let go of it, it is held.
+   */
+  private static synchronized void adoptOwnerless() throws Exception {
+    Object server = ownerless;
+    if (server == null || held == server || isReturning()) return;
+    if (Game.field(game, "singleplayerServer") == server) return;
+    ownerless = null;
+    held = server;
+  }
+
   private static boolean hasEnded(Object server) {
     try {
-      return (Boolean) GlubLanAgent.call(server, "m_129782_");
+      return (Boolean) Game.call(server, "isShutdown");
     } catch (Exception error) {
       throw new IllegalStateException(error);
     }
@@ -103,12 +87,8 @@ final class LanStay {
 
   /** The host, also while the world is held and has no owner. */
   static Object ownerOf(Object server) throws Exception {
-    Object known = GlubLanAgent.call(server, "m_236731_");
+    Object known = WorldOwner.of(server);
     return known == null && server == held ? owner : known;
-  }
-
-  static void setOwner(Object server, Object profile) throws Exception {
-    GlubLanAgent.call(server, "m_236740_", profile);
   }
 
   static boolean hasWorldToKeep() throws Exception {
@@ -117,54 +97,57 @@ final class LanStay {
 
   private static boolean isStaying(Object server) throws Exception {
     // Asked to close, by the app or by the game: that goes on as usual.
-    return server != null && server == watched && (Boolean) GlubLanAgent.call(server, "m_130010_");
+    return server != null && server == watched && (Boolean) Game.call(server, "isRunning");
   }
 
   /** Once per game: these outlive every session of the app in it. */
-  private static void listen(Object minecraft) throws Exception {
+  private static void listen(Object minecraft, Object server) throws Exception {
     if (isListening) return;
-    ClassLoader loader = minecraft.getClass().getClassLoader();
-    Object bus = Class.forName("net.minecraftforge.common.MinecraftForge", false, loader).getField("EVENT_BUS").get(null);
-    mods = new ModListeners(bus, Class.forName("net.minecraftforge.client.event.ClientPlayerNetworkEvent$LoggingOut", false, loader),
-        Class.forName("net.minecraftforge.event.TickEvent$ClientTickEvent", false, loader), Class.forName("net.minecraftforge.event.TickEvent$RenderTickEvent", false, loader));
-    subscribe(loader, "net.minecraftforge.event.entity.player.PlayerEvent$PlayerLoggedOutEvent", (event) -> loggedOut(GlubLanAgent.call(event, "getEntity")));
-    subscribe(loader, "net.minecraftforge.event.GameShuttingDownEvent", (event) -> quit());
+    Class<?> client = minecraft.getClass();
+    mods = ModListeners.of(client.getClassLoader());
+    GameHooks.before(Game.call(server, "getPlayerList").getClass(), "remove", (players, args) -> {
+      loggedOut(args[0]);
+      return null;
+    });
+    GameHooks.beforeEach(client, "leaveLevel", (self, args) -> {
+      leaving(self);
+      return null;
+    });
+    GameHooks.before(client, "runTick", (self, args) -> {
+      beforeFrame(self);
+      return null;
+    });
+    GameHooks.before(client, "stop", (self, args) -> LanHide.letsClose() ? null : Boolean.TRUE);
+    Class<?> watchdog = Game.find(client.getClassLoader(), "ClientShutdownWatchdog");
+    if (watchdog != null) GameHooks.before(watchdog, "startShutdownWatchdog", (self, args) -> LanHide.isOnlyHiding() ? Boolean.TRUE : null);
     LanDoor.listen(minecraft);
-    mods.holdBack(Class.forName("net.minecraftforge.event.GameShuttingDownEvent", false, loader), LanHide::letsClose);
     // For a game that ends without saying so.
     Runtime.getRuntime().addShutdownHook(new Thread(LanStay::end, "glub-glub-lan-end"));
     isListening = true;
   }
 
-  interface Listener {
-    void hear(Object event) throws Exception;
-  }
-
-  static void subscribe(ClassLoader loader, String event, Listener listener) throws Exception {
-    Class<?> priority = Class.forName("net.minecraftforge.eventbus.api.EventPriority", false, loader);
-    Object bus = Class.forName("net.minecraftforge.common.MinecraftForge", false, loader).getField("EVENT_BUS").get(null);
-    Consumer<Object> guarded = (heard) -> {
-      try {
-        listener.hear(heard);
-      } catch (Exception error) {
-        // The game goes on as it would without this.
-        error.printStackTrace();
-      }
-    };
-    GlubLanAgent.call(bus, "addListener", priority.getField("HIGHEST").get(null), false, Class.forName(event, false, loader), guarded);
+  static void beforeFrame(Object minecraft) throws Exception {
+    if (isLeaving && Game.field(minecraft, "player") == null) isLeaving = false;
+    settleMods();
+    LanHide.beforeFrame(minecraft);
   }
 
   /** On the server's thread, before it checks whether the one leaving is its owner. */
   static void loggedOut(Object player) throws Exception {
     Object server = watched;
-    if (!isStaying(server) || !(Boolean) GlubLanAgent.call(server, "m_7779_", GlubLanAgent.call(player, "m_36316_"))) return;
-    owner = GlubLanAgent.call(server, "m_236731_");
-    setOwner(server, null);
+    if (!isStaying(server)) return;
+    Object leavingOwner = WorldOwner.of(server);
+    Object profile = Game.call(player, "getGameProfile");
+    if (leavingOwner == null || !WorldOwner.nameOf(leavingOwner).equalsIgnoreCase(WorldOwner.nameOf(profile))) return;
+    owner = leavingOwner;
+    ownerProfile = profile;
+    WorldOwner.set(server, null);
     try {
       forgetOwnersCharacter(server, player);
+      ownerless = server;
     } catch (Exception error) {
       // With its owner the world closes now, and an old character is never left behind.
-      setOwner(server, owner);
+      WorldOwner.set(server, owner);
       throw error;
     }
   }
@@ -174,25 +157,33 @@ final class LanStay {
    * of the host's own file, which is written first.
    */
   private static void forgetOwnersCharacter(Object server, Object player) throws Exception {
-    Object players = GlubLanAgent.call(server, "m_6846_");
-    GlubLanAgent.call(players, "m_6765_", player);
-    GlubLanAgent.setField(players, "f_120001_", null);
-    Object world = GlubLanAgent.call(server, "m_129910_");
-    GlubLanAgent.setField(world, "f_78455_", null);
-    GlubLanAgent.call(GlubLanAgent.field(server, "f_129744_"), "m_78290_", GlubLanAgent.call(server, "m_206579_"), world, null);
+    Object players = Game.call(server, "getPlayerList");
+    Game.call(players, "save", player);
+    if (Game.hasField(players, "playerData")) Game.setField(players, "playerData", null);
+    Object world = GameWorld.dataOf(server);
+    if (Game.hasField(world, "loadedPlayerTag")) Game.setField(world, "loadedPlayerTag", null);
+    GameWorld.saveData(server, world);
   }
 
-  /** On the game's thread, right before it takes the server it will wait for, which nothing else tells. */
-  private static void holdIfLeft(Object minecraft, Field playedServer) throws Exception {
-    Object server = playedServer.get(minecraft);
+  /** On the game's thread, right before it takes the server it will wait for. */
+  static void leaving(Object minecraft) throws Exception {
+    if (watched != null) holdIfLeft(minecraft);
+    // A return that fails leaves the world all the same.
+    if (isReturning()) hushMods();
+  }
+
+  private static void holdIfLeft(Object minecraft) throws Exception {
+    Object server = Game.field(minecraft, "singleplayerServer");
     if (server == null) return;
-    Object listener = GlubLanAgent.call(minecraft, "m_91403_");
-    if (listener == null || (Boolean) GlubLanAgent.call(GlubLanAgent.call(listener, "m_104910_"), "m_129536_") || !isStaying(server)) return;
+    Object listener = Game.call(minecraft, "getConnection");
+    if (listener == null || (Boolean) Game.call(Game.call(listener, "getConnection"), "isConnected") || !isStaying(server)) return;
     // One asked for a world that is gone must not pull the host into this one.
     wantsReturn = false;
     endReturn();
     held = server;
-    playedServer.set(minecraft, null);
+    ownerless = null;
+    isLeaving = true;
+    Game.setField(minecraft, "singleplayerServer", null);
     hushMods();
   }
 
@@ -206,20 +197,26 @@ final class LanStay {
     if (!isLeavingUntold || isReturning() || heldServer() != null) return;
     isLeavingUntold = false;
     mods.hearAgain();
-    if (GlubLanAgent.field(game, "f_91074_") == null) mods.tellHostLeft();
+    if (Game.field(game, "player") == null) mods.tellHostLeft();
   }
 
-  /** Answers whether the player goes back to their world instead of to the screen of this class. */
-  static boolean opens(String name) throws Exception {
+  /** Answers whether the player goes back to their world instead of to this screen. */
+  static boolean opens(Class<?> screen) throws Exception {
     if (isReturning()) {
-      hasReturnFailed |= name.equals(FAILED_CONNECTION);
-      return WORLD_MENUS.contains(name);
+      hasReturnFailed |= GameNames.isType(screen, FAILED_CONNECTION);
+      return isAny(screen, WORLD_MENUS);
     }
-    if (heldServer() == null) return false;
-    if (OTHER_WORLDS.contains(name)) end();
-    if (!WORLD_MENUS.contains(name)) return false;
+    // The screens of leaving are the same as the ones of entering.
+    if (isLeaving || heldServer() == null) return false;
+    if (isAny(screen, OTHER_WORLDS)) end();
+    if (!isAny(screen, WORLD_MENUS)) return false;
     askReturn();
     return true;
+  }
+
+  private static boolean isAny(Class<?> screen, String[] asked) {
+    for (String name : asked) if (GameNames.isType(screen, name)) return true;
+    return false;
   }
 
   static void askReturn() {
@@ -239,13 +236,13 @@ final class LanStay {
   static void end() {
     try {
       if (game == null) return;
-      boolean isGameThread = (Boolean) GlubLanAgent.call(game, "m_18695_");
+      boolean isGameThread = (Boolean) Game.call(game, "isSameThread");
       Object server = heldServer();
       if (server != null) {
-        GlubLanAgent.call(server, "m_7570_", false);
+        GameWorld.close(server);
         BooleanSupplier isOver = () -> hasEnded(server);
         // The game's own way to wait: a mod saving its part on the server may need something from this thread.
-        if (isGameThread) GlubLanAgent.call(game, "m_18701_", isOver);
+        if (isGameThread && Game.hasMethod(game, "managedBlock")) Game.call(game, "managedBlock", isOver);
         else while (!isOver.getAsBoolean()) Thread.sleep(END_LOOK_MILLISECONDS);
       }
       // Before whatever comes next: another world, or the end of the game.
@@ -262,40 +259,33 @@ final class LanStay {
   /** On the server's thread, so that whoever comes next is let in as its owner, with their own identity. */
   static void expectOwner(Object server) throws Exception {
     // A server running late may still be saying goodbye, which would take the owner away again.
-    if (GlubLanAgent.call(GlubLanAgent.call(server, "m_6846_"), "m_11255_", GlubLanAgent.call(owner, "getName")) != null) return;
+    if (Game.call(Game.call(server, "getPlayerList"), "getPlayerByName", WorldOwner.nameOf(owner)) != null) return;
     wantsReturn = false;
     hasReturnFailed = false;
     returningSince = System.currentTimeMillis();
-    setOwner(server, owner);
+    ownerless = null;
+    WorldOwner.set(server, owner);
   }
 
   /** On the game's thread: the same steps it takes after starting a world of its own. */
   static void connect(Object minecraft, Object server) throws Exception {
     ClassLoader loader = minecraft.getClass().getClassLoader();
-    GlubLanAgent.call(minecraft, "m_91152_", messageScreen(minecraft, RETURNING));
-    GlubLanAgent.setField(minecraft, "f_91007_", server);
-    GlubLanAgent.setField(minecraft, "f_91010_", true);
+    GameScreens.show(minecraft, GameScreens.message(minecraft, RETURNING));
+    Game.setField(minecraft, "singleplayerServer", server);
+    Game.setField(minecraft, "isLocalServer", true);
     held = null;
-    Object address = GlubLanAgent.call(GlubLanAgent.call(server, "m_129919_"), "m_9708_");
-    Object connection = GlubLanAgent.call(Class.forName("net.minecraft.network.Connection", false, loader), "m_129493_", address);
-    Consumer<Object> ignoreProgress = (status) -> {};
-    GlubLanAgent.call(connection, "m_129505_", construct(loader, "net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl",
-        connection, minecraft, null, null, false, null, ignoreProgress));
-    Object login = Class.forName("net.minecraft.network.ConnectionProtocol", false, loader).getField("LOGIN").get(null);
-    GlubLanAgent.call(connection, "m_129512_", construct(loader, "net.minecraft.network.protocol.handshake.ClientIntentionPacket", address.toString(), 0, login));
-    Object user = GlubLanAgent.call(minecraft, "m_91094_");
-    GlubLanAgent.call(connection, "m_129512_", construct(loader, "net.minecraft.network.protocol.login.ServerboundHelloPacket",
-        GlubLanAgent.call(user, "m_92546_"), Optional.ofNullable(GlubLanAgent.call(user, "m_240411_"))));
-    GlubLanAgent.setField(minecraft, "f_91009_", connection);
-  }
-
-  static Object messageScreen(Object minecraft, String words) throws Exception {
-    ClassLoader loader = minecraft.getClass().getClassLoader();
-    return construct(loader, SCREENS + "GenericDirtMessageScreen", message(loader, words));
-  }
-
-  static Object message(ClassLoader loader, String words) throws Exception {
-    return GlubLanAgent.call(Class.forName("net.minecraft.network.chat.Component", false, loader), "m_237113_", words);
+    Object address = Game.call(Game.call(server, "getConnection"), "startMemoryChannel");
+    Object connection = Game.call(Game.load(loader, "Connection"), "connectToLocalServer", address);
+    Object listener = Game.construct(loader, "ClientHandshakePacketListenerImpl", connection, minecraft);
+    if (Game.hasMethod(connection, "initiateServerboundPlayConnection")) {
+      Game.callWith(connection, "initiateServerboundPlayConnection", address.toString(), listener, address);
+    } else {
+      Game.call(connection, "setListener", listener);
+      Object login = Game.constant(Game.load(loader, "ConnectionProtocol"), "LOGIN");
+      Game.callWith(connection, "send", Game.construct(loader, "ClientIntentionPacket", address.toString(), login));
+    }
+    Game.callWith(connection, "send", Game.construct(loader, "ServerboundHelloPacket", WorldOwner.nameOf(ownerProfile), ownerProfile, WorldOwner.idOf(ownerProfile)));
+    Game.setField(minecraft, "pendingConnection", connection);
   }
 
   static boolean isReturning() {
@@ -317,21 +307,10 @@ final class LanStay {
   /** On the game's thread: a return that did not work leaves the world held, to be tried again. */
   static void giveUpReturn(Object minecraft, Object server) throws Exception {
     held = server;
-    GlubLanAgent.setField(minecraft, "f_91007_", null);
-    GlubLanAgent.setField(minecraft, "f_91010_", false);
+    Game.setField(minecraft, "singleplayerServer", null);
+    Game.setField(minecraft, "isLocalServer", false);
     endReturn();
     // No screen at all is the title: the one shown while going back has no way out.
-    GlubLanAgent.call(minecraft, "m_91152_", (Object) null);
-  }
-
-  static Object construct(ClassLoader loader, String name, Object... args) throws Exception {
-    Class<?> type = Class.forName(name, false, loader);
-    for (Constructor<?> candidate : type.getDeclaredConstructors()) {
-      if (!GlubLanAgent.accepts(candidate.getParameterTypes(), args)) continue;
-      GlubLanAgent.open(type);
-      candidate.setAccessible(true);
-      return candidate.newInstance(args);
-    }
-    throw new NoSuchMethodException(name + Arrays.toString(args));
+    GameScreens.show(minecraft, null);
   }
 }

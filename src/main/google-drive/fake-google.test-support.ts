@@ -193,7 +193,7 @@ export class FakeGoogle {
   }
 
   private describe(user: string, { id, name, createdTime, properties, trashed, owner }: FakeFile) {
-    return { id, name, createdTime, properties, trashed, ownedByMe: owner === user }
+    return { id, name, createdTime, properties, trashed, ownedByMe: owner === user, owners: [{ emailAddress: owner }], capabilities: { canEdit: true } }
   }
 
   /** Knows only the few filters the app writes. */
@@ -205,6 +205,7 @@ export class FakeGoogle {
     const mimeType = /mimeType = '([^']+)'/.exec(query)?.[1]
     const kind = /value='([^']+)'/.exec(query)?.[1]
     const owner = /'([^']+)' in owners/.exec(query)?.[1]
+    const isOwnerExcluded = query.includes(`not '${owner}' in owners`)
     const files = [...this.files.values()].filter(
       (file) =>
         !file.trashed &&
@@ -214,7 +215,7 @@ export class FakeGoogle {
         (!prefix || file.name.startsWith(prefix)) &&
         (!mimeType || file.mimeType === mimeType) &&
         (!kind || file.properties.kind === kind) &&
-        (!owner || file.owner === (owner === 'me' ? user : owner))
+        (!owner || (file.owner === (owner === 'me' ? user : owner)) !== isOwnerExcluded)
     )
     return this.json({ files: files.map((file) => this.describe(user, file)) })
   }

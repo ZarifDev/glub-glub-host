@@ -13,9 +13,13 @@ import { PATCH_BRANCH } from './patch-branch'
 
 const REGION_BYTES = 512 * SECTOR_BYTES
 const REGION = 'region/r.0.0.mca'
+// The real git runs many times in each test, and the machine that publishes the app may be slow.
+const GIT_TEST_TIMEOUT_MS = 60_000
 const signal = new AbortController().signal
 let root: string
 let server: LocalGit
+
+vi.setConfig({ testTimeout: GIT_TEST_TIMEOUT_MS, hookTimeout: GIT_TEST_TIMEOUT_MS })
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'envio-git-'))
@@ -80,6 +84,27 @@ async function newWorld(name: string): Promise<Pc> {
 }
 
 const sentBytes = (): number => server.calls.reduce((sum, call) => sum + call.sentBytes, 0)
+
+it('sends equal files, folders and changes in one request', async () => {
+  const ana = new Pc('ana')
+  await ana.write('level.dat', 'nivel')
+  const region = randomBytes(REGION_BYTES)
+  const copies = ['r.0.0.mca', 'r.0.1.mca']
+  for (const name of copies) {
+    await ana.write(`region/${name}`, region)
+    await ana.write(`nether/region/${name}`, region)
+    await ana.write(`poi/${name}`, '')
+  }
+  await ana.send()
+  randomBytes(SECTOR_BYTES).copy(region, SECTOR_BYTES)
+  for (const name of copies) await ana.write(`region/${name}`, region)
+  await ana.send()
+  expect(server.calls.filter(({ method }) => method !== 'GET').map(({ host }) => host)).toEqual(['github.com', 'github.com'])
+  const bruno = new Pc('bruno')
+  await bruno.receive()
+  for (const name of copies) expect((await bruno.read(`region/${name}`)).equals(region)).toBe(true)
+  expect(await bruno.read('poi/r.0.1.mca')).toHaveLength(0)
+})
 
 it('sends a world in one request, whole and valid for git', async () => {
   const ana = await newWorld('ana')

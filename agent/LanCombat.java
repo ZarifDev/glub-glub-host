@@ -6,32 +6,25 @@ import java.util.concurrent.TimeUnit;
 final class LanCombat {
   private static final int COMBAT_TICKS = 200;
   private static final long CAST_RECOVERY = TimeUnit.SECONDS.toNanos(3);
-  private final Field age, swinging;
+  private final Field age;
+  private final GamePart swinging;
   private final Method attacked, injured, usingItem;
   private long lastCast;
   private boolean hasCast;
 
   LanCombat(ClassLoader loader) throws Exception {
-    Class<?> entity = Class.forName("net.minecraft.world.entity.Entity", false, loader);
-    Class<?> living = Class.forName("net.minecraft.world.entity.LivingEntity", false, loader);
-    GlubLanAgent.open(entity);
-    age = entity.getDeclaredField("f_19797_");
-    age.setAccessible(true);
-    GlubLanAgent.open(living);
-    swinging = living.getDeclaredField("f_20911_");
-    swinging.setAccessible(true);
-    attacked = living.getDeclaredMethod("m_21215_");
-    injured = living.getDeclaredMethod("m_21213_");
-    usingItem = living.getDeclaredMethod("m_6117_");
-    attacked.setAccessible(true);
-    injured.setAccessible(true);
-    usingItem.setAccessible(true);
+    Class<?> living = Game.load(loader, "LivingEntity");
+    age = Game.find(living, "tickCount");
+    swinging = new GamePart(living, "isSwinging");
+    attacked = Game.method(living, "getLastHurtMobTimestamp");
+    injured = Game.method(living, "getLastHurtByMobTimestamp");
+    usingItem = Game.method(living, "isUsingItem");
   }
 
   boolean active(Iterable<?> players) throws Exception {
     boolean fighting = false;
     for (Object player : players) {
-      if (swinging.getBoolean(player) || (Boolean) usingItem.invoke(player)) {
+      if ((Boolean) swinging.of(player) || (Boolean) usingItem.invoke(player)) {
         hasCast = true;
         lastCast = System.nanoTime();
         return true;

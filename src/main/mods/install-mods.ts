@@ -1,4 +1,5 @@
 import { lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { uptime } from 'node:os'
 import { join } from 'node:path'
 import type { ModDownload, ModFile, ModPack, StoredRepo } from '../../shared/contract'
 import { isDriveCredentials, type StorageCredentials } from '../group-storage/open-group-storage'
@@ -6,18 +7,19 @@ import { downloadVerified, hashFile, type ProgressListener } from '../setup/down
 import { isSafeVersion } from '../setup/version-manifest'
 import { linkOrCopy } from '../storage/link-or-copy'
 import { runConcurrently } from '../storage/run-concurrently'
-import { copyFileAtomic, startsZeroed, pathExists, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
+import { copyFileAtomic, startsZeroed, writeJsonAtomic, readOwnJson } from '../storage/stored-file'
 import { copyChangedFiles } from '../storage/copy-changed'
+import { makeWorkFolder } from '../storage/work-folder'
+import { fetchExtras, type ExtrasSources } from './fetch-extras'
 import type { FindLocalMod } from './local-mod-finder'
-import { listArchiveFiles } from './pack-archive'
+import { extrasDownloads } from './pack-extras'
 import { placeExtras, removeExtra, type ShippedExtras } from './place-extras'
-import { EXTRA_FOLDERS, isPackFolderFile, MODS_CHANGED_FILE, MODS_FOLDER } from './pack-folders'
+import { findPackFolders, INSTALLED_RECORD, isForServer, isPackFolderFile, MODS_CHANGED_FILE, MODS_FOLDER } from './pack-folders'
 import { readRejectedMods } from './server-crash'
 import { jarEntryReader } from './server-mods'
 import { pickServerModsCached } from './server-mods-cache'
 
-const RECORD_FILE = 'glub-glub-mods.json'
-const EXTRAS_ARCHIVE = 'glub-glub-extras.zip'
+const MS_PER_SECOND = 1_000
 const JAR_NAME_PATTERN = /^[^\\/:*?"<>|.][^\\/:*?"<>|]*\.jar$/i
 const SHA1_PATTERN = /^[\da-f]{40}$/i
 const INVALID_PACK_MESSAGE = 'Lista de mods inválida'
@@ -26,6 +28,10 @@ interface InstalledMods {
   jars: Record<string, string>
   modified?: Record<string, number>
   extras?: string
+  /** Which state of the settings, where the pack tells it. */
+  extrasIndex?: string
+  /** When they were last placed, until a restart shows they reached the disk. */
+  extrasPlacedAt?: number
   /** Files the extras archive put in the game folder, so ones the pack drops later can be removed. */
   extraFiles?: string[]
   /** What the pack last brought, to tell its news from what the player changed. */
@@ -38,8 +44,9 @@ export interface ModAccess {
 }
 
 /** The list is written by whoever can push to the group, so nothing in it picks a path or an unsafe address. */
-export function assertSafePack({ files, extras, loaderVersion }: ModPack): void {
-  const downloads: ModDownload[] = extras ? [...files, extras] : files
+export function assertSafePack(pack: ModPack): void {
+  const { files, loaderVersion } = pack
+  const downloads: ModDownload[] = [...files, ...extrasDownloads(pack)]
   const isSafe =
     isSafeVersion(loaderVersion) &&
     files.every((file) => JAR_NAME_PATTERN.test(file.name)) &&
@@ -79,11 +86,12 @@ export async function installMods(
   access: ModAccess,
   onProgress: ProgressListener,
   signal: AbortSignal,
-  findLocal: FindLocalMod
+  findLocal: FindLocalMod,
+  extrasSources: ExtrasSources
 ): Promise<boolean> {
   assertSafePack(pack)
   const modsDir = join(gameDir, MODS_FOLDER)
-  const recordPath = join(gameDir, RECORD_FILE)
+  const recordPath = join(gameDir, INSTALLED_RECORD)
   const record = (await readOwnJson<InstalledMods>(recordPath)) ?? { jars: {} }
   await mkdir(modsDir, { recursive: true })
   const modified = (record.modified ??= {})
@@ -112,9 +120,11 @@ export async function installMods(
       modified[file.name] = info.mtimeMs
     }
   }
-  const extras = pack.extras && pack.extras.sha1 !== record.extras ? pack.extras : undefined
+  // Placed before the PC last started: a power cut may have left files with nothing in them.
+  const areExtrasUnsure = record.extrasPlacedAt !== undefined && record.extrasPlacedAt < Date.now() - uptime() * MS_PER_SECOND
+  const hasNewExtras = pack.extras !== undefined && (areExtrasUnsure || pack.extras.sha1 !== record.extras || pack.extrasIndex?.sha1 !== record.extrasIndex)
   if (dropped.length + missing.length > 0) await writeFile(join(gameDir, MODS_CHANGED_FILE), '')
-  const totalBytes = missing.reduce((sum, file) => sum + file.size, extras?.size ?? 0)
+  let totalBytes = missing.reduce((sum, file) => sum + file.size, 0)
   let doneBytes = 0
   const download = async (source: ModDownload, destination: string, abort: AbortSignal): Promise<void> => {
     const expected = { algorithm: 'sha1' as const, digest: source.sha1 }
@@ -137,18 +147,30 @@ export async function installMods(
       },
       signal
     )
-    if (extras) {
-      const archive = join(gameDir, EXTRAS_ARCHIVE)
-      await download(extras, archive, signal)
-      doneBytes += extras.size
-      onProgress({ doneBytes, totalBytes })
-      const extraFiles = await listArchiveFiles(archive)
-      await removeDroppedExtras(gameDir, record.extraFiles ?? [], extraFiles)
-      const shipped = record.shippedExtras ?? (record.extras ? undefined : {})
-      record.shippedExtras = await placeExtras(archive, gameDir, shipped, signal)
-      await rm(archive, { force: true })
-      record.extras = extras.sha1
-      record.extraFiles = extraFiles
+    if (hasNewExtras) {
+      const workDir = await makeWorkFolder('extras')
+      const onDownload = (size: number) => {
+        totalBytes += size
+        onProgress({ doneBytes, totalBytes })
+        return () => {
+          doneBytes += size
+          onProgress({ doneBytes, totalBytes })
+        }
+      }
+      try {
+        const extras = (await fetchExtras({ pack, access, sources: extrasSources, workDir, onDownload, signal }))!
+        const extraFiles = Object.keys(extras.files)
+        await removeDroppedExtras(gameDir, record.extraFiles ?? [], extraFiles)
+        const hasPlaced = await placeExtras(extras, gameDir, record.shippedExtras ?? (record.extras ? undefined : {}), signal)
+        record.shippedExtras = extras.files
+        record.extras = pack.extras!.sha1
+        record.extrasIndex = extras.isComplete ? pack.extrasIndex?.sha1 : undefined
+        record.extraFiles = extraFiles
+        if (hasPlaced) record.extrasPlacedAt = Date.now()
+        else if (areExtrasUnsure) delete record.extrasPlacedAt
+      } finally {
+        await rm(workDir, { recursive: true, force: true })
+      }
     }
   } finally {
     await writeJsonAtomic(recordPath, record)
@@ -171,8 +193,8 @@ export async function copyModsToServer(pack: ModPack, gameDir: string, serverDir
     signal.throwIfAborted()
     await linkOrCopy(join(playerMods, name), join(serverMods, name))
   }
-  for (const folder of EXTRA_FOLDERS) {
+  for (const folder of (await findPackFolders(gameDir)).filter(isForServer)) {
     const source = join(gameDir, folder)
-    if (await pathExists(source)) await copyChangedFiles(source, join(serverDir, folder), signal)
+    await copyChangedFiles(source, join(serverDir, folder), signal)
   }
 }

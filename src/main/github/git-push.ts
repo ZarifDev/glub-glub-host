@@ -16,17 +16,34 @@ export interface BranchUpdate {
   to: string | undefined
 }
 
-async function* encodePush(updates: BranchUpdate[], objects: AsyncIterable<PackObject>, count: number): AsyncGenerator<Buffer> {
+/** An object told by its sha before it is read. */
+export interface PackEntry {
+  sha: string
+  read: () => PackObject | Promise<PackObject>
+  onSent?: () => void
+}
+
+// GitHub refuses a pack with the same object twice, and a world has many equal files and folders.
+async function* readOnce(entries: PackEntry[]): AsyncGenerator<PackObject> {
+  const sent = new Set<string>()
+  for (const { sha, read, onSent } of entries) {
+    if (!sent.has(sha)) yield await read()
+    sent.add(sha)
+    onSent?.()
+  }
+}
+
+async function* encodePush(updates: BranchUpdate[], entries: PackEntry[]): AsyncGenerator<Buffer> {
   yield Buffer.concat([
     ...updates.map(({ branch, from, to }, index) => encodeLine(`${from ?? NO_COMMIT} ${to ?? NO_COMMIT} refs/heads/${branch}${index === 0 ? `\0 ${CAPABILITIES}` : ''}`)),
     FLUSH
   ])
-  yield* writePack(objects, count)
+  yield* writePack(readOnce(entries), new Set(entries.map(({ sha }) => sha)).size)
 }
 
 /** Git's own way in: the files and the branches they belong to in one request, with nothing visible until the end. */
-export async function pushPack(client: GitHubClient, updates: BranchUpdate[], objects: AsyncIterable<PackObject>, count: number, signal: AbortSignal): Promise<void> {
-  const answer = decodeLines(await client.requestGit('git-receive-pack', encodePush(updates, objects, count), signal))
+export async function pushPack(client: GitHubClient, updates: BranchUpdate[], entries: PackEntry[], signal: AbortSignal): Promise<void> {
+  const answer = decodeLines(await client.requestGit('git-receive-pack', encodePush(updates, entries), signal))
   const refusal = answer.find((line) => !ACCEPTED_LINE.test(line))
   if (answer.length !== updates.length + 1 || refusal !== undefined) throw new Error(refusedMessage(refusal ?? answer.join(', ')))
 }

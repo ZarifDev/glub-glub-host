@@ -21,7 +21,7 @@ interface ProfileSectionProps {
 }
 
 export function ProfileSection({ profile, login }: ProfileSectionProps) {
-  const { isBusy, errorMessage, run } = useAsyncAction()
+  const { errorMessage, run } = useAsyncAction()
   const sources: PhotoSource[] = ['skin', ...(profile.account ? (['github'] as const) : []), ...(profile.photo ? (['custom'] as const) : [])]
   return (
     <>
@@ -31,7 +31,6 @@ export function ProfileSection({ profile, login }: ProfileSectionProps) {
           type="button"
           aria-label="Mudar foto"
           title="Mudar foto"
-          disabled={isBusy}
           onMouseDown={skipMouseFocus}
           onClick={() => void run(() => hostApi.choosePhoto())}
         >
@@ -50,9 +49,9 @@ export function ProfileSection({ profile, login }: ProfileSectionProps) {
           options={sources.map((source) => ({ value: source, label: SOURCE_LABELS[source] }))}
           onChange={(source) => void run(() => hostApi.setPhotoSource(source as PhotoSource))}
         />
-        <ActionRow label="Skin no jogo" hint="Skin que os outros veem no jogo, com o mod OfflineSkins" trailingIcon={faShirt} detail={profile.skin ? 'Trocar' : 'Escolher'} isDisabled={isBusy} onClick={() => void run(() => hostApi.chooseSkin())} />
+        <ActionRow label="Skin no jogo" hint="Skin que os outros veem no jogo, com o mod OfflineSkins" trailingIcon={faShirt} detail={profile.skin ? 'Trocar' : 'Escolher'} onClick={() => void run(() => hostApi.chooseSkin())} />
       </ListGroup>
-      {profile.skin && <Button label="Remover skin" hint="Tira a skin que você escolheu" variant="danger-secondary" icon={faTrash} isDisabled={isBusy} onClick={() => void run(() => hostApi.removeSkin())} />}
+      {profile.skin && <Button label="Remover skin" hint="Tira a skin que você escolheu" variant="danger-secondary" icon={faTrash} onClick={() => void run(() => hostApi.removeSkin())} />}
       <ErrorMessage message={errorMessage} />
     </>
   )

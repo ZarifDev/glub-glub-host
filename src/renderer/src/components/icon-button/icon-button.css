@@ -9,7 +9,7 @@
   font-size: var(--size-icon-md);
 }
 
-.icon-button:hover:not(:disabled) {
+.icon-button:not([data-variant]):hover:not(:disabled) {
   color: var(--accent);
 }
 

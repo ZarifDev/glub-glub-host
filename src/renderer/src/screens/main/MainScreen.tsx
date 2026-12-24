@@ -1,4 +1,4 @@
-import { useEffect, ViewTransition } from 'react'
+import { useEffect } from 'react'
 import type { CheckItem, StorageAccount, Group, JoinRequest, LocalProfile, RecoveryAction, StorageKind, UpdateState } from '../../../../shared/contract'
 import { isActivePhase, isHostStatusPending } from '../../../../shared/session-phases'
 import { canManage, isOwnedBy } from '../../../../shared/world-repo'
@@ -12,9 +12,11 @@ import { ListGroup } from '../../components/list-group/ListGroup'
 import { NetworkFields } from '../../components/network-fields/NetworkFields'
 import { ServerActions } from '../../components/server-actions/ServerActions'
 import { describeCheckProblem, ProblemList } from '../../components/problem-list/ProblemList'
+import { ReceivedInvites } from '../../components/received-invites/ReceivedInvites'
 import { performRecovery } from '../../components/recovery-row/recovery-actions'
 import { Screen } from '../../components/screen/Screen'
-import { ScreenArea } from '../../components/screen-frame/ScreenFrame'
+import { ServerRemovalActions } from '../../components/server-removal/ServerRemovalActions'
+import type { ServerRemoval } from '../../components/server-removal/use-server-removal'
 import { SelectRow } from '../../components/select-row/SelectRow'
 import { ServerNotices } from '../../components/server-status/ServerNotices'
 import { ServerStatus } from '../../components/server-status/ServerStatus'
@@ -27,27 +29,26 @@ import { useAsyncAction } from '../../hooks/use-async-action'
 import { backupsKey } from '../../hooks/cache-keys'
 import { prefetch } from '../../hooks/loaded-cache'
 import { useGroupInfo } from '../../hooks/use-group-info'
+import { ownAccounts } from '../../hooks/use-known-players'
 import { useSessionStatus } from '../../hooks/use-session-status'
 import { useSubscription } from '../../hooks/use-subscription'
 import { useSyncStatus } from '../../hooks/use-sync-status'
 import { MembersScreen } from '../members/MembersScreen'
 import { ModsScreen } from '../mods/ModsScreen'
 import { AutoSwitchRow } from '../server/AutoSwitchRow'
-import { LeaveServerAction } from '../server/LeaveServerAction'
 import { ServerOptionsFields } from '../server/ServerOptionsFields'
 import { SettingsScreen } from '../settings/SettingsScreen'
 import { WorldScreen } from '../world/WorldScreen'
+import { GroupTabs, type MainView } from './GroupTabs'
 import { GlowTuningPanel } from './GlowTuningPanel'
 import { GlowStateSelection } from './GlowStateSelection'
 import { canPreviewSession, PREVIEW_STATES } from './preview-states'
 import { useGlowProfiles } from './use-glow-profiles'
 import { useServerControls } from './use-server-controls'
 import { useServerPreview } from './use-server-preview'
-import './main-screen.css'
 
 if (import.meta.env.DEV) void import('./server-preview.css')
 
-export type MainView = 'home' | 'mods' | 'world' | 'members' | 'settings'
 const usePreview = import.meta.env.DEV ? useServerPreview : () => undefined
 
 interface MainScreenProps {
@@ -57,6 +58,10 @@ interface MainScreenProps {
   update: UpdateState
   minecraftVersions?: string[]
   view: MainView
+  /** Just created: it takes the place of the screen it was created in. */
+  isContinuing?: boolean
+  /** Who the creation could not invite. */
+  uninvitedLogins?: string[]
   isDevMode?: boolean
   onViewChange: (view: MainView) => void
   /** Whose page is open in the members view. */
@@ -67,33 +72,14 @@ interface MainScreenProps {
   onRefreshChecks: () => void
   onProfileChanged: () => void
   onRequestLogin: (kind: StorageKind) => void
+  removal: ServerRemoval
 }
-
-const GROUP_TABS = [
-  { view: 'home', label: 'Servidor' },
-  { view: 'world', label: 'Mundo' },
-  { view: 'mods', label: 'Mods' },
-  { view: 'members', label: 'Membros' }
-] as const
 
 export function MainScreen(props: MainScreenProps) {
   return (
-    <div className="main-screen" data-home={props.view === 'home' || undefined}>
-      <ViewTransition update="none">
-        <nav className="group-navigation" aria-label="Seções do servidor">
-          {GROUP_TABS.map(({ view, label }) => (
-            <button key={view} type="button" aria-current={view === props.view ? 'page' : undefined} onClick={() => props.onViewChange(view)}>
-              {label}
-            </button>
-          ))}
-        </nav>
-      </ViewTransition>
-      <div className="main-screen-content">
-        <ScreenArea value="group-screen">
-          <MainContent key={`${props.group.owner}/${props.group.name}`} {...props} />
-        </ScreenArea>
-      </div>
-    </div>
+    <GroupTabs view={props.view} onViewChange={props.onViewChange} isContinuing={props.isContinuing}>
+      <MainContent key={`${props.group.owner}/${props.group.name}`} {...props} />
+    </GroupTabs>
   )
 }
 
@@ -113,10 +99,11 @@ function MainContent(props: MainScreenProps) {
   const isHostPending = isHostStatusPending(status)
   const moveProgress = useSubscription(hostApi.onGroupMoveProgress, undefined)
   const isMoving = moveProgress !== undefined
+  const modsProgress = useSubscription(hostApi.onModsProgress, undefined)
   const isGroupBusy = isMoving || isSessionActive || status.phase === 'remote-host' ||
     (isHostPending && status.lastKnownAvailability !== 'closed')
   const {
-    isBusy, isRemovalBlocked, actionError, play, stop, cancelTransfer, isStopBusy, isCancelBusy,
+    isBusy, isRemovalBlocked, actionError, play, stop, cancelTransfer, isStopBusy, isCancelBusy, isRenaming,
     joinNetwork, rename, closingHost, setClosingHost, closeRemoteServer
   } = useServerControls({ group, status, isGroupBusy, onProfileChanged })
   const canPreview = import.meta.env.DEV && Boolean(props.isDevMode) && view === 'home' && !isBusy && canPreviewSession(status, sync)
@@ -167,7 +154,7 @@ function MainContent(props: MainScreenProps) {
       return <WorldScreen group={group} groupInfo={groupInfo} settings={profile.settings} canEdit={isManager} isSessionActive={isRemovalBlocked} storageSection={storageSection} />
     }
     case 'members':
-      return <MembersScreen group={group} openLogin={props.memberLogin} onOpenMember={props.onOpenMember} selfLogin={account.login} isOwner={isOwner} isSessionActive={isRemovalBlocked} />
+      return <MembersScreen group={group} openLogin={props.memberLogin} onOpenMember={props.onOpenMember} selfLogin={account.login} isOwner={isOwner} isSessionActive={isRemovalBlocked} servers={profile.groups} self={ownAccounts([profile.account?.login, profile.driveAccount?.login], profile.playerName)} />
     case 'settings':
       return <SettingsScreen diagnosis={diagnosis} update={update} account={account} profile={profile} isSessionActive={isSessionActive} onRequestLogin={props.onRequestLogin} />
     case 'home':
@@ -196,18 +183,19 @@ function MainContent(props: MainScreenProps) {
       <ServerStatus
         status={snapshot?.status ?? status}
         sync={snapshot?.sync ?? sync}
+        modsProgress={demo ? undefined : modsProgress}
         actionError={demo ? undefined : heroMessage}
         recovery={heroRecovery}
         isRecoveryOnMainButton={isRecoveryOnMainButton}
         glowProfiles={glowProfiles}
         glowStateProfiles={stateProfiles}
         glowSelection={enabledStates}
-        title={<GroupTitle name={group.name} isEditable={!demo && isOwner && !isRemovalBlocked} isBusy={isBusy || isHostPending} onRename={rename} />}
+        title={<GroupTitle name={group.name} isEditable={!demo && isOwner && !isRemovalBlocked} isBusy={isBusy || isRenaming || isHostPending} onRename={rename} />}
       />
       <ServerActions
         status={snapshot?.status ?? status}
         sync={snapshot?.sync ?? sync}
-        isPlayBlocked={!demo && isMoving}
+        isPlayBlocked={!demo && (isMoving || isRenaming || modsProgress !== undefined)}
         requiredRecovery={requiredRecovery}
         isPlayBusy={!demo && isBusy}
         isStopBusy={!demo && isStopBusy}
@@ -243,10 +231,12 @@ function MainContent(props: MainScreenProps) {
             <AutoSwitchRow groupInfo={groupInfo} canEdit={isManager} isSessionActive={isRemovalBlocked} />
           </ListGroup>
         </ServerOptionsFields>
-        <LeaveServerAction group={group} isOwner={isOwner} isDisabled={isRemovalBlocked} onLeft={onProfileChanged} />
+        <ServerRemovalActions server={group} isOwner={isOwner} isDisabled={isRemovalBlocked} removal={props.removal} />
       </fieldset>
       {!demo && <ServerNotices status={status} sync={sync} onCopyAddress={() => void joinNetwork()} />}
       {!demo && recovery && <ErrorMessage message={actionError} />}
+      {!demo && props.uninvitedLogins && props.uninvitedLogins.length > 0 && <ErrorMessage message={`Convite não enviado: ${props.uninvitedLogins.join(', ')}`} />}
+      {!demo && <ReceivedInvites isDisabled={isRemovalBlocked} />}
       {!demo && isOwner && joinRequests.map((request) => <JoinRequestCard key={request.login} request={request} />)}
       {!demo && <ProblemList checks={remainingChecks} onRetry={onRefreshChecks} />}
       {!demo && isOwner && <InviteButton />}

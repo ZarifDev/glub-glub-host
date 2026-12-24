@@ -20,7 +20,8 @@ Cada servidor aparece na barra lateral, onde também ficam os botões **Criar** 
 **Se você vai criar:**
 
 1. Clique em **Criar** (na primeira vez, **Criar servidor**).
-2. Copie o código de convite e mande aos amigos.
+2. Digite o nome, escolha as opções e os mods e clique em **Salvar**. Em **Membros**, dá para convidar quem já joga em outro servidor seu ou qualquer pessoa pela conta.
+3. Para os outros, copie o código de convite no botão do canto e mande.
 
 **Se você foi convidado**, clique em **Entrar** e escolha um caminho:
 
@@ -42,7 +43,7 @@ O mundo, os backups e os mods podem ficar no Google Drive em vez do GitHub.
 **Ninguém hospedando? Abra você:**
 
 - **Ligar Servidor:** roda um servidor à parte do seu jogo. Leva mais para abrir e usa mais memória.
-- **Abrir LAN:** o servidor roda dentro do seu próprio jogo, sem um segundo programa. Depois de clicar, abra o Minecraft, vá em **Multijogador** e entre em **Nome do servidor (Glub Glub)**. O mundo também abre por **Um jogador**. Só para servidores em Forge 1.20.1.
+- **Abrir LAN:** o servidor roda dentro do seu próprio jogo, sem um segundo programa. Depois de clicar, abra o Minecraft, vá em **Multijogador** e entre em **Nome do servidor (Glub Glub)**. O mundo também abre por **Um jogador**. Funciona com ou sem mods, em Forge, NeoForge, Fabric ou Quilt.
 
 Nos dois, você pode sair e os outros continuam. Na LAN, fechar o Minecraft, pelo X, Alt+F4 ou menu, só esconde a janela: para voltar, clique em jogar no launcher ou use **Voltar ao jogo** no app, e **Parar** para encerrar de vez. Enquanto escondido, o jogo segue ocupando memória. Não encerre o Minecraft pelo Gerenciador de Tarefas nem pelo launcher: isso derruba o servidor.
 
@@ -64,6 +65,8 @@ Sem escolha sua, o servidor dedicado abre com o padrão do Minecraft: **10 chunk
 - **Vagas e regras:** valem para a LAN e o dedicado; as marcadas com "(Servidor dedicado)", só para ele. Na LAN, regra que ninguém escolheu fica como o jogo já faz.
 - **Membros:** o dono escolhe quem pode usar comandos no jogo, também com o servidor aberto.
 - **Na LAN:** valem a visão, a simulação e a dificuldade do jogo de quem hospeda.
+
+- **Excluir:** no fim da aba Servidor ou com o botão direito na lista. **Excluir da lista** tira só do seu app. **Excluir por completo**, só para o dono, apaga o repositório ou a pasta do Drive e a rede do Radmin, e manda os arquivos do servidor neste PC para a lixeira. Quem entrou no GitHub numa versão antiga do app precisa entrar de novo uma vez.
 
 As outras mudanças são feitas com o servidor fechado e valem na próxima abertura.
 

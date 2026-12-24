@@ -93,7 +93,6 @@ export function ModsRows({ groupInfo, canEdit, isDisabled }: ModsRowsProps) {
                 tone="accent"
                 confirmLabel="Remover"
                 warning="O mod sai da fila."
-                isDisabled={false}
                 onRemove={() => group.removePending(mod.path)}
               />
             ))}

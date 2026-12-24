@@ -43,6 +43,7 @@ describe('parseManifest', () => {
   })
 
   it('refuses a loader the app cannot run', () => {
-    expect(() => parseManifest(manifest('neoforge-21.1.0'))).toThrow()
+    expect(() => parseManifest(manifest('liteloader-1.0'))).toThrow()
+    expect(parseManifest(manifest('neoforge-21.1.0'))).toMatchObject({ loader: 'neoforge', loaderVersion: '21.1.0' })
   })
 })

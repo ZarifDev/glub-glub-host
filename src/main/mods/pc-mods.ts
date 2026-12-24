@@ -2,13 +2,13 @@ import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { ModFile, ModLoader, ModPack, PcMod } from '../../shared/contract'
+import { MOD_LOADERS } from '../../shared/mod-loaders'
 import { hashFile } from '../setup/download-file'
 import { isMissingFileError } from '../storage/stored-file'
 import { listLauncherModFolders } from './local-mod-finder'
 import { readModOffer } from './mod-jar'
 import { isInVersionRange } from './version-range'
 
-const ANY_LOADER: ModLoader[] = ['forge', 'fabric']
 // A jar is opened once while the app runs; asking ahead of the screen is what makes the list ready when it opens.
 const readings = new Map<string, Promise<PcMod | undefined>>()
 
@@ -74,7 +74,7 @@ export async function listPcMods(pack: ModPack | undefined, minecraftVersion: st
     }
   }
   const found = new Map<string, PcMod>()
-  const loaders = pack ? [pack.loader] : ANY_LOADER
+  const loaders = pack ? [pack.loader] : MOD_LOADERS
   // One at a time on purpose: this runs ahead of the screen and must not weigh on the PC.
   for (const path of paths.values()) {
     if (await isPackFile(path, packFiles)) continue

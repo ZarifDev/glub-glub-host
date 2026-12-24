@@ -1,15 +1,16 @@
 import type { GroupServiceDeps } from './group-service'
 import { GROUP_CHANGED_MESSAGE, SavedGroups } from './saved-groups'
 import type { Group, ModFile, ModPack, ModsSource, ModsUpdate, PcMod, TransferProgress, WorldRepo, PendingMod } from '../../shared/contract'
+import { isModJar, isPackArchive } from '../../shared/pack-file'
 import { describeError } from '../../shared/describe-error'
 import { isHostActive } from '../session/host-lease'
-import { dropPendingMod, markPendingFailure, queueMods, readPendingMods } from '../mods/pending-mods'
+import { dropPendingMod, markPendingFailure, pendingModOf, queueMods, readPendingMods } from '../mods/pending-mods'
 import { canManage, isSameRepo } from '../../shared/world-repo'
 import { addedFiles, addJarsToPack, applyAddedUpdates, composePack, emptyPack, findAddedUpdates, removeFromPack, separateFromPack, type ModGroup } from '../mods/added-mods'
 import { findLatestRelease } from '../mods/curseforge-pack'
 import { isComparableSignature, readModsSignature } from '../mods/mods-signature'
 import { listPcMods } from '../mods/pc-mods'
-import { publishCurseForgePack, publishPackArchive } from '../mods/publish-curseforge'
+import { publishCurseForgePack, publishPackArchive } from '../mods/publish-archive'
 import { findNewerRelease } from '../mods/detect-modpack'
 import { findGameFolder } from '../mods/game-folder'
 import { readPlacedMods } from '../mods/launcher-copies'
@@ -22,6 +23,7 @@ import { SerialQueue } from '../storage/serial-queue'
 import { requireGroupSettings, type SettingsChange } from './group-settings'
 
 const MODS_BUSY_MESSAGE = 'Já há um envio de mods'
+const PREPARING_MODS: TransferProgress = { doneBytes: 0, totalBytes: 0 }
 const NO_PACK_MESSAGE = 'O servidor não tem mods'
 
 interface PackRequest {
@@ -57,6 +59,10 @@ export class ModPublishing {
   private manualUpload?: ModUpload
   // Every write of the mod list reads it first, so two at once would undo one another.
   private readonly modsQueue = new SerialQueue()
+
+  private readonly pendingQueue = new SerialQueue()
+  /** The one of the list on its way up. */
+  private waitingSend?: { path: string; abort: AbortController }
 
   get isPublishing(): boolean {
     return this.isChangingMods || !!this.manualUpload
@@ -96,20 +102,23 @@ export class ModPublishing {
       const placed = await readPlacedMods(gameDir)
       const ofGroup = current?.files.filter((file) => placed.has(file.name)) ?? []
       const skippedMods = new Set(ofGroup.map((file) => file.name))
-      const mods = await publishMods({ repo: group, credentials, folder, skippedMods, loader, minecraftVersion, onProgress, signal })
+      const mods = await publishMods({ repo: group, credentials, folder, skippedMods, current, loader, minecraftVersion, jarHashesPath: this.deps.jarHashesPath, extrasCache: this.deps.extrasCache, onProgress, signal })
       return { mods, source: { kind: 'folder', folder, loader, signature }, added: ofGroup.filter((file) => !file.isAdded).map(asAdded) }
     }, upload)
   }
 
   private followPack(expected: WorldRepo, slug: string): Promise<void> {
-    return this.publishPack(async ({ group, credentials, minecraftVersion, signal }) => {
+    return this.publishPack(async ({ group, credentials, minecraftVersion, current, onProgress, signal }) => {
       if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
       const { pack, release } = await publishCurseForgePack({
         repo: group,
         credentials,
         slug,
         minecraftVersion,
+        current,
         digestCachePath: this.deps.modDigestCachePath,
+        extrasCache: this.deps.extrasCache,
+        onProgress,
         signal
       })
       return { mods: pack, source: { kind: 'curseforge', slug, fileId: release.fileId } }
@@ -118,6 +127,8 @@ export class ModPublishing {
 
   private publishPack(build: (request: PackRequest) => Promise<{ mods: ModPack; source?: ModsSource; added?: ModFile[] }>, upload?: ModUpload): Promise<void> {
     return this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods: current, onProgress, signal }) => {
+      // Reading the files comes first and takes long by itself.
+      onProgress(PREPARING_MODS)
       const { mods, source, added: separated = [] } = await build({ group, credentials, minecraftVersion, current, onProgress, signal })
       signal.throwIfAborted()
       const added = [...(current ? addedFiles(current) : []), ...separated]
@@ -135,7 +146,7 @@ export class ModPublishing {
     this.settings.assertNoActiveSession()
     if (this.isChangingMods || this.manualUpload !== upload) throw new Error(MODS_BUSY_MESSAGE)
     upload?.prepare()
-    const signal = upload?.signal ?? new AbortController().signal
+    const signal = upload?.signal ?? this.waitingSend?.abort.signal ?? new AbortController().signal
     this.isChangingMods = true
     const onProgress = (progress: TransferProgress) => this.deps.publishModsProgress(progress)
     try {
@@ -160,7 +171,7 @@ export class ModPublishing {
     const { group, credentials } = await this.saved.requireManagedGroup()
     if (await this.isServerOpen(group, credentials, upload.signal)) {
       upload.commit()
-      return queueMods(this.deps.pendingModsPathOf(group), paths)
+      return queueMods(this.deps.pendingModsPathOf(group), paths.map(pendingModOf))
     }
     await this.sendMods(group, paths, upload)
   }
@@ -173,24 +184,36 @@ export class ModPublishing {
   async removePendingMod(path: string): Promise<void> {
     const { group } = await this.saved.requireActiveGroup()
     await dropPendingMod(this.deps.pendingModsPathOf(group), path)
+    // A whole modpack may be minutes from the end.
+    if (this.waitingSend?.path === path) this.waitingSend.abort.abort()
   }
 
   /** Sends what waited for the server to close, one file at a time. True when something went up. */
   async sendPendingMods(): Promise<boolean> {
+    // Looked at every few seconds, while a pass may take minutes: a second one would send the same files again.
+    return this.pendingQueue.isBusy ? false : this.pendingQueue.run(() => this.sendWaiting())
+  }
+
+  private async sendWaiting(): Promise<boolean> {
     const { group, credentials, profile } = await this.saved.requireSignedIn()
     if (!group || !canManage(group, profile.account.login) || this.isPublishing) return false
     const list = this.deps.pendingModsPathOf(group)
     let hasSent = false
     for (const { path } of await readPendingMods(list)) {
       if (await this.isServerOpen(group, credentials)) break
+      const abort = new AbortController()
+      this.waitingSend = { path, abort }
       try {
         await this.sendMods(group, [path])
         await dropPendingMod(list, path)
         hasSent = true
       } catch (error) {
+        if (abort.signal.aborted) continue
         // A server that opened meanwhile is not the file's fault.
         if (await this.isServerOpen(group, credentials)) break
         await markPendingFailure(list, path, describeError(error))
+      } finally {
+        this.waitingSend = undefined
       }
     }
     return hasSent
@@ -200,10 +223,17 @@ export class ModPublishing {
     return this.deps.isSessionActive() || isHostActive(openGroupStorage(group, credentials), signal)
   }
 
-  /** A zip is a whole pack and goes first, so the jars picked with it land on top. */
+  /** What a new group starts with goes up from the list, where whatever fails is shown and tried again. */
+  async queueFirstMods(repo: WorldRepo, mods: PendingMod[]): Promise<void> {
+    if (mods.length > 0) await queueMods(this.deps.pendingModsPathOf(repo), mods)
+  }
+
+  /** A pack goes first, be it a folder or a zip, so the jars picked with it land on top. */
   private async sendMods(expected: WorldRepo, paths: string[], upload?: ModUpload): Promise<void> {
-    const archives = paths.filter((path) => path.toLowerCase().endsWith('.zip'))
-    const jars = paths.filter((path) => !archives.includes(path))
+    const jars = paths.filter(isModJar)
+    const archives = paths.filter(isPackArchive)
+    const folders = paths.filter((path) => !jars.includes(path) && !archives.includes(path))
+    for (const folder of folders) await this.publishMods(folder, expected, upload)
     for (const archive of archives) await this.addPackArchive(expected, archive, upload)
     if (jars.length === 0) return
     await this.changeMods(async ({ group, credentials, minecraftVersion, installedModsDir, mods, signal }) => {
@@ -216,9 +246,9 @@ export class ModPublishing {
   }
 
   private addPackArchive(expected: WorldRepo, path: string, upload?: ModUpload): Promise<void> {
-    return this.publishPack(async ({ group, credentials, minecraftVersion, signal }) => {
+    return this.publishPack(async ({ group, credentials, minecraftVersion, current, onProgress, signal }) => {
       if (!isSameRepo(group, expected)) throw new Error(GROUP_CHANGED_MESSAGE)
-      const request = { repo: group, credentials, minecraftVersion, digestCachePath: this.deps.modDigestCachePath, signal }
+      const request = { repo: group, credentials, minecraftVersion, current, digestCachePath: this.deps.modDigestCachePath, extrasCache: this.deps.extrasCache, onProgress, signal }
       return { mods: await publishPackArchive(path, request) }
     }, upload)
   }

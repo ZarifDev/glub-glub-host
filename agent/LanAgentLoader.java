@@ -1,3 +1,6 @@
+/** Apart from the game without a loader, whose classes have no package and let nobody else in. */
+package glub;
+
 import java.io.File;
 import java.lang.instrument.Instrumentation;
 import java.net.URL;

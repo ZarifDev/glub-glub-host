@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { canCarryAgent } from '../../../../shared/agent-support'
 import { ErrorMessage } from '../../components/error-message/ErrorMessage'
 import { ListGroup } from '../../components/list-group/ListGroup'
 import { OnlineModeRow } from '../../components/online-mode-row/OnlineModeRow'
@@ -36,24 +35,22 @@ export function ServerOptionsFields({ groupInfo, canEdit, isSessionActive, versi
       </ListGroup>
       {children}
       <RulesGroup title="Regras" info={groupInfo.info} isDisabled={isDisabled} change={change} />
-      {(!groupInfo.info || canCarryAgent(groupInfo.info)) && (
-        <ListGroup title="Desempenho">
-          <ToggleRow
-            label="Simulação adaptativa"
-            hint="Diminui a simulação quando o servidor pesa e depois volta"
-            isOn={options?.isLanSimulationAdaptive === true}
-            isDisabled={isDisabled}
-            onChange={(isLanSimulationAdaptive) => void change({ isLanSimulationAdaptive })}
-          />
-          <ToggleRow
-            label="Antecipar terreno"
-            hint="Prepara o terreno antes de alguém chegar nele"
-            isOn={options?.isLanTerrainPrefetchEnabled === true}
-            isDisabled={isDisabled}
-            onChange={(isLanTerrainPrefetchEnabled) => void change({ isLanTerrainPrefetchEnabled })}
-          />
-        </ListGroup>
-      )}
+      <ListGroup title="Desempenho">
+        <ToggleRow
+          label="Simulação adaptativa"
+          hint="Diminui a simulação quando o servidor pesa e depois volta"
+          isOn={options?.isLanSimulationAdaptive === true}
+          isDisabled={isDisabled}
+          onChange={(isLanSimulationAdaptive) => void change({ isLanSimulationAdaptive })}
+        />
+        <ToggleRow
+          label="Antecipar terreno"
+          hint="Prepara o terreno antes de alguém chegar nele"
+          isOn={options?.isLanTerrainPrefetchEnabled === true}
+          isDisabled={isDisabled}
+          onChange={(isLanTerrainPrefetchEnabled) => void change({ isLanTerrainPrefetchEnabled })}
+        />
+      </ListGroup>
       <DedicatedServerFields groupInfo={groupInfo} isDisabled={isDisabled} isSessionActive={isSessionActive} chosenMemoryMb={chosenMemoryMb} change={change} />
       <ErrorMessage message={errorMessage} />
     </>

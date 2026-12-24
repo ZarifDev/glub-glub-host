@@ -6,6 +6,7 @@ import { EMPTY_PROFILE, IDLE_JOIN_STATE, NO_UPDATE_STATE } from '../../../shared
 import { ScreenRouter } from './ScreenRouter'
 
 vi.mock('./glub-glub-host', () => ({ hostApi: {} }))
+vi.mock('../hooks/use-session-status', () => ({ useSessionStatus: () => ({ phase: 'idle' }) }))
 vi.mock('../components/server-layout/ServerLayout', () => ({ ServerLayout: ({ children }: { children: ReactNode }) => children }))
 vi.mock('../screens/main/MainScreen', () => ({ MainScreen: () => 'Servidor selecionado' }))
 

@@ -1,7 +1,8 @@
 import type { WorldRepo } from '../../shared/contract'
 import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/group-access'
-import { addMember, claimAccess, listMembers, removeMember } from '../group/collaborators'
-import { GitHubClient, type GitHubCredentials } from './client'
+import { addMember, claimAccess, listInvited, listMembers, removeMember } from '../group/collaborators'
+import { GitHubClient, hasStatus, type GitHubCredentials } from './client'
+import { HttpStatus } from './http-status'
 import { fetchRepoSummary, type RepoResponse } from './repo-summary'
 
 export class GitHubAccess implements GroupAccess {
@@ -33,7 +34,23 @@ export class GitHubAccess implements GroupAccess {
     return addMember(this.repo, this.credentials, login)
   }
 
+  listInvited(): Promise<string[]> {
+    return listInvited(this.repo, this.credentials)
+  }
+
   removeMember(login: string): Promise<void> {
     return removeMember(this.repo, this.credentials, login)
+  }
+
+  /** GitHub lets the owner bring it back for a while, in the settings of the account. */
+  async deleteGroup(): Promise<boolean> {
+    try {
+      await GitHubClient.forRepo(this.repo, this.credentials).requestJson('DELETE', '', { isRetryable: true })
+      return true
+    } catch (error) {
+      if (hasStatus(error, HttpStatus.forbidden)) return false
+      if (hasStatus(error, HttpStatus.notFound)) return true
+      throw error
+    }
   }
 }

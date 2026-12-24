@@ -328,6 +328,7 @@ async function setUpPc(name: string, hasWorld = false): Promise<Pc> {
       return hadMod
     },
     readGameDirs: () => [gameDir],
+    readGameNames: async () => 'names',
     startLanAgent: async (_config, onLine) => {
       pc.agent = { say: onLine }
       return { send: (line) => pc.agent?.obey?.(line), attach: async () => undefined, attachOpenGames: async () => undefined, connectedGames: () => new Set([folderKey(gameDir)]), close: () => undefined }
@@ -471,6 +472,39 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     expect(github.read('world/level.dat')).toBe(sent)
   })
 
+  it('makes the world of a new group before opening it to LAN, leaving out a mod that breaks it', async () => {
+    const ana = await setUpPc('ana', true)
+    await rm(ana.worldDir, { recursive: true })
+    const playing = ana.play('lan')
+    await vi.waitFor(() => expect(world.servers.length).toBe(1))
+    server().exit('boot-failed', false)
+    await vi.waitFor(() => expect(world.servers.length).toBe(2))
+    await mkdir(ana.worldDir, { recursive: true })
+    await writeFile(join(ana.worldDir, 'level.dat'), level())
+    server().emit({ kind: 'ready' })
+    await playing
+    await vi.waitFor(() => expect(ana.status()).toMatchObject({ phase: 'starting', isWaitingForPlayer: true }))
+    const game = startGame(ana)
+    await ana.until('hosting')
+    game.quit()
+    await ana.until('idle')
+    expect(world.servers.length).toBe(2)
+    expect(github.read('world/level.dat')).toBeTruthy()
+  })
+
+  it('says why when the world of a new group cannot be made', async () => {
+    const ana = await setUpPc('ana', true)
+    await rm(ana.worldDir, { recursive: true })
+    const playing = ana.play('lan')
+    for (const count of [1, 2]) {
+      await vi.waitFor(() => expect(world.servers.length).toBe(count))
+      server().exit('out-of-memory', false)
+    }
+    await playing
+    await ana.until('error')
+    expect(ana.status().message).toBe('Memória insuficiente para o servidor')
+  })
+
   it('passes the world along between two hosts', async () => {
     const ana = await setUpPc('ana', true)
     const bia = await setUpPc('bia')
@@ -575,7 +609,7 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     const bia = await setUpPc('bia')
     await Promise.all([ana.play('server'), bia.play('server')])
     await vi.waitFor(() => expect([ana, bia].map((pc) => pc.status().phase).sort()).toEqual(['remote-host', 'starting']))
-    expect(world.servers).toHaveLength(2)
+    expect(world.servers.length).toBe(2)
   })
 
   it('turns away strangers who come through the relay, and only them', async () => {
@@ -597,7 +631,7 @@ describe('evenings between friends', { timeout: 60_000 }, () => {
     const ana = await setUpPc('ana', true)
     await ana.play('server')
     server().exit('boot-failed', false)
-    await vi.waitFor(() => expect(world.servers).toHaveLength(2))
+    await vi.waitFor(() => expect(world.servers.length).toBe(2))
     expect(ana.isRelayModRemoved()).toBe(true)
     server().play('ana')
     await stop(ana)
@@ -753,7 +787,7 @@ describe('closing the server from another PC', { timeout: 60_000 }, () => {
     expect(ana.status().message).toBe('Fechado por bia')
     // The world this PC never sent goes up in the background, under a lock of its own that ends with it.
     await vi.waitFor(() => expect(github.lock()).toBeUndefined())
-    expect(world.servers).toHaveLength(0)
+    expect(world.servers.length).toBe(0)
   })
 
   it('ignores whoever does not manage the group', async () => {
@@ -911,6 +945,6 @@ describe('cancelling the opening', { timeout: 60_000 }, () => {
     answer(true)
     await stopping
     await ana.until('idle')
-    expect(world.servers).toHaveLength(opened)
+    expect(world.servers.length).toBe(opened)
   })
 })

@@ -27,3 +27,15 @@ it('keeps the failure of the first read until something is read', async () => {
   await vi.waitFor(() => expect(group.read()?.minecraftVersion).toBe('lida'))
   expect(group.readError()).toBeUndefined()
 })
+
+it('takes each local change over the last one, so two in a row are both kept', async () => {
+  getGroupInfo.mockResolvedValueOnce({ mods: { added: [{ sha1: 'a' }, { sha1: 'b' }, { sha1: 'c' }] } })
+  const group = new CachedGroupInfo(repo)
+  group.refresh()
+  await vi.waitFor(() => expect(group.read()).toBeDefined())
+  const without = (sha1: string) => (current: GroupInfo): GroupInfo =>
+    ({ ...current, mods: current.mods && { ...current.mods, added: current.mods.added.filter((mod) => mod.sha1 !== sha1) } })
+  group.update(without('a'))
+  group.update(without('b'))
+  expect(group.read()?.mods?.added).toEqual([{ sha1: 'c' }])
+})

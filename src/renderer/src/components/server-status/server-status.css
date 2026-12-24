@@ -124,7 +124,30 @@
     --hero-crest var(--duration-base) var(--ease-standard),
     --hero-ambient var(--duration-base) var(--ease-standard),
     box-shadow var(--duration-base) var(--ease-standard),
-    color var(--duration-base) var(--ease-standard);
+    color var(--duration-base) var(--ease-standard),
+    block-size var(--duration-hero-unfold) var(--ease-morph);
+}
+
+/* The caret and the selected name already show where the typing goes. */
+.server-hero[data-field] {
+  --server-hero-outline: transparent;
+  --hero-ambient: var(--surface-field);
+  block-size: var(--size-server-hero-field);
+}
+
+/* The card opens first, and only then shows what is on it. */
+.server-hero :is(.server-hero-status, .server-hero-feedback) {
+  transition: opacity var(--duration-base) var(--ease-standard), scale var(--duration-morph-trail) var(--ease-morph);
+  transition-delay: var(--duration-hero-reveal-delay);
+}
+
+.server-hero[data-field] :is(.server-hero-status, .server-hero-feedback) {
+  opacity: 0;
+  transition-delay: 0s;
+}
+
+.server-hero[data-field] .server-hero-status {
+  scale: var(--scale-hero-status-hidden);
 }
 
 .server-hero-glow {

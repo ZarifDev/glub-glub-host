@@ -7,6 +7,7 @@ import { runConcurrently } from '../storage/run-concurrently'
 import { copyFileAtomic, PARTIAL_FILE_SUFFIX, pathExists, readOwnJson, statIfExists, writeFileAtomic, writeJsonAtomic } from '../storage/stored-file'
 import { adaptToFolder } from './folder-marks'
 import { backupSettings } from './settings-backups'
+import { findWorldPlaces, isInside, type WorldNames } from './world-places'
 
 /** Keybinds, video, server list, mod settings, waypoints and maps. Memory and Java stay with each launcher. */
 const PLAYER_ENTRIES = ['options.txt', 'servers.dat', 'config', 'xaero', 'XaeroWaypoints', 'XaeroWorldMap', 'journeymap', 'local', 'shaderpacks']
@@ -75,9 +76,7 @@ async function listFiles(root: string, entry: string): Promise<string[]> {
   return (await Promise.all(children.map((child) => listFiles(root, join(entry, child))))).flat()
 }
 
-const isCollected = (file: string): boolean => COLLECTED_ENTRIES.some((entry) => file.startsWith(entry + sep))
-
-async function copyIfDifferent(sourceDir: string, targetDir: string, file: string): Promise<void> {
+async function copyIfDifferent(sourceDir: string, targetDir: string, file: string, isCollected: boolean): Promise<void> {
   const source = join(sourceDir, file)
   const target = join(targetDir, file)
   const [wanted, current] = await Promise.all([stat(source), statIfExists(target)])
@@ -85,14 +84,14 @@ async function copyIfDifferent(sourceDir: string, targetDir: string, file: strin
     if (isSameDate(current, wanted) && file !== 'options.txt') return
     if ((await readFile(source)).equals(await readFile(target))) {
       // Dated alike, the next pass does not read it again. What is collected never looks older than it is.
-      if (!isCollected(file) || current.mtimeMs < wanted.mtimeMs) await utimes(target, wanted.atime, wanted.mtime)
+      if (!isCollected || current.mtimeMs < wanted.mtimeMs) await utimes(target, wanted.atime, wanted.mtime)
       return
     }
   }
   const adapted = current && adaptToFolder(file, await readFile(source), await readFile(target))
   // Differing only by what belongs to each folder, there is nothing to bring.
   if (adapted?.equals(await readFile(target))) return
-  if (current && current.mtimeMs > wanted.mtimeMs && isCollected(file)) return
+  if (current && current.mtimeMs > wanted.mtimeMs && isCollected) return
   if (current) await backupSettings(target, targetDir, file)
   // Otherwise copied whole, date included, so the next pass sees it is the same.
   if (adapted) return writeFileAtomic(target, adapted)
@@ -103,26 +102,29 @@ async function copyIfDifferent(sourceDir: string, targetDir: string, file: strin
  * Gives every copy of the pack the settings of the one played last. What gets replaced is kept in a backup
  * folder. Must not run with a game open: it would write its own settings over these on exit.
  */
-export async function sharePlayerSettings(gameDirs: string[], isGameRunning?: () => Promise<boolean>): Promise<boolean> {
+export async function sharePlayerSettings(gameDirs: string[], names: WorldNames, isGameRunning?: () => Promise<boolean>): Promise<boolean> {
   // Windows paths come in any casing.
   const unique = [...new Map(gameDirs.map((gameDir) => [gameDir.toLowerCase(), gameDir])).values()]
   const source = await findSource(unique)
   if (!source) return true
   const targets = unique.filter((gameDir) => gameDir !== source)
-  for (const entries of [FIRST_ENTRIES, PLAYER_ENTRIES]) {
-    if (!(await copyEntries(source, targets, entries, isGameRunning))) return false
+  // What a mod nobody listed keeps of this world, such as another map's waypoints.
+  const places = (await findWorldPlaces(source, names)).map(({ path }) => path)
+  const collected = [...COLLECTED_ENTRIES, ...places]
+  for (const entries of [FIRST_ENTRIES, PLAYER_ENTRIES, places.filter((path) => !isInside(path, PLAYER_ENTRIES))]) {
+    if (!(await copyEntries(source, targets, entries, collected, isGameRunning))) return false
   }
   for (const gameDir of unique) await writeJsonAtomic(join(gameDir, SHARED_MARK), true)
   return true
 }
 
-async function copyEntries(source: string, targets: string[], entries: string[], isGameRunning?: () => Promise<boolean>): Promise<boolean> {
+async function copyEntries(source: string, targets: string[], entries: string[], collected: string[], isGameRunning?: () => Promise<boolean>): Promise<boolean> {
   const files = (await Promise.all(entries.map((entry) => listFiles(source, entry)))).flat()
   for (const target of targets) {
     let isPaused = false
     await runConcurrently(files, async (file) => {
       if (await isGameRunning?.()) isPaused = true
-      if (!isPaused) await copyIfDifferent(source, target, file)
+      if (!isPaused) await copyIfDifferent(source, target, file, isInside(file, collected))
     }, new AbortController().signal)
     if (isPaused) return false
   }

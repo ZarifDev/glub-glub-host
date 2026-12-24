@@ -1,6 +1,7 @@
 import type { ModDownload, WorldRepo } from '../../shared/contract'
 import { HttpStatus } from '../github/http-status'
 import type { GroupAccess, GroupSummary, MemberSummary } from '../group-storage/group-access'
+import { moveExtras } from '../mods/pack-extras'
 import { encodeGroupSettings, readGroupSettings, writeGroupSettings } from '../group/group-settings'
 import type { DriveCredentials } from './drive-credentials'
 import { copyDriveFile, driveDownloadUrl, driveFileUrl, inFolder, listDriveFiles, ownedBy, updateDriveItem } from './drive-files'
@@ -63,14 +64,19 @@ export class DriveAccess implements GroupAccess {
     )
   }
 
-  async addMember(login: string): Promise<void> {
+  async addMember(login: string, isInvitation = false): Promise<void> {
     if (!EMAIL.test(login)) throw new Error(EMAIL_REQUIRED_MESSAGE)
     try {
-      await this.client.requestJson('POST', driveFileUrl(this.folderId, '/permissions?sendNotificationEmail=false'), { json: { type: 'user', role: 'writer', emailAddress: login } })
+      await this.client.requestJson('POST', driveFileUrl(this.folderId, `/permissions?sendNotificationEmail=${isInvitation}`), { json: { type: 'user', role: 'writer', emailAddress: login } })
     } catch (error) {
       if (hasGoogleStatus(error, HttpStatus.badRequest)) throw new Error(NO_ACCOUNT_MESSAGE, { cause: error })
       throw error
     }
+  }
+
+  /** Nobody has to accept here. */
+  async listInvited(): Promise<string[]> {
+    return []
   }
 
   async removeMember(login: string): Promise<void> {
@@ -80,6 +86,16 @@ export class DriveAccess implements GroupAccess {
     await storage.adoptFilesOf(login, new AbortController().signal)
     await this.adoptModsOf(login, storage)
     await this.client.requestJson('DELETE', driveFileUrl(this.folderId, `/permissions/${encodeURIComponent(member.id)}`))
+  }
+
+  /** To Drive's trash, from where the owner can still take it back. */
+  async deleteGroup(): Promise<boolean> {
+    try {
+      await updateDriveItem(this.client, this.folderId, { trashed: true })
+    } catch (error) {
+      if (!hasGoogleStatus(error, HttpStatus.notFound)) throw error
+    }
+    return true
   }
 
   /** Mods are outside the versions, named by address in the settings, so theirs are copied and the list follows. */
@@ -98,8 +114,8 @@ export class DriveAccess implements GroupAccess {
     }
     const files = []
     for (const file of mods.files) files.push(await adopt(file))
-    const extras = mods.extras && (await adopt(mods.extras))
-    if (isChanged) await writeGroupSettings(storage, encodeGroupSettings({ ...settings, mods: { ...mods, files, extras } }))
+    const extras = await moveExtras(mods, adopt)
+    if (isChanged) await writeGroupSettings(storage, encodeGroupSettings({ ...settings, mods: { ...mods, files, ...extras } }))
   }
 
   private async listPermissions(): Promise<Permission[]> {

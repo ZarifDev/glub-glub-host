@@ -16,52 +16,87 @@ const ZIP64_OFFSET = 0xffffffff
 const STORED = 0
 const DEFLATED = 8
 
-async function readAt(file: FileHandle, position: number, length: number): Promise<Buffer> {
-  const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, position)
-  return buffer.subarray(0, bytesRead)
+/** A zip read in pieces, on the disk or far away. */
+export interface ZipSource {
+  size: number
+  read(position: number, length: number): Promise<Buffer>
 }
 
-async function readDirectory(file: FileHandle): Promise<Buffer | undefined> {
-  const { size } = await file.stat()
-  const tailSize = Math.min(size, END_RECORD_SIZE + MAX_COMMENT_SIZE)
-  const tail = await readAt(file, size - tailSize, tailSize)
+export interface ZipEntry {
+  method: number
+  offset: number
+  compressedSize: number
+}
+
+async function fileSource(file: FileHandle): Promise<ZipSource> {
+  return {
+    size: (await file.stat()).size,
+    async read(position, length) {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, position)
+      return buffer.subarray(0, bytesRead)
+    }
+  }
+}
+
+async function readDirectory(source: ZipSource): Promise<Buffer | undefined> {
+  const tailSize = Math.min(source.size, END_RECORD_SIZE + MAX_COMMENT_SIZE)
+  const tail = await source.read(source.size - tailSize, tailSize)
   for (let at = tail.length - END_RECORD_SIZE; at >= 0; at--) {
     if (tail.readUInt32LE(at) !== END_RECORD_SIGNATURE) continue
     const offset = tail.readUInt32LE(at + 16)
-    return offset === ZIP64_OFFSET ? undefined : readAt(file, offset, tail.readUInt32LE(at + 12))
+    return offset === ZIP64_OFFSET ? undefined : source.read(offset, tail.readUInt32LE(at + 12))
   }
   return undefined
 }
 
-async function readData(file: FileHandle, directory: Buffer, header: number): Promise<Buffer | undefined> {
-  const method = directory.readUInt16LE(header + 10)
-  const offset = directory.readUInt32LE(header + 42)
+/** What the zip holds, by name. Undefined when this reader cannot tell. */
+export async function listZipEntries(source: ZipSource): Promise<Map<string, ZipEntry> | undefined> {
+  const directory = await readDirectory(source)
+  if (!directory) return undefined
+  const entries = new Map<string, ZipEntry>()
+  let header = 0
+  while (header + DIRECTORY_HEADER_SIZE <= directory.length) {
+    const nameEnd = header + DIRECTORY_HEADER_SIZE + directory.readUInt16LE(header + 28)
+    entries.set(directory.toString('utf8', header + DIRECTORY_HEADER_SIZE, nameEnd), {
+      method: directory.readUInt16LE(header + 10),
+      offset: directory.readUInt32LE(header + 42),
+      compressedSize: directory.readUInt32LE(header + 20)
+    })
+    header = nameEnd + directory.readUInt16LE(header + 30) + directory.readUInt16LE(header + 32)
+  }
+  return entries
+}
+
+export async function readZipData(source: ZipSource, { method, offset, compressedSize }: ZipEntry): Promise<Buffer | undefined> {
   if ((method !== STORED && method !== DEFLATED) || offset === ZIP64_OFFSET) return undefined
-  const local = await readAt(file, offset, LOCAL_HEADER_SIZE)
+  const local = await source.read(offset, LOCAL_HEADER_SIZE)
   const start = offset + LOCAL_HEADER_SIZE + local.readUInt16LE(26) + local.readUInt16LE(28)
-  const data = await readAt(file, start, directory.readUInt32LE(header + 20))
+  const data = compressedSize === 0 ? Buffer.alloc(0) : await source.read(start, compressedSize)
   return method === STORED ? data : inflate(data)
 }
+
+async function withFile<T>(path: string, use: (source: ZipSource) => Promise<T>): Promise<T> {
+  const file = await open(path)
+  try {
+    return await use(await fileSource(file))
+  } finally {
+    await file.close()
+  }
+}
+
+export const listFileEntries = (path: string): Promise<Map<string, ZipEntry> | undefined> => withFile(path, listZipEntries)
 
 /**
  * One file's text out of a zip, read in this process: opening hundreds of mods costs no program per mod.
  * Empty when the zip lacks it, undefined when this reader cannot tell.
  */
-export async function readZipEntry(path: string, entry: string): Promise<string | undefined> {
-  const file = await open(path)
-  try {
-    const directory = await readDirectory(file)
-    if (!directory) return undefined
-    let header = 0
-    while (header + DIRECTORY_HEADER_SIZE <= directory.length) {
-      const nameEnd = header + DIRECTORY_HEADER_SIZE + directory.readUInt16LE(header + 28)
-      if (directory.toString('utf8', header + DIRECTORY_HEADER_SIZE, nameEnd) === entry) return (await readData(file, directory, header))?.toString('utf8')
-      header = nameEnd + directory.readUInt16LE(header + 30) + directory.readUInt16LE(header + 32)
-    }
-    return ''
-  } finally {
-    await file.close()
-  }
+export function readZipEntry(path: string, entry: string): Promise<string | undefined> {
+  return withFile(path, async (source) => {
+    const entries = await listZipEntries(source)
+    if (!entries) return undefined
+    const found = entries.get(entry)
+    return found ? (await readZipData(source, found))?.toString('utf8') : ''
+  })
 }
 
 /** The directory is the last thing in a zip: one cut short has none. */

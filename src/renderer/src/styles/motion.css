@@ -30,7 +30,7 @@
 }
 
 /* What comes in with a screen already fades with it. Only the duration changes, since a new name would start it over. */
-:root:active-view-transition :is(
+:is(:root:active-view-transition, .main-screen[data-continuing]) :is(
   .motion-reveal,
   .list-group-body > :not(dialog),
   .loaded-content > .button,

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModFile, ModPack } from '../../shared/contract'
 import { assertSafePack, copyModsToServer, installMods, requestFor } from './install-mods'
+import { ExtrasCache } from './extras-cache'
 import { createLocalModFinder, type FindLocalMod } from './local-mod-finder'
 import { zipFolders } from './pack-archive'
 
@@ -27,13 +28,15 @@ const access = { repo: { owner: 'ana', name: 'mundo' }, credentials: { token: 't
 describe('installMods', () => {
   let root: string
   const logins: Record<string, string | null> = {}
+  let extrasGameDirs: string[] = []
   let findLocal: FindLocalMod = async () => undefined
   const install = (pack: ModPack) =>
-    installMods(pack, join(root, 'game'), access, () => undefined, new AbortController().signal, (file) => findLocal(file))
+    installMods(pack, join(root, 'game'), access, () => undefined, new AbortController().signal, (file) => findLocal(file), { cache: new ExtrasCache(join(root, 'extras-cache')), gameDirs: extrasGameDirs })
   const listMods = async (folder: string) => (await readdir(join(root, folder, 'mods'))).sort()
 
   beforeEach(async () => {
     findLocal = async () => undefined
+    extrasGameDirs = []
     root = await mkdtemp(join(tmpdir(), 'mods-'))
     vi.stubGlobal('fetch', async (source: string | Request) => {
       const request = new Request(source)

@@ -4,6 +4,7 @@ import { totalmem } from 'node:os'
 import { dirname } from 'node:path'
 import type { CommandAccess } from '../../shared/command-access'
 import type { CreateGroupRequest, GroupFolder, HostLock, HostingMode, MinecraftLauncher, PhotoSource, ServerOptions, StorageKind, StoredRepo, WorldRepo } from '../../shared/contract'
+import type { NewWorld } from '../../shared/new-world'
 import { IpcChannel } from '../../shared/ipc-channels'
 import { findActiveGroup } from '../../shared/world-repo'
 import type { Accounts } from '../account/accounts'
@@ -19,6 +20,7 @@ import { getLogsDir } from '../app/file-log'
 import type { GroupService } from '../group/group-service'
 import { listLauncherShortcuts, openLauncher } from '../launcher/launcher-service'
 import { listInstalledPacks } from '../mods/installed-packs'
+import { readPackTarget } from '../mods/pack-target'
 import { describeServerMemory } from '../session/minecraft/memory-budget'
 import type { SessionController } from '../session/session-controller'
 import { changeAutoSync, changeBackupLimit, changeBackupsDir, changeOpensAtLogin, changeServerMemory, changeSavesDir, changeSyncInterval } from '../settings/local-settings'
@@ -79,7 +81,7 @@ async function pickFolder(window: BrowserWindow | undefined): Promise<string | u
 }
 
 async function pickModFiles(window: BrowserWindow | undefined): Promise<string[]> {
-  const options = { properties: ['openFile' as const, 'multiSelections' as const], filters: [{ name: 'Mod ou modpack', extensions: ['jar', 'zip'] }] }
+  const options = { properties: ['openFile' as const, 'multiSelections' as const], filters: [{ name: 'Mod ou modpack', extensions: ['jar', 'zip', 'mrpack'] }] }
   const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
   return result.canceled ? [] : result.filePaths
 }
@@ -89,6 +91,8 @@ async function pickMinecraftFolder({ getWindow, profiles, sessions, hasUnsentWor
   const picked = await pickFolder(getWindow())
   if (picked) await changeSavesDir(profiles, savesDirOf(picked), hasUnsentWorld)
 }
+
+const MODS_ON_THE_WAY_MESSAGE = 'Espere o envio dos mods'
 
 /** Answers whether a request from a screen is still being worked on. */
 export function registerIpc(deps: IpcDeps): () => boolean {
@@ -140,9 +144,13 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.cancelLogin, () => accounts.cancelSignIn())
   handle(IpcChannel.logout, (_event, kind?: StorageKind) => groups.logout(kind))
 
-  handle(IpcChannel.listWorldRepos, (_event, kind: StorageKind) => groups.listWorldRepos(kind))
   handle(IpcChannel.listMinecraftVersions, () => listMinecraftVersions())
-  handle(IpcChannel.createGroup, (_event, request: CreateGroupRequest) => groups.createGroup(request))
+  handle(IpcChannel.createGroup, async (_event, request: CreateGroupRequest) => {
+    const uninvited = await groups.createGroup(request)
+    // Not waited for: a modpack may take many minutes, and the server's page shows how far it is.
+    groups.mods.sendPendingMods().then((hasSent) => hasSent && sessions.wakeSync(), (error: unknown) => console.warn('Mods do servidor novo não enviados', error))
+    return uninvited
+  })
   handle(IpcChannel.moveGroup, (_event, repo: WorldRepo, storage: StorageKind) => groups.moveGroup(repo, storage))
   handle(IpcChannel.cancelGroupMove, () => groups.cancelGroupMove())
   handle(IpcChannel.requestJoin, (_event, repo: StoredRepo) => groups.requestJoin(repo))
@@ -153,14 +161,19 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   )
   handle(IpcChannel.switchGroup, (_event, repo: WorldRepo) => groups.switchGroup(repo))
   handle(IpcChannel.leaveGroup, (_event, repo: WorldRepo) => groups.leaveGroup(repo))
-  handle(IpcChannel.readInviteCode, () => groups.readInviteCode())
+  handle(IpcChannel.deleteGroup, (_event, repo: WorldRepo) => groups.deleteGroup(repo))
+  handle(IpcChannel.readInviteCode, (_event, repo?: WorldRepo) => groups.readInviteCode(repo))
   handle(IpcChannel.renameGroup, (_event, repo: WorldRepo, name: string) => groups.renameGroup(repo, name))
   handle(IpcChannel.removeMember, (_event, repo: WorldRepo, login: string) => groups.removeMember(repo, login))
+  handle(IpcChannel.inviteMember, (_event, repo: WorldRepo, login: string) => groups.inviteMember(repo, login))
+  handle(IpcChannel.listInvitedLogins, (_event, repo: WorldRepo) => groups.listInvitedLogins(repo))
+  handle(IpcChannel.listReceivedInvites, () => groups.listReceivedInvites())
+  handle(IpcChannel.declineInvite, (_event, repo: StoredRepo) => groups.declineInvite(repo))
   handle(IpcChannel.replaceWorld, async (_event, repo: WorldRepo, folder: string) => {
     await groups.replaceWorld(repo, folder)
     sessions.wakeSync()
   })
-  handle(IpcChannel.deleteWorld, (_event, repo: WorldRepo) => groups.deleteWorld(repo))
+  handle(IpcChannel.deleteWorld, (_event, repo: WorldRepo, newWorld: NewWorld) => groups.deleteWorld(repo, newWorld))
   handle(IpcChannel.cancelModUpload, (_event, id: string) => groups.mods.cancelModUpload(id))
   handle(IpcChannel.publishMods, async (_event, folder: string) => {
     await groups.mods.runModUpload((upload) => groups.mods.publishMods(folder, undefined, upload))
@@ -195,6 +208,7 @@ export function registerIpc(deps: IpcDeps): () => boolean {
     sessions.wakeSync()
   })
   handle(IpcChannel.listInstalledPacks, () => listInstalledPacks())
+  handle(IpcChannel.readPackTarget, (_event, path: string) => readPackTarget(path))
   handle(IpcChannel.listPcMods, () => groups.mods.listPcMods())
   handle(IpcChannel.listMembers, (_event, repo?: WorldRepo) => groups.listMembers(repo))
   handle(IpcChannel.getGroupInfo, (_event, repo?: WorldRepo) => groups.overview.getGroupInfo(repo))
@@ -223,6 +237,8 @@ export function registerIpc(deps: IpcDeps): () => boolean {
   handle(IpcChannel.play, async (_event, repo: WorldRepo, mode?: HostingMode) => {
     // Settings share the world's branch: one written after the server opens would keep its world from being sent.
     await groups.whenSettingsSaved()
+    // Opened without them, the world would be born without what the mods put in it.
+    if (groups.mods.isPublishing) throw new Error(MODS_ON_THE_WAY_MESSAGE)
     await sessions.play(repo, mode === 'lan' ? 'lan' : mode && 'server')
   })
   handle(IpcChannel.diagnoseChunks, (_event, repo: WorldRepo) =>

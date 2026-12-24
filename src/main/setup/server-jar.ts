@@ -14,7 +14,7 @@ import { assertSafeVersion, fetchServerRelease, type ServerRelease } from './ver
 const DOWNLOADING_SERVER_MESSAGE = 'Baixando o servidor'
 const DOWNLOADING_JAVA_MESSAGE = 'Baixando o Java'
 const COPYING_MODS_MESSAGE = 'Preparando os mods'
-const INSTALLING_LOADER_MESSAGE = 'Instalando o Forge'
+const INSTALLING_LOADER_MESSAGE = 'Instalando o que os mods pedem'
 const RELEASE_RECORD_SUFFIX = '.release.json'
 
 /** No progress means a step with nothing to measure. */

@@ -38,6 +38,7 @@
   --size-server-hero: 208px;
   --size-server-hero-status: calc(var(--size-server-hero) - 2 * var(--space-lg));
   --size-server-hero-icon: 88px;
+  --size-server-hero-field: calc(2 * (var(--space-lg) - var(--space-xs)) + var(--font-size-title) * var(--line-height-hero-title));
   --scale-server-asleep: calc(100 / 61);
   --size-menu-width: 240px;
   --size-menu-max: 336px;
@@ -98,6 +99,7 @@
   --scale-pressed: 0.985;
   --scale-pressed-icon: 0.88;
   --scale-popover-hidden: 0.96;
+  --scale-hero-status-hidden: 0.6;
   --motion-travel: var(--space-sm);
   --motion-anticipation: var(--space-sm);
   --motion-avatar-step: var(--space-xs);
@@ -113,6 +115,8 @@
   --duration-indeterminate: 1200ms;
   --duration-morph: 220ms;
   --duration-morph-trail: 340ms;
+  --duration-hero-unfold: 480ms;
+  --duration-hero-reveal-delay: 160ms;
   --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-icon-morph: sine.inOut;
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
@@ -223,5 +227,7 @@
     --duration-indeterminate: 0ms;
     --duration-morph: 0ms;
     --duration-morph-trail: 0ms;
+    --duration-hero-unfold: 0ms;
+    --duration-hero-reveal-delay: 0ms;
   }
 }
